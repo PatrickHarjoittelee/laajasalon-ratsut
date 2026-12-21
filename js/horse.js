@@ -1,6 +1,7 @@
 // Pyöreä sarjakuvamainen hevonen ja ratsastaja (oma malli, rakennettu pehmeistä ellipsoideista ja kartioista).
 // Askellajit: kävely, ravi ja laukka, joilla on omat jalkojen vaiheet, keinunta ja ratsastajan asento.
 import * as THREE from 'three';
+import { riderColors } from './rider.mjs';
 
 export const gaitOf = (speed) => {
   const sp = Math.abs(speed);
@@ -95,7 +96,7 @@ function parts() {
 }
 
 // Hevonen katsoo +z-suuntaan. Koko perusmalli on parametrien varassa (BREEDS).
-export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider = '#3b6ea5', saddle = '#a0522d', withRider = true } = {}) {
+export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider = '#3b6ea5', saddle = '#a0522d', withRider = true, riderLook = null } = {}) {
   const L = decodeLook(look);
   const B = BREEDS[L.breed];
   const maneC = mane || MANES[L.mane];
@@ -117,7 +118,8 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   P.E(rx, ry, rz, coat, 0, bodyCY, 0);                                    // tynnyri
   P.E(rx * 0.95, ry * 1.04, bl * 0.3, coat, 0, bodyCY + 0.04, bl * 0.27); // rinta ja lavat
   P.E(rx * 1.02, ry * 0.98, bl * 0.3, coat, 0, bodyCY + 0.03, -bl * 0.27); // lapa ja takapuoli
-  P.E(rx * 0.95, 0.07, 0.34, saddle, 0, topY + 0.02, 0.05, { belly: false });
+  const colors = riderLook ? riderColors(riderLook) : null;
+  P.E(rx * 0.95, 0.07, 0.34, colors?.saddle ?? saddle, 0, topY + 0.02, 0.05, { belly: false });
   P.E(rx * 1.02, ry * 0.5, 0.3, '#d8d2c4', 0, bodyCY + ry * 0.45, 0.05, { belly: false });
   // Pinnan piste tynnyrillä: x puolelta s, korkeus dy, paikka z
   const bx = (s, dy, z) => s * rx * Math.sqrt(Math.max(0.06, 1 - (dy / ry) ** 2 - (z / (rz * 1.05)) ** 2));
@@ -233,13 +235,56 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     base.scale.setScalar(rk);
     base.position.set(0, topY + 0.06 - 1.78 * rk, 0);
     const R = parts();
-    R.X(0.46, 0.7, 0.3, rider, 0, 2.25, 0.02);
-    R.E(0.2, 0.2, 0.2, '#f0c9a0', 0, 2.85, 0.03, { belly: false });
-    const hel = new THREE.SphereGeometry(0.23, 10, 8, 0, Math.PI * 2, 0, Math.PI / 2); R.G(hel, '#222831', 0, 2.88, 0.03);
-    for (const s of [-1, 1]) {
-      R.X(0.12, 0.12, 0.6, rider, s * 0.28, 2.3, 0.4, { rx: 0.4 });
-      R.X(0.18, 0.18, 0.55, '#e8e2d6', s * 0.34, 1.95, 0.2);
-      R.X(0.16, 0.6, 0.16, '#3a2a20', s * 0.42, 1.65, 0.38);
+    const shirt = colors?.shirt ?? rider;
+    const skin = colors?.skin ?? '#f0c9a0';
+    const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
+    R.X(shoulders, 0.7, 0.3, shirt, 0, 2.25, 0.02);
+    R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
+    if (riderLook) {
+      const hair = colors.hairColor;
+      const length = riderLook.hairLength === 'long' ? 0.41 : riderLook.hairLength === 'medium' ? 0.27 : 0.125;
+      const style = riderLook.hairStyle;
+      const solid = { belly: false };
+      if (style === 'tied') {
+        R.E(0.085, length * 0.58, 0.09, hair, 0, 2.82 - length * 0.28, -0.19, { ...solid, rx: -0.35 });
+      } else {
+        R.E(0.18, length * 0.65, 0.07, hair, 0, 2.84 - length * 0.46, -0.14, solid);
+        for (const sign of [-1, 1]) {
+          R.E(0.055, length * 0.65, 0.086, hair, sign * 0.164, 2.86 - length * 0.46, -0.016, solid);
+          if (style === 'wavy') {
+            for (let i = 0; i < (length > 0.2 ? 3 : 2); i++) {
+              R.E(0.065, 0.067, 0.068, hair, sign * (0.168 + (i % 2) * 0.024), 2.84 - i * length * 0.37, 0.004, solid);
+            }
+          }
+        }
+      }
+      if (style === 'fringe') {
+        for (let i = -1; i < 2; i++) R.E(0.052, 0.055, 0.028, hair, i * 0.068, 2.94 - i * 0.011, 0.194, { ...solid, rz: -0.36 });
+      }
+      for (const sign of [-1, 1]) {
+        R.E(0.016, 0.021, 0.012, '#302320', sign * 0.069, 2.87, 0.216, solid);
+        R.E(0.028, 0.031, 0.025, skin, sign * 0.185, 2.85, 0.062, solid);
+      }
+      if (riderLook.glasses !== 'none') {
+        const dark = riderLook.glasses === 'sun';
+        for (const sign of [-1, 1]) {
+          const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
+          frame.scale(1.13, 0.78, 1);
+          R.G(frame, colors.glasses, sign * 0.073, 2.876, 0.231);
+          R.X(0.016, 0.016, 0.12, colors.glasses, sign * 0.146, 2.88, 0.159);
+          if (dark) R.E(0.066, 0.043, 0.011, '#32273b', sign * 0.073, 2.876, 0.231, solid);
+        }
+        R.X(0.032, 0.015, 0.016, colors.glasses, 0, 2.887, 0.239);
+      }
+    }
+    const hel = new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+    const helmet = colors?.helmet ?? '#222831';
+    R.G(hel, helmet, 0, 2.925, 0.03);
+    if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
+    for (const sign of [-1, 1]) {
+      R.X(0.12, 0.12, 0.6, shirt, sign * (shoulders / 2 + 0.05), 2.3, 0.4, { rx: 0.4 });
+      R.X(0.18, 0.18, 0.55, colors?.pants ?? '#e8e2d6', sign * 0.34, 1.95, 0.2);
+      R.X(0.16, 0.6, 0.16, colors?.boots ?? '#3a2a20', sign * 0.42, 1.65, 0.38);
     }
     const r = new THREE.Group();
     r.add(R.mesh());
@@ -255,6 +300,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     group: g,
     body,
     breed: B.name,
+    riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
     animate(speed, dt, air = 0, vy = 0) {
       const sp = Math.abs(speed);
       const target = sp < 0.4 ? 'idle' : gaitOf(speed);
