@@ -29,8 +29,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Hae tuore OSM-data (jos tiedosto puuttuu tai ajo on ajastettu)
-        if: github.event_name != 'push' || hashFiles('data/laajasalo.json') == ''
+      - name: Hae tuore OSM-data (vain ajastetussa ja käsin käynnistetyssä ajossa)
+        if: github.event_name != 'push'
         run: node tools/fetch-osm.mjs
         continue-on-error: true   # jos Overpass rajoittaa, käytetään repoon tallennettua dataa
       - name: Poista kehitystiedostot julkaisusta

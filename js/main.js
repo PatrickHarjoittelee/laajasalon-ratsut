@@ -1,9 +1,10 @@
 // Laajasalon Ratsut — pelin pääsilmukka, hoito, kioskit, kaverit ja käyttöliittymä.
 import * as THREE from 'three';
-import { loadData, WORLD, project, unproject, BBOX } from './geo.js';
+import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { buildWorld } from './world.js';
-import { createHorse, gaitOf, GAIT_NAME } from './horse.js';
-import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon } from './models.js';
+import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './horse.js';
+import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
+import { createCourses, fmtTime } from './courses.js';
 import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
@@ -12,15 +13,17 @@ const params = new URLSearchParams(location.search);
 
 // ---------- Tallennus (vain selaimessa) ----------
 const SAVE_KEY = 'laajasalon-ratsut-v1';
-const COATS = ['#8b5a2b', '#3b2a22', '#d8d0c0', '#b9783a', '#6f6a66', '#e6c27a'];
+const COATS = ['#a8582a', '#8b5a2b', '#3b2a22', '#1d1b1b', '#d8d0c0', '#b9783a', '#6f6a66', '#e6c27a'];
 let S = {
-  started: false, name: 'Salama', coat: COATS[0], coins: 12,
+  started: false, name: 'Salama', coat: COATS[0], look: DEFAULT_LOOK, coins: 12,
   stats: { food: 80, water: 80, clean: 70, energy: 100, mood: 70 },
   home: null, bonds: {}, shoes: [], dist: 0, alwaysDay: false,
-  found: [], shadows: null, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
+  found: [], best: {}, shadows: null, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* ei haittaa */ } };
+if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
+if (!S.best || typeof S.best !== 'object') S.best = {};
 if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
 save();
@@ -172,6 +175,15 @@ function pay(cost) {
 
 // ---------- Näppäimet ----------
 const keys = {};
+let jumpReq = -1e9;
+const GAIT_SEL = ['Kävely', 'Ravi', 'Laukka', 'Kiitolaukka'];
+let gaitSel = 1; // 0 kävely, 1 ravi, 2 laukka, 3 kiitolaukka
+function cycleGait() {
+  gaitSel = (gaitSel + 1) % 4;
+  const b = document.querySelector('#tGallop');
+  if (b) { b.textContent = GAIT_SEL[gaitSel]; b.style.background = gaitSel >= 2 ? '#f2b84bcc' : ''; }
+  toast('Vauhti: ' + GAIT_SEL[gaitSel]);
+}
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') { if (e.code === 'Escape') closeMenu(); return; }
@@ -181,6 +193,8 @@ addEventListener('keydown', (e) => {
   keys[e.code] = true;
   if (!started) return;
   if (e.code === 'KeyE') interact();
+  if (e.code === 'Space') jumpReq = performance.now();
+  if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
   if (e.code === 'KeyH') setHomeHere();
   if (e.code === 'KeyT' || e.code === 'Tab') openMainMenu();
   if (e.code === 'KeyF') friendsMenu();
@@ -216,14 +230,15 @@ const touch = { x: 0, y: 0, gallop: false };
   stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
   const end = () => { id = null; touch.x = touch.y = 0; knob.style.transform = ''; };
   stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
-  $('#tGallop').addEventListener('pointerdown', () => { touch.gallop = !touch.gallop; $('#tGallop').style.background = touch.gallop ? '#f2b84bcc' : ''; });
+  $('#tGallop').addEventListener('pointerdown', () => cycleGait());
+  $('#tJump').addEventListener('pointerdown', () => { jumpReq = performance.now(); });
   $('#tAct').addEventListener('pointerdown', () => interact());
   $('#tMenu').addEventListener('pointerdown', () => openMainMenu());
 }
 
 // ---------- Pelitila ----------
 let started = false, world = null, data = null;
-const player = { x: 0, n: 0, h: Math.PI, v: 0, dist: 0 };
+const player = { x: 0, n: 0, h: Math.PI, v: 0, dist: 0, y: 0, vy: 0 };
 let horse = null;
 const pois = [];            // { type, name, x, n, r, group, label }
 const shoes = [];           // { id, x, n, group }
@@ -232,8 +247,10 @@ let followUntil = 0, lastFriendSpawn = -99;
 const miniZoom = 1;
 let nearest = null;
 let homeGroup = null, homePoi = null;
+let courses = null;
 
-const toWorld = (obj, x, n, h = 0) => { obj.position.set(x, 0.05, -n); obj.rotation.y = h; };
+const gh = (x, n) => (world ? world.heightAt(x, n) : 0);           // maanpinnan korkeus
+const toWorld = (obj, x, n, h = 0, y = 0) => { obj.position.set(x, 0.05 + y + gh(x, n), -n); obj.rotation.y = h; };
 const rand = (a, b) => a + Math.random() * (b - a);
 
 const LM = {
@@ -251,7 +268,7 @@ function addPoi(type, name, x, n, group, extra = {}) {
   scene.add(group);
   const emoji = extra.emoji || (type === 'stable' || type === 'homestable' ? '🐴' : type === 'home' ? '🏠' : '🍦');
   const label = makeLabel(emoji + ' ' + name);
-  label.position.set(x, type === 'home' ? 12 : type === 'landmark' ? 33 : 9, -n);
+  label.position.set(x, gh(x, n) + (type === 'home' ? 12 : type === 'landmark' ? 33 : 9), -n);
   scene.add(label);
   const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat };
   pois.push(p);
@@ -306,7 +323,33 @@ function placePois() {
     if (!f) continue;
     addPoi('landmark', l.name || def.name, f.x, f.n, makeBeacon(def.color), { r: 18, emoji: def.emoji, color: def.color, cat: l.cat, key: `lm|${l.cat}|${l.name || ''}|${Math.round(l.x / 25)},${Math.round(l.n / 25)}` });
   }
+  // Esteradat ja maastoradat
+  courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished });
+  for (const c of courses.list) {
+    const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
+    p.course = c;
+  }
   if (data.demo) toast('Demoalue: oikeaa karttaa ei saatu ladattua');
+}
+
+function courseFinished({ c, time, faults, total }) {
+  const prev = S.best[c.id];
+  const record = prev == null || total < prev;
+  if (record) S.best[c.id] = Math.round(total * 10) / 10;
+  const reward = 20 + (faults === 0 ? 15 : 0) + (record ? 10 : 0);
+  S.coins += reward; addStat('mood', 15); save(); refreshHud();
+  const lines = document.createElement('div');
+  lines.innerHTML = `<p>Aika ${fmtTime(time)} + ${faults} virhettä × ${courses.PENALTY} s = <b>${fmtTime(total)}</b></p><p>${record ? '🏆 Uusi ennätys!' : 'Ennätys ' + fmtTime(prev)}</p><p>🪙 +${reward}</p>`;
+  openMenu(() => ({ title: faults === 0 ? 'Virheetön rata! 🎉' : 'Rata suoritettu', sub: c.name, node: lines, items: [{ label: 'Uusi yritys', run: () => { closeMenu(); courses.start(c); } }, { label: 'Sulje', run: () => closeMenu() }] }));
+}
+
+function courseMenu(c) {
+  const best = S.best[c.id];
+  const node = document.createElement('div');
+  node.innerHTML = `<p>${c.kind === 'show' ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Pudonnut rima tai pysähdys = +4 s.' : 'Maastorata: seuraa polkua, hyppää tukit, kiviaidat ja pensasaidat ja kierrä liput.'}</p>
+    <p class="note">Hyppy: Väli-näppäin tai Hyppy-nappi. Korkeampi vauhti = pidempi hyppy.</p>
+    <p>${best != null ? '🏆 Ennätys ' + fmtTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata sijaitsee arvioidussa paikassa (OSM-nimeä ei löytynyt).</p>'}`;
+  openMenu(() => ({ title: c.emoji + ' ' + c.name, sub: 'Rata', node, items: [{ label: 'Aloita rata', run: () => { closeMenu(); courses.start(c); } }, ...(courses.active === c ? [{ label: 'Keskeytä', run: () => { closeMenu(); courses.cancel('Rata keskeytetty'); } }] : []), { label: 'Sulje', run: () => closeMenu() }] }));
 }
 
 function placeHome() {
@@ -389,7 +432,7 @@ function spawnFriends(poi) {
   names.forEach((name, i) => {
     const a = (i / count) * Math.PI * 1.2 + 0.4 + Math.random() * 0.3;
     const f = world.findFree(poi.x + Math.cos(a) * 9, poi.n + Math.sin(a) * 9, 14, 2) || { x: poi.x + 8, n: poi.n };
-    const h = createHorse({ coat: COATS[Math.floor(Math.random() * COATS.length)], rider: RIDER_COLORS[i % RIDER_COLORS.length] });
+    const h = createHorse({ coat: COATS[Math.floor(Math.random() * COATS.length)], look: randomLook(), rider: RIDER_COLORS[i % RIDER_COLORS.length] });
     const fr = { name, horse: h, x: f.x, n: f.n, h: facing(f.x, f.n, poi.x, poi.n), v: 0, home: poi, following: false, stuck: 0 };
     toWorld(h.group, fr.x, fr.n, fr.h);
     scene.add(h.group);
@@ -465,7 +508,7 @@ function updateFriends(dt) {
     else if (f.following && speed > 1 && (f.stuck += dt) > 2) { const nf = world.findFree(player.x, player.n, 30, 2); if (nf) { f.x = nf.x + 3; f.n = nf.n; } f.stuck = 0; }
     toWorld(f.horse.group, f.x, f.n, f.h);
     f.horse.animate(f.v, dt);
-    f.label.position.set(f.x, 4.6, -f.n);
+    f.label.position.set(f.x, gh(f.x, f.n) + 4.6, -f.n);
   });
   // Poista kaverit, kun pelaaja on kaukana
   if (friends.length && !friends.some((f) => f.following) && friends[0].home && Math.hypot(player.x - friends[0].home.x, player.n - friends[0].home.n) > 140) clearFriends();
@@ -484,7 +527,7 @@ async function netTick() {
   try {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
-    const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, x: player.x, n: player.n, h: player.h, v: player.v, share: S.share, inv });
+    const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look, x: player.x, n: player.n, h: player.h, v: player.v, share: S.share, inv });
     net.code = res.code; net.friends = res.friends || []; net.incoming = res.incoming || []; net.outgoing = res.outgoing || [];
     net.ok = true; net.err = '';
     applyRemote(net.friends);
@@ -499,7 +542,7 @@ function applyRemote(list) {
     live.add(f.code);
     let r = remote.get(f.code);
     if (!r) {
-      const h = createHorse({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.coat : '#8b5a2b', rider: '#2f9d9d' });
+      const h = createHorse({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.coat : '#8b5a2b', look: f.look, rider: '#2f9d9d' });
       scene.add(h.group);
       const label = makeLabel('👤 ' + f.name); label.scale.set(7, 1.5, 1); scene.add(label);
       r = { horse: h, label, x: f.x, n: f.n, h: f.h, v: 0, tx: f.x, tn: f.n, th: f.h, name: f.name, code: f.code };
@@ -544,8 +587,8 @@ function updateRemote(dt) {
     let dh = wantH - r.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); r.h += dh * Math.min(1, dt * 4);
     toWorld(r.horse.group, r.x, r.n, r.h);
     r.horse.animate(r.v, dt);
-    r.label.position.set(r.x, 4.6, -r.n);
-    if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, 7.2, -r.n); }
+    r.label.position.set(r.x, gh(r.x, r.n) + 4.6, -r.n);
+    if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, gh(r.x, r.n) + 7.2, -r.n); }
     // Tapaamisbonus: lähelle ratsastaneet kaverit (30 min välein)
     if (Math.hypot(r.x - player.x, r.n - player.n) < 12 && now - (S.meet[r.code] || 0) > 1800000) {
       S.meet[r.code] = now; S.coins += 5; addStat('mood', 10); save();
@@ -679,6 +722,7 @@ function interact() {
   if (nearest.type === 'stable' || nearest.type === 'homestable') stableMenu(nearest);
   else if (nearest.type === 'kiosk' || nearest.type === 'landmark') hangoutMenu(nearest);
   else if (nearest.type === 'home') openMainMenu();
+  else if (nearest.type === 'course') courseMenu(nearest.course);
 }
 
 function teleport(x, n, label) {
@@ -697,6 +741,7 @@ function travelMenu() {
     items: [
       ...(S.home ? [{ label: '🏠 Koti', run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
       ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, run: () => teleport(p.x, p.n, p.name) })),
+      ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, run: () => teleport(p.x, p.n, p.name) })),
       ...pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').map((p) => ({ label: p.emoji + ' ' + p.name, run: () => teleport(p.x, p.n, p.name) })),
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
@@ -726,19 +771,82 @@ function addressMenu() {
   setTimeout(() => node.querySelector('#addr')?.focus(), 50);
 }
 
-function horseMenu() {
+// ---------- Hevosen muokkaus: rotu, merkit, värit + esikatselu ----------
+let prev = null;
+function renderPreview(cv, coat, look) {
+  const W = 320, Hh = 200;
+  if (!prev) {
+    const sc = new THREE.Scene();
+    sc.background = new THREE.Color('#bcd6e6');
+    sc.add(new THREE.HemisphereLight(0xffffff, 0x8a9a7a, 1.5));
+    const d = new THREE.DirectionalLight(0xffffff, 2.2); d.position.set(4, 7, 5); sc.add(d);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(3.2, 24), new THREE.MeshLambertMaterial({ color: '#7f9a62' }));
+    ground.rotation.x = -Math.PI / 2; sc.add(ground);
+    const cam = new THREE.PerspectiveCamera(34, W / Hh, 0.1, 50);
+    cam.position.set(-5.4, 2.4, 5.2); cam.lookAt(0, 1.35, 0.3);
+    const rt = new THREE.WebGLRenderTarget(W, Hh, { samples: 4 });
+    rt.texture.colorSpace = THREE.SRGBColorSpace;
+    prev = { sc, cam, rt, buf: new Uint8Array(W * Hh * 4), horse: null };
+  }
+  if (prev.horse) { prev.sc.remove(prev.horse.group); prev.horse.group.traverse((o) => { o.geometry?.dispose(); }); }
+  prev.horse = createHorse({ coat, look, withRider: false });
+  prev.horse.group.rotation.y = 0;
+  prev.sc.add(prev.horse.group);
+  renderer.setRenderTarget(prev.rt);
+  renderer.render(prev.sc, prev.cam);
+  renderer.setRenderTarget(null);
+  renderer.readRenderTargetPixels(prev.rt, 0, 0, W, Hh, prev.buf);
+  cv.width = W; cv.height = Hh;
+  const ctx = cv.getContext('2d'); const img = ctx.createImageData(W, Hh);
+  for (let y = 0; y < Hh; y++) img.data.set(prev.buf.subarray((Hh - 1 - y) * W * 4, (Hh - y) * W * 4), y * W * 4);
+  ctx.putImageData(img, 0, 0);
+}
+
+function horseEditor(withName) {
+  const st = { coat: S.coat, ...decodeLook(S.look) };
   const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="hn" maxlength="14" value="${S.name.replace(/"/g, '')}"><div class="swatches"></div>`;
-  const sw = node.querySelector('.swatches');
-  let coat = S.coat;
-  COATS.forEach((c) => {
-    const s = document.createElement('span'); s.style.background = c; if (c === coat) s.className = 'sel';
-    s.onclick = () => { coat = c; sw.querySelectorAll('span').forEach((x) => x.classList.toggle('sel', x === s)); };
-    sw.append(s);
-  });
+  node.innerHTML = (withName ? `<input type="text" id="hn" maxlength="14" value="${esc(S.name)}">` : '') +
+    '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><div id="rows"></div>';
+  const cv = node.querySelector('canvas'), rows = node.querySelector('#rows'), info = node.querySelector('#binfo');
+  const refresh = () => { info.textContent = `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; renderPreview(cv, st.coat, encodeLook(st)); };
+  const row = (title, opts, key, color) => {
+    const h = document.createElement('div'); h.className = 'rlabel'; h.textContent = title;
+    const box = document.createElement('div'); box.className = color ? 'swatches' : 'chips';
+    opts.forEach((o, i) => {
+      const el = document.createElement(color ? 'span' : 'button');
+      if (color) { el.style.background = o; el.title = MANE_NAMES[i] || ''; } else el.textContent = o;
+      const val = color && key === 'coat' ? o : i;
+      const sel = () => (st[key] === val);
+      el.className = sel() ? 'sel' : '';
+      el.onclick = () => { st[key] = val; box.querySelectorAll(':scope > *').forEach((x, j) => x.classList.toggle('sel', (color && key === 'coat' ? opts[j] : j) === val)); refresh(); };
+      box.append(el);
+    });
+    rows.append(h, box);
+  };
+  const build = () => {
+    rows.textContent = '';
+    row('Rotu', BREEDS.map((b) => b.name), 'breed');
+    row('Turkin väri', COATS, 'coat', true);
+    row('Otsa', FACE_NAMES, 'face');
+    row('Jalat', SOCK_NAMES, 'socks');
+    row('Kuvio', BODY_NAMES, 'body');
+    row('Väritys', PAT_NAMES, 'pat');
+    row('Harjan ja hännän väri', MANES, 'mane', true);
+    refresh();
+  };
+  build();
+  const rnd = document.createElement('button'); rnd.className = 'chips'; rnd.style.cssText = 'margin-top:10px';
+  rnd.innerHTML = '<button type="button">🎲 Arvo uusi hevonen</button>';
+  rnd.firstChild.onclick = () => { Object.assign(st, decodeLook(randomLook()), { coat: COATS[Math.floor(Math.random() * COATS.length)] }); build(); };
+  node.append(rnd);
+  return { node, st, get look() { return encodeLook(st); } };
+}
+
+function horseMenu() {
+  const ed = horseEditor(true);
   openMenu(() => ({
-    title: 'Oma hevonen', sub: 'Nimi ja väri', node,
-    items: [{ label: 'Tallenna', run: () => { S.name = (node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = coat; rebuildHorse(); save(); refreshHud(); closeMenu(); } }],
+    title: 'Oma hevonen', sub: 'Nimi, rotu ja merkit', node: ed.node,
+    items: [{ label: 'Tallenna', run: () => { S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; rebuildHorse(); save(); refreshHud(); closeMenu(); } }],
   }));
 }
 
@@ -752,7 +860,7 @@ function openMainMenu() {
       { label: '🧭 Pikamatka', run: () => travelMenu() },
       { label: '🏠 Aseta koti tähän (H)', note: 'Rakentaa kodin ja oman tallin tähän lähelle', run: () => { setHomeHere(); } },
       { label: '📍 Hae kotiosoite', run: () => addressMenu() },
-      { label: '🐴 Hevosen nimi ja väri', run: () => horseMenu() },
+      { label: '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
     ],
@@ -760,42 +868,51 @@ function openMainMenu() {
 }
 
 function startMenu() {
-  const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="hn" maxlength="14" value="${S.name}"><div class="swatches"></div><p class="note">Ratsasta Laajasalon oikeilla kaduilla, hoida hevostasi talleilla ja tapaa kaverit kioskeilla. Peli on täysin selaimessa, eikä tietoja lähetetä palvelimelle.</p>`;
-  const sw = node.querySelector('.swatches');
-  let coat = S.coat;
-  COATS.forEach((c) => {
-    const s = document.createElement('span'); s.style.background = c; if (c === coat) s.className = 'sel';
-    s.onclick = () => { coat = c; sw.querySelectorAll('span').forEach((x) => x.classList.toggle('sel', x === s)); };
-    sw.append(s);
-  });
+  const ed = horseEditor(true);
+  const note = document.createElement('p'); note.className = 'note';
+  note.textContent = 'Ratsasta Laajasalon oikeilla kaduilla, hoida hevostasi talleilla ja tapaa kaverit kioskeilla. Peli on täysin selaimessa.';
+  ed.node.append(note);
   openMenu(() => ({
-    title: 'Laajasalon Ratsut', sub: 'Nimeä hevosesi ja valitse väri', node, closable: false,
-    items: [{ label: 'Aloita ratsastus', run: () => { S.name = (node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = coat; S.started = true; save(); closeMenu(); beginGame(); } }],
+    title: 'Laajasalon Ratsut', sub: 'Valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
+    items: [{ label: 'Aloita ratsastus', run: () => { S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); } }],
   }));
 }
 
 // ---------- Pelaaja ----------
 function rebuildHorse() {
   if (horse) scene.remove(horse.group);
-  horse = createHorse({ coat: S.coat });
+  horse = createHorse({ coat: S.coat, look: S.look });
   scene.add(horse.group);
 }
 
+let gallopCharge = 0;
 function updatePlayer(dt) {
   const locked = !!menuBuild || big.open;
   const fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
   const steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
-  const gallop = !locked && (keys.ShiftLeft || keys.ShiftRight || touch.gallop);
   const tired = 0.55 + 0.45 * (S.stats.energy / 100);
-  const base = keys.KeyX ? 3 : gallop ? 15 : 7.5;   // kävely / laukka / ravi
+  // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
+  gallopCharge = gaitSel === 3 && fwd > 0 ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
+  const base = [3, 7.5, 12.5, 12.5 + 11.5 * gallopCharge][gaitSel];
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
   const turnRate = (steer * (2.4 - Math.min(1.5, Math.abs(player.v) / 9))) * (Math.abs(player.v) > 0.3 ? 1 : 0.7);
   player.h += turnRate * dt;
 
-  const nx = player.x + Math.sin(player.h) * player.v * dt, nn = player.n - Math.cos(player.h) * player.v * dt;
+  // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
+  if (!locked && player.y <= 0.001 && performance.now() - jumpReq < 220) {
+    player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; addStat('energy', -1.2);
+  }
+  if (player.y > 0 || player.vy > 0) {
+    player.vy -= 22 * dt; player.y += player.vy * dt;
+    if (player.y <= 0) { player.y = 0; player.vy = 0; }
+  }
+
+  let nx = player.x + Math.sin(player.h) * player.v * dt, nn = player.n - Math.cos(player.h) * player.v * dt;
+  // Esteet: ylitys vaatii riittävän korkeuden, muuten hevonen pysähtyy (ja rima putoaa)
+  const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
+  if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
   if (world.walkable(nx, nn)) { player.dist += Math.hypot(nx - player.x, nn - player.n); player.x = nx; player.n = nn; }
   else if (world.walkable(nx, player.n)) { player.x = nx; player.v *= 0.8; }
   else if (world.walkable(player.x, nn)) { player.n = nn; player.v *= 0.8; }
@@ -807,29 +924,37 @@ function updatePlayer(dt) {
   // Tilat
   const s = S.stats, sp = Math.abs(player.v);
   s.food -= dt * 0.1; s.water -= dt * (0.13 + sp * 0.008); s.clean -= dt * (0.04 + sp * 0.004);
-  s.energy -= dt * (sp > 9.5 ? 0.6 : sp > 2 ? 0.12 : -0.12);
+  s.energy -= dt * (sp > 15 ? 1.1 : sp > 9.5 ? 0.55 : sp > 2 ? 0.12 : -0.12);
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 
-  toWorld(horse.group, player.x, player.n, player.h);
-  horse.animate(player.v, dt);
+  toWorld(horse.group, player.x, player.n, player.h, player.y);
+  horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy);
+  if (courses) {
+    courses.update(dt, player);
+    const hud = courses.hud(player), el = $('#courseHud');
+    if (el.textContent !== hud) { el.textContent = hud; el.hidden = !hud; }
+  }
 }
 
+let camGround = 0;
 function updateCamera(dt) {
   if (!camDrag) camOffYaw *= Math.max(0, 1 - dt * (Math.abs(player.v) > 1 ? 1.5 : 0.3));
   const yaw = player.h + camOffYaw;
   const d = camDist;
   const tx = player.x, tz = -player.n;
   const cx = tx - Math.sin(yaw) * d * Math.cos(camPitch), cz = tz - Math.cos(yaw) * d * Math.cos(camPitch);
-  const cy = 2.6 + Math.sin(camPitch) * d;
+  const g0 = gh(player.x, player.n);
+  camGround += (g0 - camGround) * Math.min(1, dt * 5);
+  const cy = Math.max(camGround + 2.6 + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
-  camera.lookAt(tx, 2.2, tz);
-  const fov = 60 + 9 * clamp((Math.abs(player.v) - 7) / 8, 0, 1);
+  camera.lookAt(tx, camGround + 2.2 + player.y * 0.5, tz);
+  const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
   skyDome.position.copy(camera.position);
   if (sunSprite.userData.dir) sunSprite.position.copy(camera.position).addScaledVector(sunSprite.userData.dir, 2500);
-  sun.target.position.set(tx, 0, tz);
-  sun.position.set(tx, 0, tz).addScaledVector(lightDir, 260);
+  sun.target.position.set(tx, camGround, tz);
+  sun.position.set(tx, camGround, tz).addScaledVector(lightDir, 260);
 }
 
 function updatePois() {
@@ -847,7 +972,7 @@ function updatePois() {
   }
   const el = $('#prompt');
   if (nearest && !menuBuild) {
-    const what = nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : 'hoida hevosta';
+    const what = nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
@@ -926,7 +1051,7 @@ function openBigMap() {
 }
 function closeBigMap() { big.open = false; bigEl.hidden = true; }
 const toScr = (x, n) => [(x - big.vx) * big.s + innerWidth / 2, (big.vn - n) * big.s + innerHeight / 2];
-const POI_COLOR = { stable: '#d6453d', homestable: '#3d6f8f', kiosk: '#f2b84b', home: '#4aa3df', landmark: '#9bd17a' };
+const POI_COLOR = { course: '#e8504a', stable: '#d6453d', homestable: '#3d6f8f', kiosk: '#f2b84b', home: '#4aa3df', landmark: '#9bd17a' };
 
 function drawBig() {
   const c = bctx, W = innerWidth, H = innerHeight, dpr = bigCv.width / W;
@@ -1062,6 +1187,7 @@ function loop(now) {
   const status = (t) => { $('#status').textContent = t; };
   try {
     data = await loadData(status, { forceDemo: params.has('demo') });
+    if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
     world = buildWorld(scene, data);
@@ -1070,7 +1196,7 @@ function loop(now) {
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { player, S, world, pois, shoes, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get courses() { return courses; }, player, S, world, pois, shoes, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);
