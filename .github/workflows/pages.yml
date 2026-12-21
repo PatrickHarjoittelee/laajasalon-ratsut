@@ -30,11 +30,11 @@ jobs:
         with:
           node-version: 22
       - name: Hae tuore OSM-data (vain ajastetussa ja käsin käynnistetyssä ajossa)
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[fetch]')
         run: node tools/fetch-osm.mjs
         continue-on-error: true   # jos Overpass rajoittaa, käytetään repoon tallennettua dataa
       - name: Tallenna haettu data repoon (puhelimet lataavat sen staattisena)
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' || contains(github.event.head_commit.message, '[fetch]')
         run: |
           if [ -f data/laajasalo.json ] && [ -n "$(git status --porcelain data/laajasalo.json)" ]; then
             git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
