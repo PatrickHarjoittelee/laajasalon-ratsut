@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
 import { roadSurface, roadTile, TILE_LENGTH } from './road-surfaces.mjs';
+import { saariJunction, saariShoulder } from './saari-junction.mjs';
 import { makeWater } from './water.js';
 
 const CELL = 4;
@@ -236,7 +237,7 @@ function roofGeo(pts, h, color, chimney, o = {}) {
   return { g, chim, wallH };
 }
 
-export function buildWorld(scene, data, { lite = false } = {}) {
+export function buildWorld(scene, data, { lite = false, junctionPreview = null } = {}) {
   const W = WORLD;
   const GW = Math.ceil((W.maxX - W.minX) / CELL) + 1;
   const GH = Math.ceil((W.maxN - W.minN) / CELL) + 1;
@@ -428,7 +429,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (run.length > 1) out.push({ ...road, pts: run });
     return out;
   };
-  for (const road of data.roads.flatMap(roadPieces)) {
+  const junction = junctionPreview && saariJunction(data.roads);
+  const roadDrawList = junction ? data.roads.flatMap(r => junction.trims.get(r) || [r]) : data.roads;
+  for (const road of roadDrawList.flatMap(roadPieces)) {
     const surface = roadSurface(road);
     const key = road.kind + ':' + surface;
     if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, lines: [] });
@@ -451,6 +454,52 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const tint = surface === 'asphalt' ? ({ main: '#c4c6ca', road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
     const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
     if (m) { m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m); }
+  }
+
+  if (junction) {
+    const { rim } = junction;
+    const shade = (cut) => cut?.kind === 'road' ? '#dedee0' : cut ? '#ffffff' : '#e5e5e4';
+    const elevation = ({ p, cut }) => cut
+      ? heightAt(...cut.cut) + (cut.kind === 'road' ? 0.13 : 0.12) : heightAt(...p) + 0.145;
+    const contour = rim.map(({ p }) => new THREE.Vector2(...p));
+    const top = THREE.ShapeUtils.triangulateShape(contour, []).flat();
+    const texture = new THREE.DataTexture(roadTile('asphalt', 128, 128, { asphaltEdge: false }), 128, 128);
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.generateMipmaps = true;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.magFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+
+    const make = (name, points, indices, map = null) => {
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.Float32BufferAttribute(points.flatMap(({ p, y }) => [p[0], y, -p[1]]), 3));
+      geometry.setAttribute('uv', new THREE.Float32BufferAttribute(points.flatMap(({ p }) => [p[0] / 7, p[1] / 7]), 2));
+      geometry.setAttribute('color', new THREE.Float32BufferAttribute(points.flatMap(({ c }) => new THREE.Color(c).toArray()), 3));
+      geometry.setIndex(indices);
+      geometry.computeVertexNormals();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshLambertMaterial({ map, vertexColors: true, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }));
+      mesh.name = name;
+      mesh.receiveShadow = true;
+      scene.add(mesh);
+    };
+    make('Saari: yhtenäinen asfaltti', rim.map(v => ({ p: v.p, y: elevation(v), c: shade(v.cut) })), top, texture);
+    if (junctionPreview === 'bevel') {
+      const outside = saariShoulder(rim);
+      const points = rim.flatMap((v, i) => [
+        { p: v.p, y: elevation(v), c: '#52534f' },
+        { p: outside[i], y: v.cut ? elevation(v) : heightAt(...outside[i]) - 0.015, c: '#787767' },
+      ]);
+      const indices = [];
+      for (let i = 0; i < rim.length; i++) {
+        const j = (i + 1) % rim.length;
+        if (rim[i].cut && rim[i].cut === rim[j].cut) continue;
+        const a = i * 2, b = j * 2;
+        if (!rim[i].cut) indices.push(a, a + 1, b);
+        if (!rim[j].cut) indices.push(a + 1, b + 1, b);
+      }
+      make('Saari: asfaltin viiste', points, indices);
+    }
   }
 
   // ---- Rakennukset: seinät ikkunakuvioineen, harjakatot, savupiiput ----

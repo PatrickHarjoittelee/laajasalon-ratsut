@@ -1630,7 +1630,8 @@ function loop(now) {
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
-    world = buildWorld(scene, data, { lite: isTouch });
+    const mode = params.get('risteys');
+    world = buildWorld(scene, data, { lite: isTouch, junctionPreview: ['joined', 'bevel'].includes(mode) ? mode : null });
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);

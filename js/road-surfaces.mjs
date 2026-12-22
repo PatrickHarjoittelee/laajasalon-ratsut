@@ -26,7 +26,7 @@ const rand = (x, y, seed = 0) => {
   return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
 };
 
-export function roadTile(surface, width, height) {
+export function roadTile(surface, width, height, { asphaltEdge = true } = {}) {
   const bytes = new Uint8ClampedArray(width * height * 4);
   const base = { asphalt: [98, 102, 103], gravel: [168, 152, 126], dirt: [150, 126, 91], pavers: [145, 137, 124] }[surface];
   if (!base) throw new RangeError('Unknown road surface');
@@ -50,7 +50,7 @@ export function roadTile(surface, width, height) {
         if (edge < 0.022) val += 23; // vaalea noppakivirivin reunus
       } else if (surface === 'asphalt') {
         const worn = Math.sin(v * 4 * Math.PI + u * 9) * 2;
-        val = fine * 10 + coarse * 8 + worn + (1 - smooth(0, 0.055, edge)) * 20;
+        val = fine * 10 + coarse * 8 + worn + (asphaltEdge ? (1 - smooth(0, 0.055, edge)) * 20 : 0);
       } else {
         const track = Math.max(1 - smooth(0.055, 0.137, Math.abs(u - 0.28 + wobble)), 1 - smooth(0.055, 0.137, Math.abs(u - 0.72 + wobble * 0.7)));
         const shoulder = 1 - smooth(0.005, 0.12 + wobble, edge);

@@ -121,3 +121,11 @@ Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmä
 ## LC - Talli (Stansvik)
 
 Pelin otsikko on **LC - Talli** (peliversio: Laajasalon Ratsut). Talli sijaitsee Stansvikin historiallisessa puistossa (sijainti haetaan OSM:n Pisara Stansvik -ravintolan ja lähimmän puiston perusteella, `js/lctalli.js`): iso talli pilttuineen, ulkokenttä ja sisäkenttä harjoitusesteineen. Tiet jätetään pois tallin alueelta ja maasto tasoitetaan. Botit (Roosa, Milla, Sara, Beki, Mia, Peppiina) asuvat tallissa: osa on pilttuissa, osa ratsastaa kentillä, ja kioskeilla tapaat tallin botteja.
+
+## Saaren risteyskokeilu
+
+Kartalla on yksi vapaaehtoinen kokeiluristeys noin 90 m Saaresta kaakkoon (x = 53.9, n = 1013.7).
+Normaali osoite käyttää vanhaa tietä, `?risteys=joined` näyttää yhtenäisen asfaltin ja
+`?risteys=bevel` lisää matalan ulkoreunaviisteen. Parametrit eivät muuta tallennusta,
+minikarttaa, törmäyksiä tai muita risteyksiä. Jos niputetun kartan risteyksen rakenne muuttuu
+tai kokeilu avataan demoalueella, peli voi käyttää alkuperäistä tienpiirtoa.
