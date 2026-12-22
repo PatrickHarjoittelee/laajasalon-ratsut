@@ -147,6 +147,8 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
 
   // Pihan sora ja kentät
   R(-46, -6, 46, 8, 0, 0.07, '#b9b2a2');                          // piha
+  world.addHoofZone?.(wx(-46), wn(-6), wx(46), wn(8), 'gravel');
+  world.addHoofZone?.(wx(-40), wn(-34), wx(12), wn(-6), 'dirt');
   R(-40, -34, 12, -6, 0, 0.1, '#cdb98a');                         // ulkokenttä (hiekka)
   // ulkokentän aita: portti pohjoispuolella x -23..-15
   const fenceRail = (x0, n0, x1, n1) => { R(x0, n0, x1, n1, 0.5, 0.6, '#f4f4f4'); R(x0, n0, x1, n1, 1.0, 1.1, '#f4f4f4'); };
@@ -188,6 +190,7 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
 
   // ---- Sisäkenttä (halli): x -4..40, n 2..24 ----
   const HX0 = -4, HX1 = 40, HN0 = 2, HN1 = 24, HH = 5.2, hall = '#d8d2c4', HG0 = 14, HG1 = 22;
+  world.addHoofZone?.(wx(HX0), wn(HN0), wx(HX1), wn(HN1), 'dirt');
   R(HX0, HN0, HX1, HN1, 0, 0.1, '#c2ad7d');                       // hiekkakenttä
   wallX(HX0, HX1, HN0, HH, hall, HG0, HG1); wallX(HX0, HX1, HN1, HH, hall);
   R(HX0 - T / 2, HN0, HX0 + T / 2, HN1, 0, HH, hall, true); R(HX1 - T / 2, HN0, HX1 + T / 2, HN1, 0, HH, hall, true);

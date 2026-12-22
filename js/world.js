@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
 import { roadSurface, roadTile, TILE_LENGTH } from './road-surfaces.mjs';
+import { makeHoofGround } from './hoof-ground.mjs';
 import { makeWater } from './water.js';
 
 const CELL = 4;
@@ -416,6 +417,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
   const roadGroups = new Map();
   const maps = new Map();
+  const beaches = data.green.filter(g => g.kind === 'beach');
+  const hoofGround = makeHoofGround((x, n) => beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass');
   // LC - Tallin alueelta jätetään tiet ja polut pois (talli ja kentät ovat niiden päällä)
   const insideReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx && Math.abs(n - r.cn) < r.hn);
   const roadPieces = (road) => {
@@ -454,7 +457,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const [y, layer] = ({ minor: [0.08, 6], road: [0.09, 7], main: [0.1, 8], path: [0.12, 9] })[kind] || [0.08, 6];
     const tint = surface === 'asphalt' ? ({ main: '#c4c6ca', road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
     const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
-    if (m) { m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m); }
+    if (m) {
+      m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m);
+      hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, surface, layer);
+    }
   }
 
   // ---- Rakennukset: seinät ikkunakuvioineen, harjakatot, savupiiput ----
@@ -695,5 +701,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
-  return { walkable, findFree, onLand, isSea, heightAt, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { walkable, findFree, onLand, isSea, heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

@@ -25,6 +25,15 @@ export function hoofContacts(previousMask, footMask, wasAirborne, airborne, movi
   return { count, landing: false };
 }
 
+// Timbre follows the ground; the animation still determines every contact.
+export const HOOF_TIMBRE = Object.freeze({
+  asphalt: Object.freeze({ pitch: 280, click: 1930, grit: 1570, duration: .085, ring: .09, noise: .52 }),
+  pavers: Object.freeze({ pitch: 249, click: 1680, grit: 2050, duration: .095, ring: .074, noise: .74 }),
+  gravel: Object.freeze({ pitch: 153, click: 1050, grit: 1470, duration: .112, ring: .026, noise: 1.17 }),
+  dirt: Object.freeze({ pitch: 130, click: 810, grit: 960, duration: .092, ring: .012, noise: .89 }),
+  grass: Object.freeze({ pitch: 98, click: 570, grit: 620, duration: .072, ring: .004, noise: .48 }),
+});
+export const HOOF_RELEASE_SECONDS = .012;
 const melody = [
   [0, 67, .30], [.30, 72, .35], [.64, 76, .27], [.93, 79, .46],
   [1.50, 77, .23], [1.75, 74, .29], [2.05, 72, .68],
@@ -32,7 +41,7 @@ const melody = [
 ];
 
 export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.webkitAudioContext, random = Math.random) {
-  let ctx, musicBus, fx, surf, lfo, noise, surfSource, compressor;
+  let ctx, musicBus, fx, hoofBus, hoofActive = false, surf, lfo, noise, surfSource, compressor;
   let settings = soundSettings();
   let introPlayed = false, environmentT = 0, birdT = 2.8, gullT = 2.2, coast = 0;
   let busy, visible = true;
@@ -49,6 +58,7 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
     compressor.connect(ctx.destination);
     musicBus = ctx.createGain(); musicBus.gain.value = 0; musicBus.connect(compressor);
     fx = ctx.createGain(); fx.gain.value = 0; fx.connect(compressor);
+    hoofBus = ctx.createGain(); hoofBus.gain.value = 0; hoofBus.connect(fx);
     noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
@@ -105,17 +115,29 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
     surfSource.stop(stop); lfo.stop(stop); surf = null;
   }
   let quietSurfT = 0;
-  function hoof(t, count, landing, speed) {
-    const peak = landing ? .46 : .23 + .046 * count;
-    const pitch = (landing ? 104 : 118 + clamp(speed / 24) * 55) * (.87 + random() * .28);
-    tone(fx, t, landing ? .17 : .11, pitch, pitch * .48, peak, 'sine', .005);
+  function setHooves(active) {
+    if (!hoofBus || hoofActive === active) return;
+    hoofActive = active;
+    const t = ctx.currentTime;
+    hoofBus.gain.cancelScheduledValues(t);
+    hoofBus.gain.setValueAtTime(active ? 1 : hoofBus.gain.value, t);
+    if (!active) hoofBus.gain.linearRampToValueAtTime(0, t + HOOF_RELEASE_SECONDS);
+  }
+  function hoof(t, count, landing, speed, surface) {
+    const m = HOOF_TIMBRE[surface] ?? HOOF_TIMBRE.grass;
+    const bus = landing ? fx : hoofBus;
+    const peak = landing ? .42 : .18 + .04 * count;
+    const variant = .93 + random() * .14;
+    const pitch = m.pitch * (.94 + clamp(speed / 24) * .15) * variant * (landing ? .84 : 1);
+    tone(bus, t, m.duration, pitch, pitch * .58, peak, 'sine', .004);
+    tone(bus, t + .002, .042, m.click * variant, m.click * .84, m.ring * (landing ? 1.25 : 1), 'sine', .002);
     const tap = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain();
-    tap.buffer = noise; filter.type = 'bandpass'; filter.frequency.value = 420 + random() * 350; filter.Q.value = .85;
+    tap.buffer = noise; filter.type = 'bandpass'; filter.frequency.value = m.grit * variant; filter.Q.value = .9;
     g.gain.setValueAtTime(.001, t);
-    g.gain.exponentialRampToValueAtTime(peak * 1.3, t + .004);
-    g.gain.exponentialRampToValueAtTime(.0001, t + .13);
-    tap.connect(filter).connect(g).connect(fx);
-    tap.start(t, random() * 2, .135);
+    g.gain.exponentialRampToValueAtTime(peak * m.noise, t + .004);
+    g.gain.exponentialRampToValueAtTime(.0001, t + m.duration);
+    tap.connect(filter).connect(g).connect(bus);
+    tap.start(t, random() * 2, m.duration + .006);
   }
   function bird(t) {
     const pitch = 1640 + random() * 760, repeats = 2 + Math.floor(random() * 3);
@@ -134,13 +156,14 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
   }
   return {
     unlock,
-    setSettings(value) { settings = soundSettings(value); levels(); },
-    setVisible(value) { visible = value; levels(); if (!value) surfOff(); environmentT = 0; },
-    sample(dt, distanceToSea, speed, contact) {
+    setSettings(value) { settings = soundSettings(value); levels(); if (!settings.effectsOn || !settings.effects) setHooves(false); },
+    setVisible(value) { visible = value; levels(); if (!value) { setHooves(false); surfOff(); } environmentT = 0; },
+    sample(dt, distanceToSea, speed, contact, surface = () => 'grass', moving = speed > .4) {
       if (!visible || ctx?.state !== 'running') return;
       if (!settings.effectsOn || !settings.effects) { surfOff(); environmentT = 0; return; }
       const t = ctx.currentTime + .005;
-      if (contact.count || contact.landing) hoof(t, contact.count, contact.landing, speed);
+      setHooves(moving);
+      if ((moving && contact.count) || contact.landing) hoof(t, contact.count, contact.landing, speed, surface());
       environmentT -= dt;
       if (environmentT <= 0) {
         environmentT = .27;

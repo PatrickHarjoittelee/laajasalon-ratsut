@@ -294,10 +294,12 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       .map(([z, t]) => surface(z, s * t).add(new THREE.Vector3(s * .002, -.001, 0))));
     Hd.G(new THREE.TubeGeometry(lip, 8, .004, 5, false), lipColor);
     if (withRider) {
-      strap([[.39, 1.99], [.31, 1.80], [.15, 1.50], [-.03, 1.24], [-.12, .98], [-.18, .66], [-.20, .30], [-.20, 0]]
-        .map(([z, t]) => strapPt(z, s * t, .005)), .0042);   // poskihihna suupielestä niskalle
-    }
-    if (withRider) {
+      // Kuolaimelta posken kautta silmän alapuolelle. Hihna nousee vasta
+      // silmän takana ja kääntyy päälaen yli korvien takaa.
+      strap([[.39, 1.99], [.31, 1.85], [.16, 1.69], [0, 1.61], [-.15, 1.56],
+        [-.245, 1.34], [-.318, .94], [-.372, .51], [-.378, .22], [-.378, 0]]
+        .map(([z, t]) => strapPt(z, s * t, .005)), .0042);
+
       const bit = surface(.392, s * 1.99).add(new THREE.Vector3(s * .013, 0, -.006));
       bitPoints.push(bit);
       const ring = new THREE.TorusGeometry(.023, .004, 5, 12);
