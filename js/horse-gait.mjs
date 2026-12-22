@@ -44,7 +44,7 @@ function solvePair(d, z, a, b, bend) {
   return [aim - bend * spread, joint];
 }
 
-export function legPose(front, foot, airMix = 0, vy = 0) {
+export function legPose(front, foot, airMix = 0, vy = 0, groundOffset = 0) {
   const air = clamp(airMix, 0, 1);
   // Early ascent: forelegs tuck, hind feet trail off the push. In the air the
   // hind legs collect; approaching landing the front feet reach out again.
@@ -55,7 +55,7 @@ export function legPose(front, foot, airMix = 0, vy = 0) {
   const airLift = front ? mix(.66, .10, landing) : .08 + .36 * tuck - .21 * landing;
   const z = mix(front ? foot.z * .70 : foot.z - .085, airZ, air);
   const lift = mix(foot.lift, airLift, air);
-  const d = 1 - lift;
+  const d = 1 - lift + groundOffset * (1 - air);
   const toe = mix(foot.lift * .65, front ? mix(.95, .18, landing) : .18 + .4 * tuck, air);
   if (front) {
     const [upper, knee] = solvePair(d, z, ...FRONT_LENGTHS, 1);

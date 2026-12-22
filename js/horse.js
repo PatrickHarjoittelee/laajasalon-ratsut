@@ -83,7 +83,7 @@ function parts() {
     N(rt, rb, len, color, x = 0, y = 0, z = 0, o = {}) { const g = new THREE.CylinderGeometry(rt, rb, len, 9); g.translate(0, len / 2, 0); add(g, color, { ...o, x, y, z }); },
     K(r, h, color, x = 0, y = 0, z = 0, o = {}) { const g = new THREE.ConeGeometry(r, h, 5); g.translate(0, h / 2, 0); add(g, color, { ...o, x, y, z }); },
     X(w, h, d, color, x = 0, y = 0, z = 0, o = {}) { add(new THREE.BoxGeometry(w, h, d), color, { ...o, x, y, z }); },
-    G(g, color, x = 0, y = 0, z = 0) { add(g, color, { x, y, z }); },
+    G(g, color, x = 0, y = 0, z = 0, o = {}) { add(g, color, { ...o, x, y, z }); },
     mesh() { const m = new THREE.Mesh(mergeGeometries(list, false), matV); m.castShadow = true; list.forEach((g) => g.dispose()); return m; },
   };
 }
@@ -203,8 +203,26 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const [U, M, S = M] = (front ? FRONT_LENGTHS : HIND_LENGTHS).map(v => v * reach);
     const A = parts();
     A.L(lw * (front ? .75 : .89), lw * .46, U, coat);
-    // Korotettu, leveämpi lapa ja reisi leikkaavat rungon pintaan myös liikkeessä.
-    A.E(lw * (front ? .93 : 1.08), H * (front ? .22 : .255), lw * (front ? .94 : 1.13), coat, 0, H * .012, front ? .008 : -.025);
+    if (front) {
+      A.E(lw * .93, H * .22, lw * .94, coat, 0, H * .012, .008);
+    } else {
+      // Yksi leveä lihasmuoto lautasilta takapolveen: yläreuna kaartuu
+      // rungon sisään, alaosa kapenee niveltä kohti. Pivot ei muutu.
+      const muscle = new THREE.SphereGeometry(1, 16, 12);
+      const pos = muscle.getAttribute('position');
+      const top = H * .43, bottom = -U - lw * .16;
+      const sagittal = Math.max(lw * 1.40, bl * .174);
+      for (let i = 0; i < pos.count; i++) {
+        const f = (pos.getY(i) + 1) / 2;
+        pos.setXYZ(i,
+          pos.getX(i) * lw * (.84 + .87 * f) - Math.sign(x) * bw * .047 * f,
+          bottom + (top - bottom) * f,
+          pos.getZ(i) * sagittal * (.64 + .67 * f) - bl * .045 * f,
+        );
+      }
+      muscle.computeVertexNormals();
+      A.G(muscle, coat, 0, 0, 0, { belly: true });
+    }
     A.S(lw * .41, L.pat === 2 ? dark : coat, 0, -U, 0);
     pivot.add(A.mesh());
 
@@ -243,7 +261,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     hoof.add(Ho.mesh());
     shank.add(hoof);
     g.add(pivot);
-    const leg = { pivot, knee, hock, hoof, front };
+    const leg = { pivot, knee, hock, hoof, front, anchor: pivot.position.clone(), reach };
     legs.push(leg);
     applyLeg(leg, legPose(front, { z: 0, lift: 0 }));
   });
@@ -335,7 +353,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
       const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
       limb(hip, knee, 0.13, 0.135, 0.065, pants);
-      R.E(0.1, 0.3, 0.1, colors?.boots ?? '#3a2a20', sign * 0.4, 1.46, 0.3, { ...nb, rx: 0.12 }); // saapas
+      const boot = colors?.boots ?? '#3a2a20';
+      const sole = new THREE.Color(boot).multiplyScalar(.69);
+      R.E(.10, .30, .10, boot, sign * .40, 1.46, .30, { ...nb, rx: .12 }); // varsi
+      R.E(.087, .069, .159, boot, sign * .422, 1.20, .387, { ...nb, ry: sign * .07 }); // jalkaterä
+      R.E(.087, .025, .159, sole, sign * .422, 1.155, .387, { ...nb, ry: sign * .07 }); // pohja
     }
     const r = new THREE.Group();
     r.add(R.mesh());
@@ -362,11 +384,6 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       phase += dt * omega;
 
       strideMix += ((idle ? 0 : 1) - strideMix) * Math.min(1, dt * 10);
-      legs.forEach((leg, i) => {
-        const foot = groundFoot(phase, i, w, strideMix, speed < 0);
-        applyLeg(leg, legPose(leg.front, foot, wa, vy));
-      });
-
       const cw = w.canter, tw = w.trot, gw = w.gallop + 0.55 * cw; // gw = yleinen laukan 'venytys' (kaula, häntä, ratsastaja)
       // Keinunta ja ilmassaolovaihe
       const bounce = idle ? 0 : 0.025 * w.walk * Math.abs(Math.sin(phase)) + 0.1 * tw * Math.abs(Math.sin(phase)) + (0.3 * w.gallop + 0.2 * cw) * Math.max(0, Math.sin(phase + 1.1));
@@ -374,6 +391,16 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       body.rotation.x = idle ? 0 : Math.sin(phase + 0.4) * (0.015 * w.walk + 0.035 * tw + 0.1 * cw + 0.13 * w.gallop);
       body.rotation.z = idle ? 0 : Math.sin(phase * 0.5) * 0.015 * w.walk;
       body.rotation.x = body.rotation.x * (1 - wa) - clamp(vy * 0.04, -0.35, 0.35) * wa;
+
+      // Runko keinuu, joten myös lonkat ja lavat siirtyvät sen mukana.
+      // Kulmat lasketaan edelleen hevosen koordinaatistossa, jotta tukijalka
+      // voi ojentua maata kohti eikä seuraa jäykkänä rungon kallistusta.
+      legs.forEach((leg, i) => {
+        leg.pivot.position.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
+        const foot = groundFoot(phase, i, w, strideMix, speed < 0);
+        const groundOffset = (leg.pivot.position.y - leg.anchor.y) / leg.reach;
+        applyLeg(leg, legPose(leg.front, foot, wa, vy, groundOffset));
+      });
 
       // Kaula, harja, häntä ja ratsastajan asento
       neckG.rotation.x = B.nA + 0.3 * gw;
