@@ -32,3 +32,17 @@ test('front and rear leg attachments stay in the same part of the torso through 
     assert.ok(maximumMotion > .15);
   }
 });
+
+test('the standing hind leg is set forward beneath the croup with a more open stifle', () => {
+  for (let look = 0; look < BREEDS.length; look++) {
+    const horse = createHorse({ look });
+    const thighs = horse.group.children.filter(x => x.name === 'Takareisi');
+    for (const thigh of thighs) {
+      assert.ok(Math.abs(thigh.position.z + BREEDS[look].bl * .30) < 1e-8);
+      const knee = thigh.getObjectByName('Takapolvi').rotation.x;
+      assert.ok(knee > 1.05 && knee < 1.30);
+      const shin = thigh.getObjectByName('Kinner');
+      assert.ok(shin.rotation.x < 0);
+    }
+  }
+});

@@ -244,7 +244,8 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
 
   // ---- Jalat: takajalan polvi ja kinner ovat erilliset nivelet ----
   const legs = [];
-  const legSpec = [[-bw * 0.30, bl * 0.38, true], [bw * 0.30, bl * 0.38, true], [-bw * 0.30, -bl * 0.38, false], [bw * 0.30, -bl * 0.38, false]];
+  // Takareiden kiinnitys on lautasten etuosassa, ei hännän tyven alla.
+  const legSpec = [[-bw * 0.30, bl * 0.38, true], [bw * 0.30, bl * 0.38, true], [-bw * 0.30, -bl * 0.30, false], [bw * 0.30, -bl * 0.30, false]];
   legSpec.forEach(([x, z, front]) => {
     const pivot = new THREE.Group();
     pivot.name = front ? 'Etujalan yläosa' : 'Takareisi';

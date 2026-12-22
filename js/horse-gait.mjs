@@ -12,7 +12,7 @@ const GROUND = {
   gallop: { duty: .40, stride: .37, lift: .26,  phase: [.56, .42, 0, .85] },
 };
 export const FRONT_LENGTHS = Object.freeze([.523, .501]);
-export const HIND_LENGTHS = Object.freeze([.37, .39, .43]);
+export const HIND_LENGTHS = Object.freeze([.37, .38, .413]);
 export const HOOF_CLEARANCE = .145;
 
 function step(gait, phase, i, reverse) {
@@ -53,7 +53,7 @@ export function legPose(front, foot, airMix = 0, vy = 0, groundOffset = 0) {
   const tuck = 1 - push;
   const airZ = front ? mix(.25, .47, landing) : mix(-.34, .13, tuck) + .13 * landing;
   const airLift = front ? mix(.66, .10, landing) : .08 + .36 * tuck - .21 * landing;
-  const z = mix(front ? foot.z * .70 : foot.z - .085, airZ, air);
+  const z = mix(front ? foot.z * .70 : foot.z - .045, airZ, air);
   const lift = mix(foot.lift, airLift, air);
   const d = 1 - lift + groundOffset * (1 - air);
   const toe = mix(foot.lift * .65, front ? mix(.95, .18, landing) : .18 + .4 * tuck, air);
@@ -62,7 +62,7 @@ export function legPose(front, foot, airMix = 0, vy = 0, groundOffset = 0) {
     return { upper, knee, hock: 0, hoof: toe - upper - knee };
   }
   const [a, b, c] = HIND_LENGTHS;
-  const thigh = mix(-.57 - .78 * foot.z - .53 * foot.lift, mix(-.26, -.85, tuck), air);
+  const thigh = mix(-.40 - .68 * foot.z - .50 * foot.lift, mix(-.24, -.82, tuck), air);
   const [gaskin, hock] = solvePair(d - a * Math.cos(thigh), z + a * Math.sin(thigh), b, c, -1);
   return { upper: thigh, knee: gaskin - thigh, hock, hoof: toe - gaskin - hock };
 }
