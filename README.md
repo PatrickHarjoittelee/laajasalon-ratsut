@@ -113,3 +113,7 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 - **Korkeuserot:** `data/elevation.bin` (10 m ruudukko, leivottu avoimista Terrarium-laatoista; `python3 tools/bake-elevation.py` uusii sen). Maasto on tekstuuroitu heightfield; tiet, talot, puut, radat ja kamera seuraavat maanpintaa (`world.heightAt`). Debug: `?demo=1&elev=1`.
 - **Kalliot:** OSM `natural=bare_rock`, `cliff`, `stone` + satunnaisia lohkareita metsissä.
 - **Talot:** OSM-tunnisteet `roof:shape`, `roof:height`, `building:colour`, `roof:colour`, `building:material`, `min_height`, `building:part` ohjaavat muotoa ja väriä.
+
+## Alias (ratsastajan nimi)
+
+Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Apps Script varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). **Päivitä `apps-script/Code.gs` Apps Scriptiin ja julkaise uusi versio**, jotta tarkistus on käytössä.

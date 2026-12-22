@@ -9,7 +9,7 @@ import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, 
 import { createCourses, fmtTime } from './courses.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
-import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, PRESETS } from './sync.js';
+import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -34,6 +34,7 @@ if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
 if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
+if (S.aliasSet === undefined) S.aliasSet = !!S.started; // jo pelanneet pitävät aliaksensa, uudet valitsevat sen
 save();
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
@@ -720,7 +721,7 @@ function updateFriends(dt) {
 // ---------- Oikeat kaverit (Google Sheets / Apps Script) ----------
 const remote = new Map(); // koodi -> { horse, label, x, n, h, v, tx, tn, th, name, inv }
 const net = { code: null, friends: [], incoming: [], outgoing: [], ok: false, err: '' };
-let netBusy = false;
+let netBusy = false, aliasWarned = false;
 const seenInv = {}, seenMsg = {};
 let lastMsgSent = 0;
 
@@ -731,6 +732,7 @@ async function netTick() {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
     const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look, x: player.x, n: player.n, h: player.h, v: player.v, share: S.share, inv });
+    if (res.aliasTaken && !aliasWarned) { aliasWarned = true; if (isAlias(res.alias)) S.alias = res.alias; save(); toast('Aliasisi on jo toisella pelaajalla – valitse uusi'); setTimeout(() => { if (!menuBuild) aliasMenu(); }, 1200); }
     net.code = res.code; net.friends = res.friends || []; net.incoming = res.incoming || []; net.outgoing = res.outgoing || [];
     net.ok = true; net.err = '';
     applyRemote(net.friends);
@@ -849,7 +851,7 @@ function friendsMenu() {
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       { label: '➕ Lisää kaveri koodilla', run: () => addFriendMenu() },
       { label: S.share ? '📍 Sijainnin jako: päällä' : '🙈 Sijainnin jako: pois', note: 'Vain molemminpuolin lisätyt kaverit näkevät sinut', run: () => { S.share = !S.share; save(); netTick(); } },
-      { label: '🎲 Arvo uusi alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen.`, run: () => { S.alias = randomAlias(); save(); netTick(); toast('Uusi alias: ' + S.alias); } },
+      { label: '✏️ Vaihda alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen. Kahdella pelaajalla ei voi olla samaa.`, run: () => aliasMenu() },
       { label: '⚙️ Yhteysosoite', run: () => connectMenu() },
       { label: '← Takaisin', run: () => openMainMenu() },
     );
@@ -1221,10 +1223,47 @@ function openMainMenu() {
   }));
 }
 
+// Alias = adjektiivi + eläin. Pelaaja valitsee sen itse; palvelin pitää huolen, ettei kahdella ole samaa.
+function aliasPicker(initial) {
+  const [a0, n0] = String(initial || '').split(' ');
+  const node = document.createElement('div');
+  node.className = 'alias-box';
+  const opts = (list, sel) => list.map((w) => `<option${w === sel ? ' selected' : ''}>${esc(w)}</option>`).join('');
+  node.innerHTML = `<b>Aliasisi (muut näkevät vain tämän)</b><div class="alias-row"><select id="adj">${opts(ADJ, a0)}</select><select id="ani">${opts(ANI, n0)}</select><button type="button" id="dice" aria-label="Arvo">🎲</button></div><p class="note">Valitse adjektiivi ja eläin. Kerro alias vain kavereille, jotka tunnet jo.</p>`;
+  const adj = node.querySelector('#adj'), ani = node.querySelector('#ani');
+  node.querySelector('#dice').addEventListener('click', () => { const r = randomAlias().split(' '); adj.value = r[0]; ani.value = r[1]; });
+  return { node, get: () => `${adj.value} ${ani.value}` };
+}
+
+// Varaa alias palvelimelta. Ilman yhteyttä alias hyväksytään, ja palvelin tarkistaa sen myöhemmin.
+async function claimAlias(al) {
+  if (!isAlias(al)) { toast('Valitse adjektiivi ja eläin'); return false; }
+  if (syncEnabled()) {
+    try {
+      const res = await api('sync', { id: S.id, secret: S.secret, name: al, coat: S.coat, look: S.look, x: 0, n: 0, h: 0, v: 0, share: false });
+      if (res.aliasTaken) { toast(`"${al}" on jo käytössä – valitse toinen`); return false; }
+    } catch { /* ei yhteyttä: hyväksytään */ }
+  }
+  S.alias = al; S.aliasSet = true; aliasWarned = false; save();
+  return true;
+}
+
+function aliasMenu() {
+  const ap = aliasPicker(S.alias);
+  openMenu(() => ({
+    title: 'Vaihda alias', sub: 'Adjektiivi + eläin, esim. Tuulinen Hylje', node: ap.node,
+    items: [
+      { label: 'Vahvista', run: async () => { if (await claimAlias(ap.get())) { toast('Alias: ' + S.alias); netTick(); friendsMenu(); } } },
+      { label: '← Takaisin', run: () => friendsMenu() },
+    ],
+  }));
+}
+
 function startMenu(ed = horseEditor(true)) {
+  if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
     title: 'Laajasalon Ratsut', sub: 'Valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
-    items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: () => { S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); } }],
+    items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); } }],
   }));
 }
 
@@ -1423,18 +1462,17 @@ function drawBig() {
 
   const showAll = big.s > bigFitS * 1.8;
   c.textAlign = 'center'; c.textBaseline = 'middle';
+  // Nimet: jokainen yritetään sijoittaa markkerin alle, päälle tai sivulle; jos tilaa ei ole, nimi jätetään pois (zoomaa lähemmäs niin se ilmestyy)
+  const labels = [], markRects = [];
+  const wantLabel = (text, sx, sy, prio, dy = 0) => { if (sx > -40 && sy > -40 && sx < W + 40 && sy < H + 40) labels.push({ text, sx, sy, prio, dy }); };
   const drawMarker = (p, sx, sy, forceLabel) => {
     if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) return;
     const color = p.color || POI_COLOR[p.type] || '#fff';
     c.beginPath(); c.arc(sx, sy, 13, 0, 7); c.fillStyle = color; c.fill();
     c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke();
     c.font = '14px system-ui, sans-serif'; c.fillStyle = '#000'; c.fillText(p.emoji || '•', sx, sy + 1);
-    if (forceLabel || showAll) {
-      c.font = '600 12px system-ui, sans-serif';
-      const w = c.measureText(p.name).width + 10;
-      c.fillStyle = 'rgba(14,24,34,0.82)'; c.beginPath(); c.roundRect(sx - w / 2, sy + 16, w, 18, 6); c.fill();
-      c.fillStyle = '#fff'; c.fillText(p.name, sx, sy + 25);
-    }
+    markRects.push([sx - 14, sy - 14, sx + 14, sy + 14]);
+    if (forceLabel || showAll) wantLabel(p.name, sx, sy, p.type === 'kiosk' ? 4 : p.type === 'landmark' ? 3 : 2, 13);
   };
   // Kioskit ensin (alle), sitten tallit ja maamerkit päälle
   for (const p of pois) if (p.type === 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, false); }
@@ -1443,13 +1481,35 @@ function drawBig() {
   for (const r of remote.values()) {
     const [x, y] = toScr(r.x, r.n);
     c.beginPath(); c.arc(x, y, 9, 0, 7); c.fillStyle = '#35d0ff'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke();
-    c.font = '600 12px system-ui, sans-serif'; c.fillStyle = '#fff'; c.fillText(r.name, x, y - 18);
+    markRects.push([x - 10, y - 10, x + 10, y + 10]);
+    wantLabel(r.name, x, y, 1, 9);
     if (r.invPoi) { const [tx, ty] = toScr(r.invPoi.x, r.invPoi.n); c.strokeStyle = '#ff5ea8'; c.lineWidth = 3; c.beginPath(); c.arc(tx, ty, 20 + 3 * Math.sin(performance.now() / 250), 0, 7); c.stroke(); }
   }
   // Pelaaja
   const [px, py] = toScr(player.x, player.n);
   drawHeadingArrow(c, px, py, player.h, 14, 10, 11, 5, 2.5);
-  c.font = '600 12px system-ui, sans-serif'; c.fillStyle = '#fff'; c.fillText('Sinä', px, py - 20);
+  markRects.push([px - 12, py - 14, px + 12, py + 14]);
+  wantLabel('Sinä', px, py, 0, 14);
+
+  c.font = '600 12px system-ui, sans-serif';
+  const placed = [];
+  const hit = (r, list) => list.some((q) => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+  labels.sort((a, b) => a.prio - b.prio);
+  for (const L of labels) {
+    const w = c.measureText(L.text).width + 10, h = 18, g = L.dy + 3;
+    const cands = [[L.sx, L.sy + g + h / 2], [L.sx, L.sy - g - h / 2], [L.sx + L.dy + w / 2 + 3, L.sy], [L.sx - L.dy - w / 2 - 3, L.sy]];
+    for (const [cx0, cy] of cands) {
+      const cx = clamp(cx0, w / 2 + 4, W - w / 2 - 4);
+      const r = [cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2];
+      // oma markkeri ei estä (se on aina vieressä), muut estävät
+      if (hit(r, placed) || markRects.some((m) => !(Math.abs((m[0] + m[2]) / 2 - L.sx) < 1 && Math.abs((m[1] + m[3]) / 2 - L.sy) < 1) && r[0] < m[2] && r[2] > m[0] && r[1] < m[3] && r[3] > m[1])) continue;
+      placed.push(r);
+      c.fillStyle = L.prio === 0 ? 'rgba(255,255,255,0.92)' : L.prio === 1 ? 'rgba(20,110,150,0.92)' : 'rgba(14,24,34,0.82)';
+      c.beginPath(); c.roundRect(r[0], r[1], w, h, 6); c.fill();
+      c.fillStyle = L.prio === 0 ? '#12202c' : '#fff'; c.fillText(L.text, cx, cy + 1);
+      break;
+    }
+  }
 }
 
 function bigZoom(f, cx = innerWidth / 2, cy = innerHeight / 2) {

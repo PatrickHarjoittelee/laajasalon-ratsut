@@ -94,12 +94,18 @@ function sync_(req) {
   var a = auth_(req), sh = a.sh, now = Date.now();
   var all = rows_(sh);
   var code = a.p ? a.p.row[2] : newCode_(all);
+  // Alias on yksilöllinen: jos toinen pelaaja käyttää samaa, vanha alias säilyy ja vastauksessa on aliasTaken
+  var wanted = alias_(req.name), aliasTaken = false;
+  if (wanted !== 'Ratsastaja' && all.some(function (r) { return r[0] !== a.id && r[3] === wanted; })) {
+    aliasTaken = true;
+    wanted = a.p ? a.p.row[3] : 'Ratsastaja';
+  }
   var share = req.share !== false;
   var inv = req.inv || {};
   var msg = req.msg || {};
   var msgOk = Number.isInteger(msg.i) && msg.i >= 0 && msg.i < PRESET_COUNT;
   var row = [
-    a.id, a.secret, code, alias_(req.name),
+    a.id, a.secret, code, wanted,
     /^#[0-9a-fA-F]{6}$/.test(req.coat) ? req.coat : '#8b5a2b',
     share ? num_(req.x, 20000) : '', share ? num_(req.n, 20000) : '', num_(req.h, 10), num_(req.v, 40),
     inv.t ? num_(inv.x, 20000) : '', inv.t ? num_(inv.n, 20000) : '', inv.t ? num_(inv.t, 4e12) : '', // kutsu = vain koordinaatit, ei tekstiä
@@ -137,7 +143,7 @@ function sync_(req) {
   Object.keys(theirs).forEach(function (c) {
     if (!mine[c] && byCode[c]) incoming.push({ code: c, name: byCode[c][3] });
   });
-  return { ok: true, code: code, now: now, friends: friends, outgoing: outgoing, incoming: incoming };
+  return { ok: true, code: code, now: now, alias: wanted, aliasTaken: aliasTaken, friends: friends, outgoing: outgoing, incoming: incoming };
 }
 
 function addFriend_(req) {
