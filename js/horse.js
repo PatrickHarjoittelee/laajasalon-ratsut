@@ -261,7 +261,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     hoof.add(Ho.mesh());
     shank.add(hoof);
     g.add(pivot);
-    const leg = { pivot, knee, hock, hoof, front };
+    const leg = { pivot, knee, hock, hoof, front, anchor: pivot.position.clone(), reach };
     legs.push(leg);
     applyLeg(leg, legPose(front, { z: 0, lift: 0 }));
   });
@@ -384,11 +384,6 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       phase += dt * omega;
 
       strideMix += ((idle ? 0 : 1) - strideMix) * Math.min(1, dt * 10);
-      legs.forEach((leg, i) => {
-        const foot = groundFoot(phase, i, w, strideMix, speed < 0);
-        applyLeg(leg, legPose(leg.front, foot, wa, vy));
-      });
-
       const cw = w.canter, tw = w.trot, gw = w.gallop + 0.55 * cw; // gw = yleinen laukan 'venytys' (kaula, häntä, ratsastaja)
       // Keinunta ja ilmassaolovaihe
       const bounce = idle ? 0 : 0.025 * w.walk * Math.abs(Math.sin(phase)) + 0.1 * tw * Math.abs(Math.sin(phase)) + (0.3 * w.gallop + 0.2 * cw) * Math.max(0, Math.sin(phase + 1.1));
@@ -396,6 +391,16 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       body.rotation.x = idle ? 0 : Math.sin(phase + 0.4) * (0.015 * w.walk + 0.035 * tw + 0.1 * cw + 0.13 * w.gallop);
       body.rotation.z = idle ? 0 : Math.sin(phase * 0.5) * 0.015 * w.walk;
       body.rotation.x = body.rotation.x * (1 - wa) - clamp(vy * 0.04, -0.35, 0.35) * wa;
+
+      // Runko keinuu, joten myös lonkat ja lavat siirtyvät sen mukana.
+      // Kulmat lasketaan edelleen hevosen koordinaatistossa, jotta tukijalka
+      // voi ojentua maata kohti eikä seuraa jäykkänä rungon kallistusta.
+      legs.forEach((leg, i) => {
+        leg.pivot.position.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
+        const foot = groundFoot(phase, i, w, strideMix, speed < 0);
+        const groundOffset = (leg.pivot.position.y - leg.anchor.y) / leg.reach;
+        applyLeg(leg, legPose(leg.front, foot, wa, vy, groundOffset));
+      });
 
       // Kaula, harja, häntä ja ratsastajan asento
       neckG.rotation.x = B.nA + 0.3 * gw;
