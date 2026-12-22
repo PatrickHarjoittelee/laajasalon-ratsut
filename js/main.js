@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { buildWorld } from './world.js';
+import { drawHeadingArrow } from './map-arrow.mjs';
 import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './horse.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
@@ -1386,10 +1387,7 @@ function drawMini() {
   }
   c.restore();
   // Pelaajan nuoli (pohjoinen ylhäällä)
-  c.save(); c.translate(W / 2, W / 2); c.rotate(player.h - Math.PI);
-  c.fillStyle = '#fff'; c.strokeStyle = '#1b2a38'; c.lineWidth = 2;
-  c.beginPath(); c.moveTo(0, 9); c.lineTo(6.5, -7); c.lineTo(0, -3); c.lineTo(-6.5, -7); c.closePath(); c.stroke(); c.fill();
-  c.restore();
+  drawHeadingArrow(c, W / 2, W / 2, player.h, 9, 6.5, 7, 3, 2);
 }
 
 // ---------- Iso kartta ----------
@@ -1450,10 +1448,7 @@ function drawBig() {
   }
   // Pelaaja
   const [px, py] = toScr(player.x, player.n);
-  c.save(); c.translate(px, py); c.rotate(player.h - Math.PI);
-  c.fillStyle = '#fff'; c.strokeStyle = '#1b2a38'; c.lineWidth = 2.5;
-  c.beginPath(); c.moveTo(0, 14); c.lineTo(10, -11); c.lineTo(0, -5); c.lineTo(-10, -11); c.closePath(); c.stroke(); c.fill();
-  c.restore();
+  drawHeadingArrow(c, px, py, player.h, 14, 10, 11, 5, 2.5);
   c.font = '600 12px system-ui, sans-serif'; c.fillStyle = '#fff'; c.fillText('Sinä', px, py - 20);
 }
 
