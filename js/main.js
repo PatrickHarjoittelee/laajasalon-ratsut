@@ -1410,8 +1410,9 @@ function updatePlayer(dt) {
 
   // Tilat
   const s = S.stats, sp = Math.abs(player.v);
-  s.food -= dt * 0.1; s.water -= dt * (0.13 + sp * 0.008); s.clean -= dt * (0.04 + sp * 0.004);
-  s.energy -= dt * (sp > 15 ? 1.1 : sp > 9.5 ? 0.55 : sp > 2 ? 0.12 : -0.12);
+  const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi (energian palautuminen levossa ennallaan)
+  s.food -= dt * 0.1 * WEAR; s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
+  s.energy -= dt * (sp > 15 ? 1.1 * WEAR : sp > 9.5 ? 0.55 * WEAR : sp > 2 ? 0.12 * WEAR : -0.12);
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 
