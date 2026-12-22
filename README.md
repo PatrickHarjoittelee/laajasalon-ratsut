@@ -28,7 +28,7 @@ python3 -m http.server 8000
 | W A S D / nuolet | ratsasta |
 | X | kävely |
 | Shift | laukka (omat jalkojen liikkeet; ravi on oletus) |
-| E | talli / kioski |
+| E | talli / kioski / Saaren ratsastusliike |
 | H | aseta koti ja kotitalli tähän |
 | T | valikko (pikamatka, kotiosoite, hevosen nimi/väri) |
 | M / minikartan painallus | iso kartta: kaikki maamerkit, vedä, zoomaa, napauta paikkaa pikamatkaa varten |
@@ -43,6 +43,8 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
 - **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim).
 - **Kolikot** tulevat ratsastamisesta ja 24 kultaisesta hevosenkengästä.
+- **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
+- **Kauppakeskus Saari:** etsi kartalta tai valitse valikosta pikamatka Saareen. Avaa ratsastusliike painamalla E. Sovita tuotteita ilmaiseksi ja osta ne pelissä ansaituilla kolikoilla. Ulkonäkö ja ostokset säilyvät tässä selaimessa.
 
 ## Kaverit (valinnainen)
 
