@@ -2,7 +2,7 @@
 // Askellajit: kävely, ravi ja laukka, joilla on omat jalkojen vaiheet, keinunta ja ratsastajan asento.
 import * as THREE from 'three';
 import { riderColors } from './rider.mjs';
-import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, faceMarkWeight } from './horse-head.mjs';
+import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, headSection, faceMarkWeight } from './horse-head.mjs';
 import { createReins } from './horse-reins.mjs';
 
 export const gaitOf = (speed) => {
@@ -216,6 +216,14 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   };
   const lipColor = muzzleC.clone().multiplyScalar(.54);
   const bitPoints = [];
+  // Suitset: turpahihna, poskihihnat ja niskahihna kulkevat pään pintaa pitkin
+  const bridleC = '#432c21';
+  const strapPt = (z, t, out = .006) => {
+    const p = surface(z, t), [, top, bottom] = headSection(z);
+    const axis = new THREE.Vector3(0, B.hh * (top + bottom) / 2, p.z);
+    return p.add(p.clone().sub(axis).normalize().multiplyScalar(out));
+  };
+  const strap = (pts, r, closed = false) => Hd.G(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, closed), closed ? 48 : 24, r, 5, closed), bridleC);
   for (const s of [-1, 1]) {
     const eyeZ = -.105, eyeAngle = s * .99;
     const eyeScale = 1.30;
@@ -235,6 +243,10 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       .map(([z, t]) => surface(z, s * t).add(new THREE.Vector3(s * .002, -.001, 0))));
     Hd.G(new THREE.TubeGeometry(lip, 8, .004, 5, false), lipColor);
     if (withRider) {
+      strap([[.39, 1.99], [.31, 1.80], [.15, 1.50], [-.03, 1.24], [-.12, .98], [-.18, .66], [-.20, .30], [-.20, 0]]
+        .map(([z, t]) => strapPt(z, s * t, .005)), .0042);   // poskihihna suupielestä niskalle
+    }
+    if (withRider) {
       const bit = surface(.392, s * 1.99).add(new THREE.Vector3(s * .013, 0, -.006));
       bitPoints.push(bit);
       const ring = new THREE.TorusGeometry(.023, .004, 5, 12);
@@ -245,6 +257,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     Hd.E(ear * .42, ear * 1.22, ear * .36, coat, ex, ey + ear * .70, ez, { rz: -s * .20, rx: .12 });
     Hd.E(ear * .263, ear * .80, ear * .11, baseFace.clone().lerp(new THREE.Color('#82574c'), .38),
       ex + s * ear * .075, ey + ear * .78, ez + ear * .275, { rz: -s * .20, rx: .12 });
+  }
+  if (withRider) {   // turpahihna kiertää kuonon
+    const ring = [];
+    for (let j = 0; j < 20; j++) ring.push(strapPt(.34, (j / 20) * Math.PI * 2, .007));
+    strap(ring, .0048, true);
   }
   Hd.E(.042 + .026 * B.fore, .08 + .052 * B.fore, .055 + .025 * B.fore, maneC, 0, hh * .47, -hl * .18, { belly: false, rx: .62 }); // otsatukka
   head.add(Hd.mesh());
