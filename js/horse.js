@@ -242,8 +242,8 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     // Lantion takareuna jää reisien tasolle. Reidet alkavat läheltä toisiaan,
     // mutta polvet ja saappaat pysyvät hevosen kyljillä.
     R.E(0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, nb);                     // lantio
-    R.E(0.27 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });        // vartalo
-    R.E(0.33 * sw, 0.14, 0.18, shirt, 0, 2.55, 0.03, nb);                        // hartiat
+    R.E(0.285 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });       // vartalo
+    R.E(0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, nb);                     // hartialinja
     R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
     R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
     if (riderLook) {
@@ -287,20 +287,27 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const helmet = colors?.helmet ?? '#222831';
     R.G(hel, helmet, 0, 2.925, 0.03);
     if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
+    const limb = (upper, lower, width, depth, overlap, color) => {
+      const axis = upper.clone().sub(lower);
+      const center = upper.clone().lerp(lower, 0.5);
+      const shape = new THREE.SphereGeometry(1, 12, 9);
+      shape.scale(width, axis.length() / 2 + overlap, depth);
+      shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), axis.normalize(),
+      ));
+      R.G(shape, color, center.x, center.y, center.z);
+    };
     for (const sign of [-1, 1]) {
-      R.E(0.075, 0.2, 0.075, shirt, sign * 0.38 * sw, 2.4, 0.1, { ...nb, rx: -0.5 });    // olkavarsi
-      R.E(0.065, 0.19, 0.065, shirt, sign * 0.36 * sw, 2.2, 0.3, { ...nb, rx: -1.15 });  // kyynärvarsi
-      R.E(0.06, 0.06, 0.06, skin, sign * 0.35 * sw, 2.14, 0.46, nb);                     // käsi
+      // Olkapää alkaa hartialinjan sisältä ja kyynärpää on yhteinen.
+      const shoulder = new THREE.Vector3(sign * 0.29 * sw, 2.515, 0.056);
+      const elbow = new THREE.Vector3(sign * 0.326 * sw, 2.28, 0.215);
+      const hand = new THREE.Vector3(sign * 0.35 * sw, 2.14, 0.46);
+      limb(shoulder, elbow, 0.078, 0.079, 0.065, shirt);
+      limb(elbow, hand, 0.066, 0.068, 0.045, shirt);
+      R.E(0.06, 0.06, 0.06, skin, hand.x, hand.y, hand.z, nb);                   // käsi
       const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
       const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
-      const thighAxis = hip.clone().sub(knee);
-      const thighCenter = hip.clone().lerp(knee, 0.5);
-      const thigh = new THREE.SphereGeometry(1, 12, 9);
-      thigh.scale(0.13, thighAxis.length() / 2 + 0.065, 0.135);
-      thigh.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0), thighAxis.normalize(),
-      ));
-      R.G(thigh, pants, thighCenter.x, thighCenter.y, thighCenter.z);
+      limb(hip, knee, 0.13, 0.135, 0.065, pants);
       R.E(0.1, 0.3, 0.1, colors?.boots ?? '#3a2a20', sign * 0.4, 1.46, 0.3, { ...nb, rx: 0.12 }); // saapas
     }
     const r = new THREE.Group();
