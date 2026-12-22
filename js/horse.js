@@ -29,9 +29,17 @@ export const BREEDS = [
   { name: 'Arabianhevonen', info: 'Siro, kaarevakaulainen ja ylväs',
     scale: 0.97, bw: 0.7, bh: 0.78, bl: 1.7, H: 1.02, lw: 0.15, nL: 1.0, nw: 0.3, nA: 0.36,
     hw: 0.25, hh: 0.34, hl: 0.6, hA: 0.62, mw: 0.09, ml: 1.0, tw: 0.14, tl: 1.0, tA: -0.85, feather: 0, fore: 0.5, ear: 0.09, riderK: 1 },
-  { name: 'Täysiverinen', info: 'Pitkäjalkainen ja nopea juoksija',
+  { name: 'Englannintäysiverinen', info: 'Siro, pitkäjalkainen laukkahevonen',
     scale: 1.07, bw: 0.72, bh: 0.84, bl: 2.0, H: 1.1, lw: 0.15, nL: 1.05, nw: 0.3, nA: 0.5,
     hw: 0.26, hh: 0.36, hl: 0.8, hA: 0.38, mw: 0.08, ml: 1.0, tw: 0.15, tl: 1.0, tA: -0.45, feather: 0, fore: 0.4, ear: 0.1, riderK: 1 },
+  { name: 'Friisiläinen', info: 'Korkeakaulainen hevonen, jolla on pitkä harja ja tuuheat vuohiskarvat',
+    scale: 1.08, bw: 0.87, bh: 0.94, bl: 1.91, H: 0.96, lw: 0.205, nL: 1.02, nw: 0.48, nA: 0.45,
+    hw: 0.31, hh: 0.41, hl: 0.77, hA: 0.43, mw: 0.22, ml: 1.65, tw: 0.27, tl: 1.14, tA: -0.22,
+    feather: 2, fore: 1.6, ear: 0.115, riderK: 1, maneStyle: 'flowing', example: { coat: '#1d1b1b', mane: 1, face: 0, socks: 0, body: 0, pat: 0 } },
+  { name: 'Vuonohevonen', info: 'Vankka norjalainen hevonen, jolla on kaksivärinen pystyharja',
+    scale: 0.90, bw: 0.87, bh: 0.93, bl: 1.76, H: 0.79, lw: 0.205, nL: 0.80, nw: 0.46, nA: 0.58,
+    hw: 0.32, hh: 0.39, hl: 0.69, hA: 0.42, mw: 0.14, ml: 1.0, tw: 0.19, tl: 0.8, tA: -0.30,
+    feather: 0, fore: 0.6, ear: 0.10, riderK: .95, maneStyle: 'upright', example: { coat: '#b9783a', mane: 2, face: 0, socks: 0, body: 3, pat: 0 } },
 ];
 export const FACE_NAMES = ['Ei merkkiä', 'Tähti', 'Raita', 'Leveä raita'];
 export const SOCK_NAMES = ['Ei sukkia', 'Takasukat', 'Neljä sukkaa'];
@@ -89,6 +97,24 @@ function parts() {
     G(g, color, x = 0, y = 0, z = 0, o = {}) { add(g, color, { ...o, x, y, z }); },
     mesh() { const m = new THREE.Mesh(mergeGeometries(list, false), matV); m.castShadow = true; list.forEach((g) => g.dispose()); return m; },
   };
+}
+
+// Kaareva, latvaa kohti kapeneva suortuva. Liitetään kantavan nivelen meshiin.
+function hairLock(points, radius) {
+  const path = new THREE.CubicBezierCurve3(...points.map(p => new THREE.Vector3(...p)));
+  const segments = 8, radial = 6;
+  const g = new THREE.TubeGeometry(path, segments, radius, radial, false);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments, p = path.getPointAt(t);
+    const taper = .64 * (1 - t) + .36 * Math.sin(Math.PI * t) + .055;
+    for (let j = 0; j <= radial; j++) {
+      const k = i * (radial + 1) + j;
+      pos.setXYZ(k, p.x + (pos.getX(k) - p.x) * taper, p.y + (pos.getY(k) - p.y) * taper, p.z + (pos.getZ(k) - p.z) * taper);
+    }
+  }
+  g.computeVertexNormals();
+  return g;
 }
 
 // Hevonen katsoo +z-suuntaan. Koko perusmalli on parametrien varassa (BREEDS).
@@ -149,11 +175,36 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   const Nk = parts();
   Nk.N(B.nw * 0.4, B.nw * 0.66, B.nL, coat);
   Nk.E(B.nw * 0.62, B.nw * 0.66, B.nw * 0.66, coat, 0, 0.02, 0);
-  // harja: tupsuja kaulan päällä
-  const tufts = 6;
+  // Harjan runko seuraa kaulaa; vain rotukohtainen siluetti vaihtuu.
+  const tufts = B.maneStyle === 'upright' ? 12 : 6;
   for (let i = 0; i < tufts; i++) {
     const t = (i + 0.5) / tufts;
-    Nk.E(B.mw * 0.55, (B.nL / tufts) * 0.8 * B.ml, 0.07 + B.mw * 0.55, maneC, 0, t * B.nL + 0.03, -(B.nw * (0.58 - 0.2 * t)), { belly: false, rx: 0.35 });
+    const crest = -(B.nw * (0.58 - 0.2 * t)), y = t * B.nL + 0.03;
+    if (B.maneStyle === 'upright') {
+      const rise = .095 + .06 * Math.sin(Math.PI * t);
+      Nk.E(.081, .070, rise, maneC, 0, y, crest - .040, { belly: false });
+      Nk.E(.025, .071, rise + .021, '#221c1a', 0, y, crest - .046, { belly: false });
+    } else {
+      Nk.E(B.mw * .55, (B.nL / tufts) * .8 * B.ml, .07 + B.mw * .55, maneC, 0, y, crest, { belly: false, rx: .35 });
+    }
+  }
+  if (B.maneStyle === 'flowing') {
+    // Mobiilia varten: suortuvat yhdistetään omaksi yhdeksi kaulaan sidotuksi meshiksi.
+    const hair = parts();
+    const shades = [maneC, new THREE.Color(maneC).lerp(new THREE.Color('#a9a09a'), .08)];
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < (side < 0 ? 9 : 6); i++) {
+        const t = .16 + .092 * i, y = t * B.nL;
+        const z = -B.nw * (.66 - .2 * t), length = (side < 0 ? .39 : .26) + .12 * t;
+        const x = B.nw * (.58 - .12 * t), wave = i % 2 ? .024 : -.020;
+        hair.G(hairLock([[side * .035, y, z], [side * x, y + .07, z - .12],
+          [side * (x + .13), y - length * .53, z + .08 + wave], [side * (x + .05), y - length, z + .27 + wave]], .090),
+        shades[i % 5 === 2 ? 1 : 0]);
+      }
+    }
+    const mesh = hair.mesh();
+    mesh.name = 'Pitkä harja';
+    neckG.add(mesh);
   }
   const neck = Nk.mesh();
   neckG.add(neck);
@@ -335,8 +386,24 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     Q.L(lw * .36, lw * .27, S, lower);
     if (sock) Q.L(lw * .34, lw * .3, S * .55, WHITE, 0, -S * .45);
     Q.E(lw * .3, lw * .26, lw * .34, sock ? WHITE : lower, 0, -S, .01, { belly: false });
-    if (B.feather) Q.E(lw * .46, .08, lw * .5, sock ? WHITE : maneC, 0, -S - .01, 0, { belly: false });
+    if (B.feather === 1) Q.E(lw * .46, .08, lw * .5, sock ? WHITE : maneC, 0, -S - .01, 0, { belly: false });
     shank.add(Q.mesh());
+    if (B.feather === 2) {
+      // Vuohiskarvat kasvavat vuohisen ympärille ja laskeutuvat kavion yläosalle.
+      const hair = parts();
+      const color = sock ? WHITE : maneC;
+      for (let i = 0; i < 8; i++) {
+        const a = i * Math.PI / 4, u = Math.cos(a), v = Math.sin(a);
+        const length = .126 + (1 - v) * .036;
+        hair.G(hairLock([[u * lw * .24, -S + .093, v * lw * .26],
+          [u * lw * .37, -S + .052, v * lw * .42],
+          [u * lw * .46, -S + .093 - length * .75, v * lw * .52 - .022],
+          [u * lw * .53, -S + .093 - length, v * lw * .60 - .036]], lw * .30), color);
+      }
+      const mesh = hair.mesh();
+      mesh.name = 'Vuohiskarvat';
+      shank.add(mesh);
+    }
     const hoof = new THREE.Group();
     hoof.name = 'Kavio';
     hoof.position.set(0, -S, 0);
@@ -504,9 +571,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       // Runko keinuu, joten myös lonkat ja lavat siirtyvät sen mukana.
       // Kulmat lasketaan edelleen hevosen koordinaatistossa, jotta tukijalka
       // voi ojentua maata kohti eikä seuraa jäykkänä rungon kallistusta.
+      let lifted = 0;
       legs.forEach((leg, i) => {
         leg.pivot.position.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
         const foot = groundFoot(phase, i, w, strideMix, speed < 0);
+        if (foot.lift > .013) lifted |= 1 << i;
         const groundOffset = (leg.pivot.position.y - leg.anchor.y) / leg.reach;
         applyLeg(leg, legPose(leg.front, foot, wa, vy, groundOffset));
       });
@@ -521,6 +590,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
         riderG.position.z = 0.1 * gw;
         updateReins();
       }
+      return lifted;
     },
   };
 }

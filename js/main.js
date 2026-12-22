@@ -7,6 +7,7 @@ import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NA
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
+import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
@@ -38,6 +39,14 @@ if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
 if (S.aliasSet === undefined) S.aliasSet = !!S.started; // jo pelanneet pitävät aliaksensa, uudet valitsevat sen
 save();
+S.sound = soundSettings(S.sound);
+const gameAudio = createGameAudio();
+gameAudio.setSettings(S.sound);
+gameAudio.setVisible(!document.hidden);
+const unlockAudio = () => { if (started) void gameAudio.unlock(); };
+addEventListener('pointerup', unlockAudio, true);
+addEventListener('keydown', unlockAudio, true);
+document.addEventListener('visibilitychange', () => gameAudio.setVisible(!document.hidden));
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
 
@@ -156,7 +165,14 @@ function renderMenu() {
   if (!menuBuild) return;
   const m = menuBuild();
   card.innerHTML = '';
-  const h = document.createElement('h2'); h.textContent = m.title; card.append(h);
+  const header = document.createElement('div'); header.className = 'card-head';
+  const h = document.createElement('h2'); h.textContent = m.title; header.append(h);
+  if (m.closable !== false) {
+    const close = document.createElement('button'); close.type = 'button'; close.className = 'card-x';
+    close.setAttribute('aria-label', 'Sulje valikko'); close.textContent = '×';
+    close.onclick = closeMenu; header.append(close);
+  }
+  card.append(header);
   if (m.sub) { const p = document.createElement('p'); p.className = 'sub'; p.textContent = m.sub; card.append(p); }
   if (m.node) card.append(m.node);
   for (const it of m.items || []) {
@@ -170,7 +186,6 @@ function renderMenu() {
     b.onclick = () => { it.run(); if (menuBuild) renderMenu(); };
     card.append(b);
   }
-  if (m.closable !== false) { const c = document.createElement('div'); c.className = 'close'; c.textContent = 'Esc sulkee'; card.append(c); }
 }
 modal.addEventListener('pointerdown', (e) => { if (e.target === modal && menuBuild && menuBuild().closable !== false) closeMenu(); });
 
@@ -213,7 +228,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') interact();
   if (e.code === 'Space') jumpReq = performance.now();
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
-  if (e.code === 'KeyH') setHomeHere();
+  if (e.code === 'KeyH') { if (S.home) openSettings(); else setHomeHere(); }
   if (e.code === 'KeyT' || e.code === 'Tab') openMainMenu();
   if (e.code === 'KeyQ') questMenu();
   if (e.code === 'KeyF') friendsMenu();
@@ -968,7 +983,7 @@ function travelMenu() {
   }));
 }
 
-function addressMenu() {
+function addressMenu(back = openMainMenu) {
   const node = document.createElement('div');
   node.innerHTML = `<input type="text" id="addr" placeholder="Esim. Laajasalontie 10" autocomplete="off"><p class="note">Osoite haetaan OpenStreetMapin Nominatim-hausta suoraan selaimestasi. Pelin tallennukseen jää vain koordinaatit, ja ne pysyvät tässä selaimessa.</p>`;
   const go = document.createElement('button');
@@ -987,7 +1002,7 @@ function addressMenu() {
     go.textContent = 'Hae ja aseta kodiksi';
   };
   node.append(go);
-  openMenu(() => ({ title: 'Kotiosoite', sub: 'Rakennetaan koti ja kotitalli sen lähelle', node, items: [{ label: '← Takaisin', run: () => openMainMenu() }] }));
+  openMenu(() => ({ title: 'Kotiosoite', sub: 'Rakennetaan koti ja kotitalli sen lähelle', node, items: [{ label: '← Takaisin', run: back }] }));
   setTimeout(() => node.querySelector('#addr')?.focus(), 50);
 }
 
@@ -1035,24 +1050,52 @@ function horseEditor(withName) {
   node.innerHTML = (withName ? `<input type="text" id="hn" maxlength="14" value="${esc(S.name)}">` : '') +
     '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><div id="rows"></div>';
   const cv = node.querySelector('canvas'), rows = node.querySelector('#rows'), info = node.querySelector('#binfo');
+  const coatNames = ['Punaruskea', 'Ruskea', 'Tummanruskea', 'Musta', 'Vaaleanharmaa', 'Kullanruskea', 'Harmaa', 'Vaalea'];
   const refresh = () => { info.textContent = `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; renderPreview(cv, st.coat, encodeLook(st)); };
   const row = (title, opts, key, color) => {
     const h = document.createElement('div'); h.className = 'rlabel'; h.textContent = title;
     const box = document.createElement('div'); box.className = color ? 'swatches' : 'chips';
     opts.forEach((o, i) => {
       const el = document.createElement(color ? 'span' : 'button');
-      if (color) { el.style.background = o; el.title = MANE_NAMES[i] || ''; } else el.textContent = o;
+      if (color) {
+        el.style.background = o; el.title = (key === 'coat' ? coatNames : MANE_NAMES)[i];
+        el.setAttribute('role', 'button'); el.tabIndex = 0; el.setAttribute('aria-label', title + ': ' + el.title);
+        el.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); el.click(); }
+        };
+      } else el.textContent = o;
       const val = color && key === 'coat' ? o : i;
       const sel = () => (st[key] === val);
-      el.className = sel() ? 'sel' : '';
-      el.onclick = () => { st[key] = val; box.querySelectorAll(':scope > *').forEach((x, j) => x.classList.toggle('sel', (color && key === 'coat' ? opts[j] : j) === val)); refresh(); };
+      const mark = (el, selected) => { el.classList.toggle('sel', selected); el.setAttribute('aria-pressed', selected); };
+      mark(el, sel());
+      el.onclick = () => { st[key] = val; box.querySelectorAll(':scope > *').forEach((x, j) => mark(x, (color && key === 'coat' ? opts[j] : j) === val)); refresh(); };
       box.append(el);
     });
     rows.append(h, box);
   };
   const build = () => {
     rows.textContent = '';
-    row('Rotu', BREEDS.map((b) => b.name), 'breed');
+    const breedRow = document.createElement('label');
+    breedRow.className = 'rider-filter';
+    breedRow.append('Rotu');
+    const breed = document.createElement('select');
+    breed.setAttribute('aria-label', 'Rotu');
+    BREEDS.forEach((b, i) => breed.add(new Option(b.name, i)));
+    breed.value = st.breed;
+    breedRow.append(breed);
+    const example = document.createElement('div');
+    example.className = 'chips';
+    const applyExample = document.createElement('button');
+    applyExample.type = 'button'; applyExample.textContent = 'Käytä rodun esimerkkiväritystä';
+    applyExample.hidden = !BREEDS[st.breed].example;
+    applyExample.onclick = () => { Object.assign(st, BREEDS[st.breed].example); build(); rows.querySelector('.chips button')?.focus(); };
+    example.append(applyExample);
+    breed.onchange = () => {
+      st.breed = Number(breed.value);
+      applyExample.hidden = !BREEDS[st.breed].example;
+      refresh();
+    };
+    rows.append(breedRow, example);
     row('Turkin väri', COATS, 'coat', true);
     row('Otsa', FACE_NAMES, 'face');
     row('Jalat', SOCK_NAMES, 'socks');
@@ -1062,7 +1105,7 @@ function horseEditor(withName) {
     refresh();
   };
   build();
-  const rnd = document.createElement('button'); rnd.className = 'chips'; rnd.style.cssText = 'margin-top:10px';
+  const rnd = document.createElement('div'); rnd.className = 'chips'; rnd.style.cssText = 'margin-top:10px';
   rnd.innerHTML = '<button type="button">🎲 Arvo uusi hevonen</button>';
   rnd.firstChild.onclick = () => { Object.assign(st, decodeLook(randomLook()), { coat: COATS[Math.floor(Math.random() * COATS.length)] }); build(); };
   node.append(rnd);
@@ -1213,22 +1256,59 @@ function riderShop() {
   }));
 }
 
+function settingsNode() {
+  const box = document.createElement('section');
+  box.className = 'game-sounds';
+  for (const [key, title] of [['music', 'Tunnussävel'], ['effects', 'Peliäänet']]) {
+    const onKey = key + 'On';
+    const row = document.createElement('div');
+    row.innerHTML = `<label class="sound-title"><input type="checkbox" checked> ${title}</label>
+      <label class="sound-volume"><span>Voimakkuus</span><input type="range" min="0" max="100" step="1" aria-label="${title}: voimakkuus"><output></output></label>`;
+    const enabled = row.querySelector('input[type=checkbox]'), slider = row.querySelector('input[type=range]');
+    const value = row.querySelector('output');
+    enabled.checked = S.sound[onKey];
+    slider.value = Math.round(S.sound[key] * 100);
+    value.textContent = slider.value + ' %';
+    enabled.onchange = () => { S.sound[onKey] = enabled.checked; gameAudio.setSettings(S.sound); void gameAudio.unlock(); save(); };
+    slider.oninput = () => { S.sound[key] = Number(slider.value) / 100; value.textContent = slider.value + ' %'; gameAudio.setSettings(S.sound); };
+    slider.onchange = () => { void gameAudio.unlock(); save(); };
+    box.append(row);
+  }
+  return box;
+}
+
+function openSettings() {
+  openMenu(() => ({
+    title: 'Asetukset', sub: 'Äänet ja kuva', node: settingsNode(),
+    items: [
+      { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
+      { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
+      ...(S.home ? [
+        { label: '🏠 Siirrä koti tähän', note: 'Siirtää kodin ja kotitallin nykyisen sijaintisi lähelle', run: () => setHomeHere() },
+        { label: '📍 Vaihda kotiosoite', run: () => addressMenu(openSettings) },
+      ] : []),
+      { label: '← Pelivalikko', run: openMainMenu },
+    ],
+  }));
+}
+$('#gameSettings').addEventListener('click', openSettings);
+
 function openMainMenu() {
   openMenu(() => ({
-    title: 'Valikko',
+    title: 'Pelivalikko',
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota käyttöön yhteysosoitteella', run: () => friendsMenu() },
       { label: '🧭 Pikamatka', run: () => travelMenu() },
-      { label: '🏠 Aseta koti tähän (H)', note: 'Rakentaa kodin ja oman tallin tähän lähelle', run: () => { setHomeHere(); } },
-      { label: '📍 Hae kotiosoite', run: () => addressMenu() },
+      ...(!S.home ? [
+        { label: '🏠 Aseta koti tähän (H)', note: 'Rakentaa kodin ja oman tallin tähän lähelle', run: setHomeHere },
+        { label: '📍 Hae kotiosoite', run: () => addressMenu() },
+      ] : []),
       { label: '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
       ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', run: () => teleport(p.x, p.n, p.name, true) })),
-      { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
-      { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
     ],
   }));
 }
@@ -1273,7 +1353,7 @@ function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
     title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
-    items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); } }],
+    items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
   }));
 }
 
@@ -1290,7 +1370,10 @@ function rebuildHorse() {
 }
 
 let gallopCharge = 0;
+let liftedHooves = 0;
 function updatePlayer(dt) {
+  const wasAirborne = player.y > 0 || player.vy > 0;
+  const previousX = player.x, previousN = player.n;
   const locked = !!menuBuild || big.open;
   const fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
   const steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
@@ -1333,7 +1416,11 @@ function updatePlayer(dt) {
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 
   toWorld(horse.group, player.x, player.n, player.h, player.y);
-  horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy);
+  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy);
+  const moving = sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
+  const contact = hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
+  liftedHooves = moving ? footMask : 0;
+  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact);
   if (courses) {
     courses.update(dt, player);
     const hud = courses.hud(player), el = $('#courseHud');
@@ -1602,7 +1689,7 @@ function beginGame() {
   const f = world.findFree(sx + 8, sn, 80, 2) || { x: sx, n: sn };
   player.x = f.x; player.n = f.n; player.h = Math.PI;
   camera.position.set(player.x, 6, -player.n + 10);
-  ['#hud', '#mini', '#clock', '#help'].forEach((s) => { $(s).hidden = false; });
+  ['#hud', '#mini', '#clock', '#help', '#gameSettings'].forEach((s) => { $(s).hidden = false; });
   refreshHud();
   if (!S.home) setTimeout(() => toast('Vinkki: paina H, niin saat oman kodin ja kotitallin'), 3000);
 }
