@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
+import { roadSurface, roadTile, TILE_LENGTH } from './road-surfaces.mjs';
+import { makeWater } from './water.js';
 
 const CELL = 4;
 export const MINI_S = 3; // metriä / pikseli minikartan pohjakuvassa
@@ -76,8 +78,8 @@ function fillMesh(polys, color, y, layer) {
   return mesh;
 }
 
-function ribbonMesh(lines, color, y, layer, gh = null) {
-  const pos = [], idx = [];
+function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
+  const pos = [], idx = [], uv = surface ? [] : null;
   for (let { pts, w } of lines) {
     if (pts.length < 2) continue;
     if (gh) { // tihennetään, jotta tie seuraa maastoa
@@ -90,6 +92,7 @@ function ribbonMesh(lines, color, y, layer, gh = null) {
     }
     const base = pos.length / 3;
     const hw = w / 2;
+    let distance = 0;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -99,6 +102,11 @@ function ribbonMesh(lines, color, y, layer, gh = null) {
       const nx = -dn, nn = dx;
       const yy = gh ? gh(p[0], p[1]) + 0.04 : 0;
       pos.push(p[0] + nx * hw, yy, -(p[1] + nn * hw), p[0] - nx * hw, yy, -(p[1] - nn * hw));
+      if (uv) {
+        if (i) distance += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
+        const v = distance / TILE_LENGTH[surface.kind];
+        uv.push(0, v, 1, v);
+      }
     }
     for (let i = 0; i < pts.length - 1; i++) {
       const a = base + i * 2;
@@ -112,7 +120,8 @@ function ribbonMesh(lines, color, y, layer, gh = null) {
   for (let i = 1; i < normals.length; i += 3) normals[i] = 1;
   g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
   g.setIndex(idx);
-  const mesh = new THREE.Mesh(g, lam(color, layer));
+  if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  const mesh = new THREE.Mesh(g, lam(color, layer, surface ? { map: surface.map } : {}));
   mesh.position.y = y;
   return mesh;
 }
@@ -227,7 +236,7 @@ function roofGeo(pts, h, color, chimney, o = {}) {
   return { g, chim, wallH };
 }
 
-export function buildWorld(scene, data) {
+export function buildWorld(scene, data, { lite = false } = {}) {
   const W = WORLD;
   const GW = Math.ceil((W.maxX - W.minX) / CELL) + 1;
   const GH = Math.ceil((W.maxN - W.minN) / CELL) + 1;
@@ -266,11 +275,6 @@ export function buildWorld(scene, data) {
     return false;
   };
 
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), lam('#3f86b0'));
-  sea.rotation.x = -Math.PI / 2;
-  sea.position.y = -0.25;
-  scene.add(sea);
-
   // ---- Maaston väri: yksi tekstuuri (maa, puistot, metsä, vesi) ----
   const TS = 3; // m / pikseli
   const tw = Math.ceil((W.maxX - W.minX) / TS), th = Math.ceil((W.maxN - W.minN) / TS);
@@ -285,12 +289,21 @@ export function buildWorld(scene, data) {
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
   data.water.forEach((w) => tpoly(w, '#3f86b0'));
   const pix = tx.getImageData(0, 0, tw, th).data;
-  const isWaterPx = (x, n) => {
-    const i = Math.floor(TX(x)), j = Math.floor(TY(n));
-    if (i < 0 || j < 0 || i >= tw || j >= th) return true;
+  const maskPixel = (i, j) => {
     const k = (j * tw + i) * 4;
     return pix[k + 2] > pix[k] + 40 && pix[k + 2] > pix[k + 1] + 10;
   };
+  const isWaterPx = (x, n) => {
+    const i = Math.floor(TX(x)), j = Math.floor(TY(n));
+    return i < 0 || j < 0 || i >= tw || j >= th || maskPixel(i, j);
+  };
+  const water = makeWater({ width: tw, height: th, isWater: maskPixel, minX: W.minX, maxN: W.maxN, metersPerPixel: TS, lite });
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), water.material);
+  sea.name = 'Väreilevä vesi';
+  sea.renderOrder = 1;
+  sea.rotation.x = -Math.PI / 2;
+  sea.position.y = -0.25;
+  scene.add(sea);
   const groundTex = new THREE.CanvasTexture(tcv);
   groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 4;
   groundTex.wrapS = groundTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -350,12 +363,15 @@ export function buildWorld(scene, data) {
     const tmat = new THREE.MeshLambertMaterial({ map: groundTex });
     tmat.onBeforeCompile = (sh) => {
       sh.uniforms.detailMap = { value: detail };
+      sh.uniforms.coastMask = { value: water.mask };
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform sampler2D detailMap;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;\nuniform sampler2D detailMap;\nuniform sampler2D coastMask;')
         .replace('#include <map_fragment>', `#include <map_fragment>
+          // Ground's CanvasTexture is flipped; the mask's first row is geographic north.
+          if (texture2D(coastMask, vec2(vMapUv.x, 1.0 - vMapUv.y)).r >= 0.5) discard;
           float dA = texture2D(detailMap, vWPos.xz * 0.19).r;
           float dB = texture2D(detailMap, vWPos.xz * 0.023 + 0.37).r;
           diffuseColor.rgb *= (0.74 + 0.52 * dA) * (0.82 + 0.36 * dB);`);
@@ -364,22 +380,34 @@ export function buildWorld(scene, data) {
     terrain.receiveShadow = true;
     scene.add(terrain);
   }
-  if (hasLand) {
-    for (const r of data.land) {
-      const shore = ribbonMesh([{ pts: [...r, r[0]], w: 2.8 }], '#e9f5f7', 0.07, 5, heightAt);
-      if (shore) scene.add(shore);
-    }
-  }
-
   const parks = data.green.filter((g) => PARK_KINDS.has(g.kind));
 
-  // ---- Tiet ----
-  const byKind = (k) => data.roads.filter((r) => r.kind === k);
-  for (const [k, color, y, layer] of [
-    ['minor', '#767a7e', 0.08, 6], ['road', '#5d6166', 0.09, 7], ['main', '#4a4e54', 0.1, 8], ['path', '#cdb88e', 0.12, 9],
-  ]) {
-    const m = ribbonMesh(byKind(k), color, y, layer, heightAt);
-    if (m) { m.receiveShadow = true; scene.add(m); }
+  // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
+  const roadGroups = new Map();
+  const maps = new Map();
+  for (const road of data.roads) {
+    const surface = roadSurface(road);
+    const key = road.kind + ':' + surface;
+    if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, lines: [] });
+    roadGroups.get(key).lines.push(road);
+  }
+  for (const { surface, kind, lines } of roadGroups.values()) {
+    if (!maps.has(surface)) {
+      const w = lite ? 128 : 256, h = w * 2;
+      const texture = new THREE.DataTexture(roadTile(surface, w, h), w, h);
+      texture.wrapT = THREE.RepeatWrapping;
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.generateMipmaps = true;
+      texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.magFilter = THREE.LinearFilter;
+      texture.anisotropy = lite ? 2 : 4;
+      texture.needsUpdate = true;
+      maps.set(surface, texture);
+    }
+    const [y, layer] = ({ minor: [0.08, 6], road: [0.09, 7], main: [0.1, 8], path: [0.12, 9] })[kind] || [0.08, 6];
+    const tint = surface === 'asphalt' ? ({ main: '#c4c6ca', road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
+    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
+    if (m) { m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m); }
   }
 
   // ---- Rakennukset: seinät ikkunakuvioineen, harjakatot, savupiiput ----
@@ -617,5 +645,5 @@ export function buildWorld(scene, data) {
   }
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
-  return { walkable, findFree, onLand, heightAt, mini: { canvas: mc, S: MINI_S } };
+  return { walkable, findFree, onLand, heightAt, updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }
