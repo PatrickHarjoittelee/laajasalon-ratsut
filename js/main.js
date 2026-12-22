@@ -6,6 +6,8 @@ import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NA
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
+import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
+import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
 import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
@@ -26,6 +28,7 @@ const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } 
 const wardrobe = normalizeWardrobe(S.rider, S.riderOwned);
 S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
+S.quests = normalizeQuests(S.quests);
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
 if (!S.id) Object.assign(S, newIdentity());
@@ -206,6 +209,7 @@ addEventListener('keydown', (e) => {
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
   if (e.code === 'KeyH') setHomeHere();
   if (e.code === 'KeyT' || e.code === 'Tab') openMainMenu();
+  if (e.code === 'KeyQ') questMenu();
   if (e.code === 'KeyF') friendsMenu();
   if (e.code === 'KeyC') chatMenu();
   if (e.code === 'KeyM') { if (big.open) closeBigMap(); else openBigMap(); }
@@ -257,6 +261,7 @@ const miniZoom = 1;
 let nearest = null;
 let homeGroup = null, homePoi = null;
 let courses = null;
+let questSpots = new Map(), questPickup = null, questCharm = null;
 
 const gh = (x, n) => (world ? world.heightAt(x, n) : 0);           // maanpinnan korkeus
 const toWorld = (obj, x, n, h = 0, y = 0) => { obj.position.set(x, 0.05 + y + gh(x, n), -n); obj.rotation.y = h; };
@@ -351,32 +356,189 @@ function placePois() {
   // Esteradat ja maastoradat
   courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished });
   for (const c of courses.list) {
+    c.target = raceQuest(c.id)?.target;
     const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
     p.course = c;
   }
   if (data.demo) toast('Demoalue: oikeaa karttaa ei saatu ladattua');
 }
 
-function courseFinished({ c, time, faults, total }) {
-  const prev = S.best[c.id];
-  const record = prev == null || total < prev;
-  if (record) S.best[c.id] = Math.round(total * 10) / 10;
-  const reward = 20 + (faults === 0 ? 15 : 0) + (record ? 10 : 0);
-  S.coins += reward; addStat('mood', 15); save(); refreshHud();
+const raceTime = (time) => fmtTime(time) + ',' + String(Math.floor((time % 1) * 100)).padStart(2, '0');
+
+function startRace(c) {
+  closeMenu();
+  closeBigMap();
+  Object.assign(player, { ...c.start, v: 0, y: 0, vy: 0 });
+  gallopCharge = 0;
+  camOffYaw = 0;
+  jumpReq = -1e9;
+  courses.start(c);
+}
+
+function courseFinished({ c, time, faults, total, penaltySeconds }) {
+  const result = recordQuestRace(S.quests, c.id, total);
+  if (!result) return;
+  S.coins += result.reward;
+  if (result.passed) addStat('mood', 15);
+  save(); refreshHud();
   const lines = document.createElement('div');
-  lines.innerHTML = `<p>Aika ${fmtTime(time)} + ${faults} virhettä × ${courses.PENALTY} s = <b>${fmtTime(total)}</b></p><p>${record ? '🏆 Uusi ennätys!' : 'Ennätys ' + fmtTime(prev)}</p><p>🪙 +${reward}</p>`;
-  openMenu(() => ({ title: faults === 0 ? 'Virheetön rata! 🎉' : 'Rata suoritettu', sub: c.name, node: lines, items: [{ label: 'Uusi yritys', run: () => { closeMenu(); courses.start(c); } }, { label: 'Sulje', run: () => closeMenu() }] }));
+  const cause = c.kind === 'show' ? 'Pudotuksia' : 'Ohitettuja portteja';
+  lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause}: ${faults} (+${penaltySeconds} s)<br><b>Loppuaika: ${raceTime(total)}</b> · aikaraja ${fmtTime(c.target)}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${result.reward ? '+' + result.reward + ' peli€ pelikassaan.' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
+  openMenu(() => ({
+    title: result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
+    items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
+  }));
 }
 
 function courseMenu(c) {
-  const best = S.best[c.id];
+  const best = S.quests.best[c.id];
   const node = document.createElement('div');
-  node.innerHTML = `<p>${c.kind === 'show' ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Pudonnut rima tai pysähdys = +4 s.' : 'Maastorata: seuraa polkua, hyppää tukit, kiviaidat ja pensasaidat ja kierrä liput.'}</p>
-    <p class="note">Hyppy: Väli-näppäin tai Hyppy-nappi. Korkeampi vauhti = pidempi hyppy.</p>
-    <p>${best != null ? '🏆 Ennätys ' + fmtTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata sijaitsee arvioidussa paikassa (OSM-nimeä ei löytynyt).</p>'}`;
-  openMenu(() => ({ title: c.emoji + ' ' + c.name, sub: 'Rata', node, items: [{ label: 'Aloita rata', run: () => { closeMenu(); courses.start(c); } }, ...(courses.active === c ? [{ label: 'Keskeytä', run: () => { closeMenu(); courses.cancel('Rata keskeytetty'); } }] : []), { label: 'Sulje', run: () => closeMenu() }] }));
+  node.innerHTML = `<p>${c.kind === 'show'
+    ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
+    : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 5 sekuntia.'}</p>
+    <p>Aikaraja <b>${fmtTime(c.target)}</b> · ensimmäisestä läpäisystä ${raceQuest(c.id)?.reward} peli€.</p>
+    <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
+  openMenu(() => ({
+    title: c.emoji + ' ' + c.name, sub: 'Aikakisa', node,
+    items: [{ label: 'Aloita aikakisa', run: () => startRace(c) },
+      ...(courses.active === c ? [{ label: 'Keskeytä nykyinen yritys', run: () => { closeMenu(); courses.cancel('Rata keskeytetty'); } }] : []),
+      { label: 'Sulje', run: closeMenu }],
+  }));
 }
 
+function clearQuestCharm() {
+  if (!questCharm) return;
+  questCharm.removeFromParent();
+  questCharm.traverse((o) => o.geometry?.dispose());
+  questCharm.children[0]?.material?.dispose();
+  questCharm = null;
+}
+
+function applyQuestCharm() {
+  clearQuestCharm();
+  const q = findQuest(S.quests.equipped);
+  if (!q || !horse) return;
+  questCharm = makeQuestCharm(q);
+  horse.body.add(questCharm);
+}
+
+const questStatus = (q) => {
+  const stage = questStage(S.quests, q.id);
+  if (stage === 'done') return '✓ Valmis';
+  if (stage === 'carrying') return 'Toimitus odottaa';
+  if (stage === 'hunting') return 'Etsintä kesken';
+  return '';
+};
+
+function questMenu(filter = 'find') {
+  const tabs = [['find', 'Löydöt'], ['deliver', 'Toimitukset'], ['race', 'Aikakisat'], ['inventory', 'Omat löydöt']];
+  const tabsNode = document.createElement('div');
+  tabsNode.className = 'chips quest-tabs';
+  tabsNode.setAttribute('aria-label', 'Tehtäväkirjan osiot');
+  for (const [id, label] of tabs) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = label;
+    b.classList.toggle('sel', filter === id);
+    b.setAttribute('aria-pressed', String(filter === id));
+    b.onclick = () => questMenu(id);
+    tabsNode.append(b);
+  }
+  const done = QUESTS.filter((q) => questStage(S.quests, q.id) === 'done').length;
+  const items = filter === 'inventory'
+    ? QUESTS.filter((q) => q.kind === 'find' && questStage(S.quests, q.id) === 'done').map((q) => ({
+      label: `${q.icon} ${q.item}`, note: S.quests.equipped === q.id ? 'Käytössä · paina ottaaksesi pois' : 'Paina kiinnittääksesi tämän värisen onnenkorun satulaan',
+      run: () => { S.quests.equipped = S.quests.equipped === q.id ? null : q.id; applyQuestCharm(); save(); questMenu('inventory'); },
+    }))
+    : QUESTS.filter((q) => q.kind === filter).map((q) => ({
+      label: `${S.quests.active === q.id ? '📌 ' : ''}${q.title}`, note: questStatus(q) || `${q.reward} peli€`,
+      run: () => questDetails(q),
+    }));
+  if (filter === 'inventory' && !items.length) {
+    const hint = document.createElement('p');
+    hint.textContent = 'Tänne kertyvät löytötehtävistä itselle saadut esineet.';
+    tabsNode.append(hint);
+  }
+  openMenu(() => ({
+    title: '📒 Tehtäväkirja', sub: `${done}/${QUESTS.length} valmiina · pelikassassa ${Math.floor(S.coins)} peli€`, node: tabsNode,
+    items: [...items, { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje tehtäväkirja', run: closeMenu }],
+  }));
+}
+
+function questDetails(q) {
+  if (q.kind === 'race') {
+    const c = courses?.list.find((item) => item.id === q.course);
+    if (c) return courseMenu(c);
+    return openMenu(() => ({
+      title: q.title, sub: 'Rata ei ole käytettävissä tällä kartalla.',
+      items: [{ label: '← Tehtäväkirjaan', run: () => questMenu('race') }],
+    }));
+  }
+  const spot = questSpots.get(q.id);
+  const stage = questStage(S.quests, q.id);
+  const node = document.createElement('div');
+  const lead = document.createElement('p');
+  lead.textContent = stage === 'done' ? (q.deliver ? 'Esine toimitettu.' : 'Esine on nyt kokoelmassasi.') :
+    stage === 'carrying' ? `${q.item} on mukana. Vie se perille ja paina E luovuttaaksesi sen.` : q.clue;
+  node.append(lead);
+  const help = document.createElement('p');
+  help.className = 'note';
+  if (spot && stage !== 'done') {
+    const clue = questBearing(spot.anchor, spot);
+    help.textContent = stage === 'carrying' ? `Vastaanottaja: ${spot.recipient?.name || 'ei tällä kartalla'}.` :
+      `Etsi paikasta ${spot.anchor.name}. Tarkempi vihje: noin ${clue.distance} m ${clue.direction} karttamerkistä. Nouda esine painamalla E.`;
+  }
+  node.append(help);
+  const items = [];
+  if (spot && stage !== 'done') {
+    items.push({ label: S.quests.active === q.id ? 'Jatka tehtävää' : 'Seuraa tehtävää', run: () => {
+      followQuest(S.quests, q.id); save(); closeMenu();
+    } });
+    const destination = stage === 'carrying' ? spot.recipient : spot.anchor;
+    if (destination) {
+      items.push({ label: `🧭 Pikamatka: ${destination.name}`, note: stage === 'carrying' ? 'Vie esine perille' : 'Matka vihjeen maamerkille, ei esineen luo',
+        run: () => { followQuest(S.quests, q.id); save(); teleport(destination.x, destination.n, destination.name, true); } });
+    }
+  }
+  items.push({ label: '← Tehtäväkirjaan', run: () => questMenu(q.kind) });
+  openMenu(() => ({ title: q.title, sub: `${q.icon} ${q.item} · ${q.reward} peli€`, node, items }));
+}
+
+function questInteraction() {
+  const q = findQuest(S.quests.active);
+  if (!q || courses?.active) return null;
+  const spot = questSpots.get(q.id);
+  if (!spot) return null;
+  const stage = questStage(S.quests, q.id);
+  const dist = (p) => Math.hypot(p.x - player.x, p.n - player.n);
+  if (stage === 'hunting' && dist(spot) <= 3.8) return { q, pickup: true, label: `Nouda: ${q.item}` };
+  if (stage === 'carrying' && spot.recipient && dist(spot.recipient) <= spot.recipient.r) {
+    return { q, pickup: false, label: `Toimita: ${q.item} → ${spot.recipient.name}` };
+  }
+  return null;
+}
+
+function doQuestInteraction(action) {
+  const { q, pickup } = action;
+  const result = pickup ? pickUpQuestItem(S.quests, q.id) : deliverQuestItem(S.quests, q.id, true);
+  if (!result) return;
+  S.coins += result.reward;
+  save(); refreshHud();
+  toast(result.reward ? (pickup ? `Löysit: ${q.item}` : `Toimitettu: ${q.item}`) + ` · +${result.reward} peli€` :
+    `Löysit: ${q.item}. Vie esine paikkaan ${questSpots.get(q.id).recipient.name}.`);
+}
+
+function refreshQuestWorld(dt) {
+  const q = findQuest(S.quests.active);
+  const spot = q && questSpots.get(q.id);
+  const stage = q && questStage(S.quests, q.id);
+  const hungry = q && stage === 'hunting' && spot && !courses?.active;
+  questPickup?.update(hungry ? q : null, spot, spot ? Math.hypot(spot.x - player.x, spot.n - player.n) : 0, world, player, dt);
+  const hud = $('#questHud');
+  const line = !q || courses?.active || !spot ? '' :
+    stage === 'carrying' ? `📦 Toimita: ${q.item} → ${spot.recipient?.name || 'vastaanottaja'}` : `📌 Etsi: ${q.item} · ${spot.anchor.name}`;
+  if (hud.textContent !== line) hud.textContent = line;
+  hud.hidden = !line;
+}
 function placeHome() {
   if (homeGroup) { scene.remove(homeGroup.group, homeGroup.label, homeGroup.stable.group, homeGroup.stable.label); }
   pois.splice(0, pois.length, ...pois.filter((p) => p.type !== 'home' && p.type !== 'homestable'));
@@ -476,6 +638,19 @@ function clearFriends() {
 function discoveredCount() { return S.found.length; }
 function discoverTotal() { return pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').length; }
 
+function snackItems() {
+  return [
+    { label: 'Osta herkku 🍦', note: 'Hevosen mieliala +14', cost: 3, run: () => {
+      if (!pay(3)) return;
+      addStat('mood', 14); toast('Maistuu! 🍦'); save(); refreshHud();
+    } },
+    { label: 'Osta porkkana 🥕', note: 'Syötä heti: hevosen ruoka +12 ja mieliala +6', cost: 4, run: () => {
+      if (!pay(4)) return;
+      addStat('food', 12); addStat('mood', 6); toast('Hevonen rouskuttaa porkkanaa 🥕'); save(); refreshHud();
+    } },
+  ];
+}
+
 function hangoutMenu(poi) {
   const isKiosk = poi.type === 'kiosk';
   if (!friends.length || friends[0].home !== poi) spawnFriends(poi);
@@ -489,7 +664,7 @@ function hangoutMenu(poi) {
     const items = [];
     if (isKiosk) {
       items.push(
-        { label: 'Osta herkku 🍦', note: 'Mieliala nousee', cost: 3, run: () => { if (pay(3)) { addStat('mood', 14); toast('Maistuu! 🍦'); save(); refreshHud(); } } },
+        ...snackItems(),
         { label: 'Tarjoa kavereille ☕', note: 'Vahvistaa ystävyyttä', cost: 6, run: () => { if (pay(6)) { friends.forEach((f) => { S.bonds[f.name] = (S.bonds[f.name] || 0) + 1; }); addStat('mood', 18); toast('Kaverit tykkäsivät! 💛'); save(); refreshHud(); } } },
       );
     }
@@ -743,7 +918,10 @@ function connectMenu() {
 
 // ---------- Valikot ----------
 function interact() {
-  if (menuBuild || !nearest) return;
+  if (menuBuild) return;
+  const task = questInteraction();
+  if (task) return doQuestInteraction(task);
+  if (!nearest) return;
   if (nearest.type === 'stable' || nearest.type === 'homestable') stableMenu(nearest);
   else if (nearest.shop) riderShop();
   else if (nearest.type === 'kiosk' || nearest.type === 'landmark') hangoutMenu(nearest);
@@ -752,6 +930,7 @@ function interact() {
 }
 
 function teleport(x, n, label, exact = false) {
+  if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
   const f = exact ? { x, n } : world.findFree(x + 12, n + 6, 40, 1.5) || { x, n };
   player.x = f.x; player.n = f.n; player.v = 0;
   player.h = facing(f.x, f.n, x, n) + Math.PI;
@@ -1015,7 +1194,7 @@ function riderShop() {
     title: '🛍️ Kauppakeskus Saari',
     sub: 'Sovita vaatteita, varusteita ja hiustyylejä. Maksa pelissä ansaituilla kolikoilla.',
     node: ed.node,
-    items: [{ label: 'Poistu kaupasta', run: closeMenu }],
+    items: [...snackItems(), { label: 'Poistu kaupasta', run: closeMenu }],
   }));
 }
 
@@ -1024,6 +1203,7 @@ function openMainMenu() {
     title: 'Valikko',
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
+      { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota käyttöön yhteysosoitteella', run: () => friendsMenu() },
       { label: '🧭 Pikamatka', run: () => travelMenu() },
@@ -1047,12 +1227,14 @@ function startMenu(ed = horseEditor(true)) {
 
 // ---------- Pelaaja ----------
 function rebuildHorse() {
+  clearQuestCharm();
   if (horse) {
     scene.remove(horse.group);
     horse.group.traverse((o) => o.geometry?.dispose());
   }
   horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider });
   scene.add(horse.group);
+  applyQuestCharm();
 }
 
 let gallopCharge = 0;
@@ -1127,7 +1309,7 @@ function updateCamera(dt) {
   sun.position.set(tx, camGround, tz).addScaledVector(lightDir, 260);
 }
 
-function updatePois() {
+function updatePois(dt) {
   nearest = null;
   let best = 1e9;
   for (const p of pois) {
@@ -1141,12 +1323,18 @@ function updatePois() {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  if (nearest && !menuBuild) {
+  const task = questInteraction();
+  if (task && !menuBuild) {
+    const key = document.createElement('kbd'); key.textContent = 'E';
+    el.replaceChildren(key, ' ' + task.label);
+    el.style.display = 'block';
+  } else if (nearest && !menuBuild) {
     const what = nearest.shop ? 'avaa ratsastusliike' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
 
+  refreshQuestWorld(dt);
   for (const s of shoes) {
     if (!s.group.visible) continue;
     s.group.rotation.y += 0.03;
@@ -1343,7 +1531,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (started) {
-    updatePlayer(dt); updateCamera(dt); updatePois(); updateFriends(dt); updateRemote(dt);
+    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt);
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
     netT += dt; if (netT > 6) { netT = 0; netTick(); }
@@ -1362,11 +1550,13 @@ function loop(now) {
     await new Promise((r) => setTimeout(r, 30));
     world = buildWorld(scene, data);
     placePois(); placeShoes(); placeHome();
+    questSpots = placeQuestItems(pois, world);
+    questPickup = makeQuestPickup(scene, makeLabel);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get courses() { return courses; }, player, S, world, pois, shoes, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get courses() { return courses; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

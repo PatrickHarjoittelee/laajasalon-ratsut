@@ -31,6 +31,7 @@ python3 -m http.server 8000
 | E | talli / kioski / Saaren ratsastusliike |
 | H | aseta koti ja kotitalli tähän |
 | T | valikko (pikamatka, kotiosoite, hevosen nimi/väri) |
+| Q / Valikko > Tehtäväkirja | löydöt, toimitukset, aikakisat ja omat löydöt |
 | M / minikartan painallus | iso kartta: kaikki maamerkit, vedä, zoomaa, napauta paikkaa pikamatkaa varten |
 | L | päivä/oikea valo |
 | T > Varjot | varjot päälle/pois (oletuksena päällä vain tietokoneella) |
@@ -45,6 +46,14 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Kolikot** tulevat ratsastamisesta ja 24 kultaisesta hevosenkengästä.
 - **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
 - **Kauppakeskus Saari:** etsi kartalta tai valitse valikosta pikamatka Saareen. Avaa ratsastusliike painamalla E. Sovita tuotteita ilmaiseksi ja osta ne pelissä ansaituilla kolikoilla. Ulkonäkö ja ostokset säilyvät tässä selaimessa.
+
+## Tehtävät ja pelieurot
+
+- **20 tehtävää:** 8 löytöä, 8 toimitusta ja 4 aikakisaa. Valitse tehtävä kirjasta ja käytä vihjettä. E poimii lähellä olevan esineen tai luovuttaa sen oikealle vastaanottajalle. Omat löydöt jäävät kokoelmaan; yhden voi ottaa käyttöön satulan onnenkoruna.
+- **2 esterataa:** numeroidut esteet järjestyksessä, +2 s jokaisesta pudotetusta rimasta. **2 maastorataa:** 15 numeroitua porttia oikeaan suuntaan ja erillinen maali, +5 s per ohitettu portti. Aikaraja koskee korjattua loppuaikaa.
+- **Palkinnot:** kukin tehtävä maksaa pelieurot kerran samaan pelikassaan. Saaren kaupassa voi ostaa ratsastusvarusteita. Herkkuja ja heti syötäviä porkkanoita saa sekä kioskeilta että Saaren kaupasta. Ei oikeaa rahaa.
+
+Testit: `node --test dev/*.test.mjs`.
 
 ## Kaverit (valinnainen)
 

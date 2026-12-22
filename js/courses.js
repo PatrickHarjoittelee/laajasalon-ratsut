@@ -1,24 +1,25 @@
-// Esterata- ja maastorata-logiikka: paikat haetaan OSM-nimistä, esteet rakennetaan, ylitys/kaato tarkistetaan, ajanotto.
+// Esteradat, pujottelun maastoradat ja ajanotto. Paikat valitaan OSM-datasta tai varasijainneista.
 // Radat: kaksi esterataa (Poikkilaakso, urheilupuisto) ja kaksi maastorataa (Tullisaari, Jollaksen kartanonpuisto).
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { project } from './geo.js';
+import { RACE_PENALTY, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
 // re = nimi OSM:ssä. fb = arvioitu paikka (lat, lon), jos nimeä ei löydy. demoFb = paikka demoalueella (x, n metreinä).
 export const COURSE_DEFS = [
   { id: 'poikkilaakso', kind: 'show', name: 'Poikkilaakson esterata', emoji: '🏇', color: '#e8504a', re: /poikkilaakso/i, prefer: ['pitch', 'sports_centre', 'stadium', 'park'], fb: [60.1700, 25.0420], demoFb: [160, 110] },
   { id: 'urheilupuisto', kind: 'show', name: 'Urheilupuiston esterata', emoji: '🏇', color: '#4a8de8', re: /urheilupuisto/i, prefer: ['sports_centre', 'park', 'pitch', 'stadium'], fb: [60.1665, 25.0480], demoFb: [-170, 130] },
-  { id: 'tullisaari', kind: 'xc', name: 'Tullisaaren maastorata', emoji: '🌲', color: '#3f9d5a', re: /tullisaar/i, prefer: ['park', 'nature_reserve', 'garden', 'wood'], fb: [60.1790, 25.0480], demoFb: [120, -260] },
+  { id: 'tullisaari', kind: 'xc', name: 'Tullisaaren maastorata', emoji: '🌲', color: '#3f9d5a', re: /tullisaar/i, prefer: ['park', 'nature_reserve', 'garden', 'wood'], fb: [60.1804, 25.0318], demoFb: [120, -260] },
   { id: 'jollas', kind: 'xc', name: 'Jollaksen kartanonpuiston maastorata', emoji: '🌲', color: '#b8893a', re: /jollas|jollaksen/i, prefer: ['park', 'garden', 'nature_reserve', 'wood'], fb: [60.1560, 25.0850], demoFb: [-200, -240] },
 ];
 
-const PENALTY = 4; // sekuntia per virhe
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 export const fmtTime = fmt;
 
 function resolvePlace(def, data) {
-  const cand = (data.places || []).filter((p) => def.re.test(p.name));
+  const cand = (data.places || []).filter((p) =>
+    def.re.test(p.name) && (def.prefer.includes(p.kind) || (def.kind === 'show' && p.kind === 'wood')));
   if (cand.length) {
     const rank = (p) => { const i = def.prefer.indexOf(p.kind); return i < 0 ? 99 : i; };
     cand.sort((a, b) => rank(a) - rank(b) || b.w * b.h - a.w * a.h);
@@ -50,63 +51,37 @@ function collector() {
   };
 }
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-const cyl = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 8); g.rotateZ(Math.PI / 2); return g; }; // akseli x-suuntaan
-
-function fenceTemplate(kind) { // [korkeus, leveys]
-  return kind === 'show' ? null : { log: [0.85, 3.6], wall: [0.95, 3.6], hedge: [1.0, 3.8] }[kind];
-}
-
-export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish }) {
+export function createCourses(scene, world, data, { makeLabel, toast, onFinish, now = () => performance.now() }) {
   const list = [];
   let active = null;
 
   const free = (x, n, r, clear) => (world.walkable(x, n, clear) ? { x, n } : world.findFree(x, n, r, clear));
 
   function newCourse(def, place) {
-    return { ...def, place, found: place.found, items: [], center: { x: place.cx, n: place.cn }, start: { x: 0, n: 0, h: 0 }, gate: new THREE.Group(), group: new THREE.Group(), state: { t: 0, faults: 0, next: 0 } };
+    return { ...def, place, found: place.found, penalty: RACE_PENALTY[def.kind], items: [], center: { x: place.cx, n: place.cn }, start: { x: 0, n: 0, h: 0 }, gate: new THREE.Group(), group: new THREE.Group(), state: { t: 0, faults: 0, next: 0 } };
   }
 
-  function addFence(c, col, x, n, ang, kind, h, w, idx) {
+  function addFence(c, col, x, n, ang, h, w, idx) {
     const g = world.heightAt ? world.heightAt(x, n) : 0;
     const put = (geom, color, px, py, pn, r) => col.put(geom, color, px, py + g, pn, r);
     const ax = Math.cos(ang), an = Math.sin(ang);          // esteen akselin suunta (x, n)
-    const ob = { type: 'fence', x, n, ang, kind, h, w, A: [x - ax * w / 2, n - an * w / 2], B: [x + ax * w / 2, n + an * w / 2], down: false, rails: [], idx, g };
+    const ob = { type: 'fence', x, n, ang, h, w, A: [x - ax * w / 2, n - an * w / 2], B: [x + ax * w / 2, n + an * w / 2], down: false, rails: [], idx, g };
     const rot = ang; // rotateY(rot) vie x-akselin suuntaan (cos, -sin) = (ax, -an) 3D:ssä => z = -n
-    if (kind === 'show') {
-      for (const s of [-1, 1]) put(box(0.14, h + 0.35, 0.14), '#f4f4f4', x + ax * s * (w / 2), (h + 0.35) / 2, n + an * s * (w / 2), rot);
-      for (const [hh, color] of [[h * 0.52, c.color], [h, '#f4f4f4']]) {
-        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w - 0.1, 8), new THREE.MeshLambertMaterial({ color }));
-        rail.rotation.z = Math.PI / 2; rail.rotation.order = 'YXZ';
-        const holder = new THREE.Group();
-        holder.add(rail); holder.position.set(x, hh + g, -n); holder.rotation.y = rot;
-        holder.userData.y = hh + g;
-        rail.castShadow = true;
-        c.group.add(holder);
-        ob.rails.push(holder);
-      }
-      put(box(w - 0.3, 0.3, 0.06), c.color, x, 0.18, n, rot);   // alapelle
-      const lab = makeLabel('#' + (idx + 1)); lab.scale.set(2.8, 0.72, 1); lab.position.set(x, h + 1.3 + g, -n); c.group.add(lab);
-    } else if (kind === 'log') {
-      put(cyl(0.42, w), '#6b4a2d', x, 0.42, n, rot);
-      put(cyl(0.34, w - 0.6), '#7a5535', x, 0.95 - 0.1, n, rot);
-      for (const s of [-1, 1]) put(box(0.16, 0.9, 0.16), '#4c331d', x + ax * s * (w / 2 + 0.1), 0.45, n + an * s * (w / 2 + 0.1), rot);
-    } else if (kind === 'wall') {
-      put(box(w, 0.9, 0.55), '#8d8a83', x, 0.45, n, rot);
-      put(box(w + 0.1, 0.1, 0.7), '#a29e95', x, 0.95, n, rot);
-    } else { // hedge
-      put(box(w, 1.0, 1.0), '#3e7a3a', x, 0.5, n, rot);
-      put(box(w * 0.96, 0.14, 0.9), '#55964a', x, 1.05, n, rot);
+    for (const s of [-1, 1]) put(box(0.14, h + 0.35, 0.14), '#f4f4f4', x + ax * s * (w / 2), (h + 0.35) / 2, n + an * s * (w / 2), rot);
+    for (const [hh, color] of [[h * 0.52, c.color], [h, '#f4f4f4']]) {
+      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w - 0.1, 8), new THREE.MeshLambertMaterial({ color }));
+      rail.rotation.z = Math.PI / 2; rail.rotation.order = 'YXZ';
+      const holder = new THREE.Group();
+      holder.add(rail); holder.position.set(x, hh + g, -n); holder.rotation.y = rot;
+      holder.userData.y = hh + g;
+      rail.castShadow = true;
+      c.group.add(holder);
+      ob.rails.push(holder);
     }
+    put(box(w - 0.3, 0.3, 0.06), c.color, x, 0.18, n, rot);   // alapelle
+    const lab = makeLabel('#' + (idx + 1)); lab.scale.set(2.8, 0.72, 1); lab.position.set(x, h + 1.3 + g, -n); c.group.add(lab);
     c.items.push(ob);
     return ob;
-  }
-
-  function addFlag(c, x, n, idx, color) {
-    const f = makeFlag(color || c.color);
-    f.position.set(x, 0.05 + (world.heightAt ? world.heightAt(x, n) : 0), -n);
-    f.scale.setScalar(1.3);
-    c.group.add(f);
-    c.items.push({ type: 'flag', x, n, idx, group: f });
   }
 
   function gate(c, color) {
@@ -121,6 +96,7 @@ export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, 
     const c = newCourse(def, place);
     const ctr = free(place.cx, place.cn, 80, 2.5);
     if (!ctr) return null;
+    c.center = ctr;
     const a = clamp(place.w * 0.36, 12, 38), b = clamp(place.h * 0.36, 9, 26);
     const col = collector();
     const t0 = -Math.PI / 2;
@@ -132,7 +108,7 @@ export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, 
       const t = t0 + (k + 0.6) * (Math.PI * 2 * 0.88 / N);
       const p = P(t); const q = free(p.x, p.n, 6, 1.5);
       if (!q) continue;
-      addFence(c, col, q.x, q.n, tang(t) + Math.PI / 2, 'show', 0.8 + 0.07 * k, 4.0, idx++);
+      addFence(c, col, q.x, q.n, tang(t) + Math.PI / 2, 0.8 + 0.07 * k, 4.0, idx++);
     }
     if (c.items.length < 3) return null;
     const sp = P(t0 - 0.3, 0.8), sq = free(sp.x, sp.n, 8, 2) || { x: ctr.x, n: ctr.n };
@@ -143,32 +119,90 @@ export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, 
     return c;
   }
 
+  const ground = (x, n) => world.heightAt?.(x, n) ?? 0;
+  const along = (p, q, f) => ({ x: p.x + (q.x - p.x) * f, n: p.n + (q.n - p.n) * f });
+  const between = (p, q) => Math.hypot(q.x - p.x, q.n - p.n);
+  const direction = (p, q) => {
+    const d = between(p, q) || 1;
+    return { dx: (q.x - p.x) / d, dn: (q.n - p.n) / d };
+  };
+  const courseSegmentClear = (p, q) => {
+    const steps = Math.ceil(between(p, q) / 2.5);
+    for (let k = 1; k < steps; k++) {
+      const o = along(p, q, k / steps);
+      if (!world.walkable(o.x, o.n, 1.4)) return false;
+    }
+    return true;
+  };
+
+  function makeXcTrack(place) {
+    // Look for a complete open loop rather than dropping blocked checkpoints.
+    const n = XC_GATE_COUNT + 1; // 15 timed gates and a separate finish
+    const a = clamp(place.w * 0.32, 38, 94), b = clamp(place.h * 0.32, 30, 76);
+    const center = free(place.cx, place.cn, 220, 2.5);
+    if (!center) return null;
+    const offsets = [{ x: 0, n: 0 }];
+    for (const r of [18, 38, 64, 96, 142, 194]) {
+      for (let j = 0; j < 12; j++) {
+        const angle = j * Math.PI / 6;
+        offsets.push({ x: Math.cos(angle) * r, n: Math.sin(angle) * r });
+      }
+    }
+    for (const factor of [1, 0.85, 0.7, 0.57]) {
+      for (const off of offsets) {
+        const ctr = { x: center.x + off.x, n: center.n + off.n };
+        if (!world.walkable(ctr.x, ctr.n, 1.4)) continue;
+        for (const turn of [0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4]) {
+          const co = Math.cos(turn), si = Math.sin(turn);
+          const points = [];
+          for (let i = 0; i < n; i++) {
+            const t = i * Math.PI * 2 / n - Math.PI / 2;
+            const sh = i === 0 ? 0 : (i % 2 ? 2.7 : -2.7);
+            const x = Math.cos(t) * (a * factor + sh), y = Math.sin(t) * (b * factor + sh);
+            const p = free(ctr.x + x * co - y * si, ctr.n + x * si + y * co, 6, 2.5);
+            if (!p || points.some((q) => between(p, q) < 6.5) || (points.length && !courseSegmentClear(points.at(-1), p))) break;
+            points.push(p);
+          }
+          if (points.length !== n || !courseSegmentClear(points.at(-1), points[0])) continue;
+          const gates = points.map((p, i) => {
+            const dir = direction(points[(i + n - 1) % n], points[(i + 1) % n]);
+            // Narrow a gate near the edge of a usable path, rather than putting posts in walls.
+            const halfWidth = [4.1, 3.4, 2.6].find((w) =>
+              [-1, 1].every((side) => world.walkable(p.x - side * dir.dn * w, p.n + side * dir.dx * w, 1.2)));
+            return { ...p, ...dir, halfWidth };
+          });
+          if (gates.every((g) => g.halfWidth)) return { ctr, gates };
+        }
+      }
+    }
+    return null;
+  }
+
   function buildXc(def, place) {
+    const track = makeXcTrack(place);
+    if (!track) return null;
     const c = newCourse(def, place);
-    const ctr = free(place.cx, place.cn, 80, 3);
-    if (!ctr) return null;
-    const a = clamp(place.w * 0.34, 38, 110), b = clamp(place.h * 0.34, 30, 85);
-    const pts = [];
-    const N = 16;
-    for (let i = 0; i < N; i++) {
-      const t = (i / N) * Math.PI * 2 - Math.PI / 2, k = 0.88 + 0.22 * Math.sin(3 * t + 1);
-      const q = free(ctr.x + Math.cos(t) * a * k, ctr.n + Math.sin(t) * b * k, 24, 3);
-      if (q && (!pts.length || Math.hypot(q.x - pts[pts.length - 1].x, q.n - pts[pts.length - 1].n) > 12)) pts.push(q);
-    }
-    if (pts.length < 8) return null;
+    const { ctr, gates: pts } = track;
     const col = collector();
-    const kinds = ['log', 'wall', 'hedge', 'log'];
-    let idx = 0, fi = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const p = pts[i], pr = pts[i - 1], nx = pts[(i + 1) % pts.length];
-      if (i % 2 === 1) {
-        const ang = Math.atan2(nx.n - pr.n, nx.x - pr.x) + Math.PI / 2;
-        const tpl = fenceTemplate(kinds[(i >> 1) % kinds.length]);
-        addFence(c, col, p.x, p.n, ang, kinds[(i >> 1) % kinds.length], tpl[0], tpl[1], idx++);
-      } else addFlag(c, p.x, p.n, fi++);
-    }
-    addFlag(c, pts[0].x, pts[0].n, fi++, '#ffffff');          // maali = lähtö
-    c.start = { x: pts[0].x, n: pts[0].n, h: Math.atan2(pts[1].x - pts[0].x, -(pts[1].n - pts[0].n)) };
+    c.center = ctr;
+    const addGate = (p, idx = 0) => {
+      const color = !idx ? '#f5cb4e' : idx % 2 ? '#ee5753' : '#367fe5';
+      for (const side of [-1, 1]) {
+        const x = p.x - p.dn * p.halfWidth * side, n = p.n + p.dx * p.halfWidth * side;
+        const g = ground(x, n);
+        col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n);
+        col.put(box(0.72, 0.66, 0.29), color, x, g + 2.51, n, Math.atan2(p.dx, -p.dn) - Math.PI / 2);
+      }
+      const label = makeLabel(idx ? String(idx) : 'Maali', { accent: color });
+      label.scale.set(idx ? 3.1 : 7, idx ? 0.8 : 1.6, 1);
+      label.position.set(p.x, ground(p.x, p.n) + 3.25, -p.n);
+      c.group.add(label);
+      return { ...p, type: 'gate', idx, label };
+    };
+    c.finish = addGate(pts[0]);
+    c.items = pts.slice(1).map((p, i) => addGate(p, i + 1));
+    const sp = along(pts[0], pts[1], 0.32);
+    c.start = { ...sp, h: Math.atan2(pts[1].x - sp.x, -(pts[1].n - sp.n)) };
     gate(c, c.color);
     // polku
     const ring0 = [pts[0], ...pts.slice(1), pts[0]], ring = [ring0[0]];
@@ -193,22 +227,30 @@ export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, 
     return c;
   }
 
+  // A single marker points out the next checkpoint without changing the map UI.
+  const nextMarker = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.2, 5), new THREE.MeshBasicMaterial({ color: '#ffdc56' }));
+  nextMarker.rotation.x = Math.PI;
+  nextMarker.visible = false;
+  scene.add(nextMarker);
+
   for (const def of COURSE_DEFS) {
     try {
       const place = resolvePlace(def, data);
-      const c = def.kind === 'show' ? buildShow(def, place) : buildXc(def, place);
+      const build = def.kind === 'show' ? buildShow : buildXc;
+      const fallback = resolvePlace(def, { ...data, places: [] });
+      const c = build(def, place) || (place.found ? build(def, fallback) : null);
       if (c) {
         scene.add(c.group);
         c.fences = c.items.filter((o) => o.type === 'fence');
         list.push(c);
-        if (!place.found) console.warn(`[rata] ${def.name}: paikkaa ei löytynyt OSM-nimillä, käytetään arviota`);
+        if (!c.found) console.warn(`[rata] ${def.name}: paikkaa ei löytynyt OSM-nimillä, käytetään arviota`);
       }
     } catch (e) { console.warn('Rata ei rakentunut', def.id, e); }
   }
 
   const reset = (c) => {
-    c.state = { t: 0, faults: 0, next: 0 };
-    for (const o of c.fences) { o.down = false; o.lastFault = -1e9; o.rails.forEach((h) => { h.position.y = h.userData.y; h.rotation.x = 0; h.position.x = o.x; h.position.z = -o.n; }); }
+    c.state = { t: 0, startedAt: now(), faults: 0, next: 0, passed: 0, from: c.start, finished: false };
+    for (const o of c.fences) { o.down = false; o.rails.forEach((h) => { h.position.y = h.userData.y; h.rotation.x = 0; h.position.x = o.x; h.position.z = -o.n; }); }
   };
   const knock = (o) => {
     o.down = true;
@@ -227,48 +269,70 @@ export function createCourses(scene, world, data, { makeLabel, makeFlag, toast, 
   return {
     list,
     get active() { return active; },
-    start(c) { reset(c); active = c; toast(`${c.emoji} ${c.name}: matkaan! Hyppää esteet järjestyksessä.`); },
-    cancel(msg) { if (active && msg) toast(msg); active = null; },
+    start(c) {
+      if (!list.includes(c)) return false;
+      reset(c);
+      active = c;
+      toast(c.kind === 'show' ? `${c.name}: matkaan! Hyppää esteet järjestyksessä.` : `${c.name}: matkaan! Ratsasta porttien 1–${c.items.length} välistä.`);
+      return true;
+    },
+    cancel(msg) { if (active && msg) toast(msg); active = null; nextMarker.visible = false; },
     // Palauttaa null (ei estettä) tai { hit: boolean, ob }
     collide(px, pn, qx, qn, y) {
       for (const c of list) {
         if (Math.hypot(c.center.x - px, c.center.n - pn) > 400) continue;
         for (const o of c.fences) {
           if (!inter([px, pn], [qx, qn], o.A, o.B)) continue;
-          const effH = o.down && o.kind === 'show' ? 0.25 : o.h;
+          const effH = o.down ? 0.25 : o.h;
           if (y > effH + 0.08) {
-            if (active === c && c.items[c.state.next] === o) c.state.next++;
+            if (active === c && c.items[c.state.next] === o) { c.state.next++; c.state.passed++; }
             return { hit: false, ob: o, c };
           }
-          if (o.kind === 'show' && !o.down) knock(o);
-          const now = performance.now();
-          if (active === c && now - (o.lastFault || -1e9) > 1800) { o.lastFault = now; c.state.faults++; toast(`Virhe! +${PENALTY} s`); }
+          if (!o.down) {
+            knock(o);
+            if (active === c) { c.state.faults++; toast(`Rima putosi! +${c.penalty} s`); }
+          }
           return { hit: true, ob: o, c };
         }
       }
       return null;
     },
-    update(dt, player) {
+    update(_dt, player) {
       if (!active) return;
-      const c = active, s = c.state;
-      s.t += dt;
-      const it = c.items[s.next];
-      if (it && it.type === 'flag' && Math.hypot(it.x - player.x, it.n - player.n) < 7) s.next++;
-      if (s.next >= c.items.length) {
-        const total = s.t + s.faults * PENALTY;
-        active = null;
-        onFinish({ c, time: s.t, faults: s.faults, total });
-      } else if (Math.hypot(c.center.x - player.x, c.center.n - player.n) > 320 || s.t > 900) {
-        this.cancel('Rata keskeytyi');
+      const c = active;
+      let s = c.state;
+      s.t = raceElapsed(s.startedAt, now());
+      if (Math.hypot(c.center.x - player.x, c.center.n - player.n) > 320 || s.t > 900) {
+        this.cancel('Rata keskeytyi'); return;
       }
+      if (c.kind === 'xc') {
+        const advanced = advanceCrossCountry(c.items, c.finish, s, s.from, player);
+        if (advanced.faults > s.faults) {
+          const n = advanced.faults - s.faults;
+          toast(n === 1 ? `Portti jäi väliin. +${c.penalty} s` : `${n} porttia jäi väliin. +${n * c.penalty} s`);
+        }
+        s = c.state = { ...advanced, from: { x: player.x, n: player.n } };
+      }
+      if (c.kind === 'show' ? s.next >= c.items.length : s.finished) {
+        const total = correctedTime(c.kind, s.t, s.faults);
+        active = null;
+        nextMarker.visible = false;
+        onFinish({ c, time: s.t, faults: s.faults, total, penalty: c.penalty, penaltySeconds: s.faults * c.penalty, passed: s.passed });
+        return;
+      }
+      const it = c.items[s.next] || c.finish;
+      nextMarker.visible = !!it;
+      if (it) nextMarker.position.set(it.x, ground(it.x, it.n) + 4.3 + Math.sin(s.t * 4) * 0.18, -it.n);
     },
     hud(player) {
       if (!active) return '';
-      const c = active, s = c.state, it = c.items[s.next];
+      const c = active, s = c.state, it = c.items[s.next] || c.finish;
       const d = it ? Math.round(Math.hypot(it.x - player.x, it.n - player.n)) : 0;
-      const what = c.kind === 'show' ? 'Este' : 'Piste';
-      return `${c.emoji} ${what} ${Math.min(s.next + 1, c.items.length)}/${c.items.length} · ${fmt(s.t + s.faults * PENALTY)} · ✖${s.faults} · ${d} m`;
+      const what = c.kind === 'show' ? 'Este' : 'Portti';
+      const progress = s.next < c.items.length ? `${what} ${s.next + 1}/${c.items.length}` : 'Maali';
+      return `${c.emoji} ${progress} · ${fmt(correctedTime(c.kind, s.t, s.faults))}${c.target ? ' / ' + fmt(c.target) : ''} · +${s.faults * c.penalty} s · ${d} m`;
     },
-    PENALTY,
+    // Kept for older callers, which only knew one penalty.
+    PENALTY: RACE_PENALTY.show,
   };
 }
