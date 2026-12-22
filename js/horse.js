@@ -239,7 +239,9 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const skin = colors?.skin ?? '#f0c9a0';
     const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
     const sw = shoulders / 0.46, nb = { belly: false }, pants = colors?.pants ?? '#d9d2c3';
-    R.E(0.28 * sw, 0.21, 0.3, pants, 0, 1.98, -0.02, nb);                        // lantio
+    // Lantion takareuna jää reisien tasolle. Reidet alkavat läheltä toisiaan,
+    // mutta polvet ja saappaat pysyvät hevosen kyljillä.
+    R.E(0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, nb);                     // lantio
     R.E(0.27 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });        // vartalo
     R.E(0.33 * sw, 0.14, 0.18, shirt, 0, 2.55, 0.03, nb);                        // hartiat
     R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
@@ -289,7 +291,16 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       R.E(0.075, 0.2, 0.075, shirt, sign * 0.38 * sw, 2.4, 0.1, { ...nb, rx: -0.5 });    // olkavarsi
       R.E(0.065, 0.19, 0.065, shirt, sign * 0.36 * sw, 2.2, 0.3, { ...nb, rx: -1.15 });  // kyynärvarsi
       R.E(0.06, 0.06, 0.06, skin, sign * 0.35 * sw, 2.14, 0.46, nb);                     // käsi
-      R.E(0.14, 0.3, 0.14, pants, sign * 0.3, 1.93, 0.2, { ...nb, rx: -1.15 });          // reisi
+      const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
+      const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
+      const thighAxis = hip.clone().sub(knee);
+      const thighCenter = hip.clone().lerp(knee, 0.5);
+      const thigh = new THREE.SphereGeometry(1, 12, 9);
+      thigh.scale(0.13, thighAxis.length() / 2 + 0.065, 0.135);
+      thigh.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), thighAxis.normalize(),
+      ));
+      R.G(thigh, pants, thighCenter.x, thighCenter.y, thighCenter.z);
       R.E(0.1, 0.3, 0.1, colors?.boots ?? '#3a2a20', sign * 0.4, 1.46, 0.3, { ...nb, rx: 0.12 }); // saapas
     }
     const r = new THREE.Group();
