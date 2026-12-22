@@ -2,6 +2,7 @@
 // Askellajit: kävely, ravi ja laukka, joilla on omat jalkojen vaiheet, keinunta ja ratsastajan asento.
 import * as THREE from 'three';
 import { riderColors } from './rider.mjs';
+import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, faceMarkWeight } from './horse-head.mjs';
 
 export const gaitOf = (speed) => {
   const sp = Math.abs(speed);
@@ -66,7 +67,8 @@ function parts() {
     if (o.belly) for (let i = 0; i < n; i++) { const y = pos.getY(i); if (y < y0) y0 = y; if (y > y1) y1 = y; }
     for (let i = 0; i < n; i++) {
       const k = o.belly ? 1.07 - 0.15 * ((pos.getY(i) - y0) / (y1 - y0 || 1)) : 1; // vatsa vaaleampi, selkä tummempi
-      t.copy(c).multiplyScalar(k);
+      if (o.paint) o.paint(t, i);
+      else t.copy(c).multiplyScalar(k);
       col[i * 3] = t.r; col[i * 3 + 1] = t.g; col[i * 3 + 2] = t.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -95,7 +97,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   const maneC = mane || MANES[L.mane];
   const dark = '#' + new THREE.Color(coat).multiplyScalar(0.42).getHexString();
   const pale = '#' + new THREE.Color(coat).lerp(new THREE.Color('#ffffff'), 0.28).getHexString();
-  const muzzleC = L.face === 3 ? WHITE : '#' + new THREE.Color(coat).lerp(new THREE.Color('#d9cfc2'), 0.22).getHexString();
+  const muzzleC = new THREE.Color(coat).lerp(new THREE.Color('#82726b'), .26).multiplyScalar(.82);
   const { bw, bh, bl, H, lw } = B;
   const bodyCY = H + bh * 0.41;
   const rx = bw * 0.52, ry = bh * 0.56, rz = bl * 0.5;   // tynnyrin säteet
@@ -164,20 +166,69 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   head.rotation.x = B.hA - B.nA;
   const Hd = parts();
   const hw = B.hw, hh = B.hh, hl = B.hl;
-  Hd.E(hw * 0.5, hh * 0.52, hl * 0.34, coat, 0, 0, -hl * 0.12);                         // kallo
-  Hd.E(hw * 0.33, hh * 0.34, hl * 0.28, muzzleC, 0, -hh * 0.12, hl * 0.3, { belly: false }); // turpa
-  Hd.E(hw * 0.5, hh * 0.4, hl * 0.18, coat, 0, -hh * 0.14, -hl * 0.06);                  // posket
-  for (const s of [-1, 1]) {
-    Hd.S(hw * 0.07 + 0.012, '#15110e', s * (hw * 0.47), hh * 0.1, -hl * 0.04);          // silmä
-    Hd.S(0.022, '#1d1815', s * hw * 0.15, -hh * 0.1, hl * 0.58);                         // sieraimet
-    Hd.K(B.ear * 0.5, B.ear * 2.4, coat, s * hw * 0.28, hh * 0.42, -hl * 0.28, { rz: -s * 0.12, rx: 0.1 });
+  // Yhtenäinen kuono ja leuka; valkoiset merkit maalataan samaan pintaan.
+  const rings = 34, sides = 48;
+  const vertices = [], uv = [], indices = [];
+  for (let i = 0; i <= rings; i++) {
+    const z = THREE.MathUtils.lerp(HEAD_MIN_Z, HEAD_MAX_Z, i / rings);
+    for (let j = 0; j < sides; j++) {
+      const t = 2 * Math.PI * j / sides;
+      vertices.push(...headPoint(B, z, t));
+      uv.push(j / sides, i / rings);
+      if (i === rings) continue;
+      const a = i * sides + j, next = i * sides + (j + 1) % sides;
+      if (i !== 0) indices.push(a, a + sides, next);
+      if (i !== rings - 1) indices.push(next, a + sides, next + sides);
+    }
   }
-  Hd.E(0.05 + 0.03 * B.fore, 0.09 + 0.07 * B.fore, 0.05 + 0.02 * B.fore, maneC, 0, hh * 0.42, -hl * 0.2, { belly: false, rx: 0.6 }); // otsatukka
-  const yTop = (z) => Math.max(hh * 0.52 * Math.sqrt(Math.max(0, 1 - ((z + hl * 0.12) / (hl * 0.34)) ** 2)), -hh * 0.12 + hh * 0.36 * Math.sqrt(Math.max(0, 1 - ((z - hl * 0.3) / (hl * 0.3)) ** 2)));
-  const markAt = (z, w, len) => Hd.E(w, 0.03, len, WHITE, 0, yTop(z) - 0.005, z, { belly: false });
-  if (L.face === 1) markAt(-hl * 0.1, hw * 0.2, hw * 0.2);
-  if (L.face === 2) [-0.08, 0.05, 0.18, 0.3].forEach((z) => markAt(hl * z, hw * 0.15, hl * 0.1));
-  if (L.face === 3) [-0.12, 0.0, 0.12, 0.24, 0.36, 0.46].forEach((z) => markAt(hl * z, hw * 0.28, hl * 0.12));
+  const faceGeo = new THREE.BufferGeometry();
+  faceGeo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  faceGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  faceGeo.setIndex(indices);
+  faceGeo.computeVertexNormals();
+  // UV-napa on yksi piste: tasataan renkaan päällekkäisten kärkien normaalit.
+  const faceNormal = faceGeo.getAttribute('normal');
+  for (let j = 0; j < sides; j++) {
+    faceNormal.setXYZ(j, 0, 0, -1);
+    faceNormal.setXYZ(rings * sides + j, 0, 0, 1);
+  }
+  const baseFace = new THREE.Color(coat), whiteMark = new THREE.Color(WHITE);
+  Hd.G(faceGeo, coat, 0, 0, 0, { paint(color, i) {
+    const z = THREE.MathUtils.lerp(HEAD_MIN_Z, HEAD_MAX_Z, Math.floor(i / sides) / rings);
+    const t = 2 * Math.PI * (i % sides) / sides;
+    const muzzle = THREE.MathUtils.smoothstep(z, .27, .61);
+    color.copy(baseFace).lerp(muzzleC, muzzle).multiplyScalar(1 - .06 * (1 - Math.cos(t)) / 2);
+    color.lerp(whiteMark, faceMarkWeight(L.face, z, t));
+  } });
+
+  const surface = (z, t) => new THREE.Vector3(...headPoint(B, z, t));
+  const detail = (z, t, w, h, depth, color, roll = 0) => {
+    const p = surface(z, t);
+    const normal = surface(z + .002, t).sub(surface(z - .002, t))
+      .cross(surface(z, t + .008).sub(surface(z, t - .008))).normalize();
+    const oval = new THREE.SphereGeometry(1, 12, 9);
+    oval.scale(w, h, depth);
+    oval.rotateZ(roll);
+    oval.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), normal));
+    Hd.G(oval, color, p.x, p.y, p.z);
+  };
+  const lipColor = muzzleC.clone().multiplyScalar(.54);
+  for (const s of [-1, 1]) {
+    const eyeZ = -.105, eyeAngle = s * .99;
+    detail(eyeZ, eyeAngle, hw * .118, hh * .094, .014, baseFace.clone().multiplyScalar(.72));
+    detail(eyeZ + .006, eyeAngle - s * .014, hw * .083, hh * .069, .017, '#191411', s * .16);
+    detail(eyeZ + .028, eyeAngle - s * .059, .008, .008, .018, '#ddd1b9');
+    detail(.508, s * 1.23, hw * .105, hh * .081, .012, lipColor, s * .42);
+    // Lyhyt suulinja kaartuu leuan etuosaa pitkin kummallakin sivulla.
+    const lip = new THREE.CatmullRomCurve3([[.375, 2.06], [.447, 2.10], [.535, 2.14], [.594, 2.19]]
+      .map(([z, t]) => surface(z, s * t).add(new THREE.Vector3(s * .002, -.001, 0))));
+    Hd.G(new THREE.TubeGeometry(lip, 8, .004, 5, false), lipColor);
+    const ear = B.ear, ex = s * hw * .285, ey = hh * .45, ez = -hl * .285;
+    Hd.E(ear * .42, ear * 1.22, ear * .36, coat, ex, ey + ear * .70, ez, { rz: -s * .20, rx: .12 });
+    Hd.E(ear * .263, ear * .80, ear * .11, baseFace.clone().lerp(new THREE.Color('#82574c'), .38),
+      ex + s * ear * .075, ey + ear * .78, ez + ear * .275, { rz: -s * .20, rx: .12 });
+  }
+  Hd.E(.042 + .026 * B.fore, .08 + .052 * B.fore, .055 + .025 * B.fore, maneC, 0, hh * .47, -hl * .18, { belly: false, rx: .62 }); // otsatukka
   head.add(Hd.mesh());
   neckG.add(head);
 
