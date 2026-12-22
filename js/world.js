@@ -85,7 +85,7 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
     if (gh) { // tihennetään, jotta tie seuraa maastoa
       const dense = [pts[0]];
       for (let i = 1; i < pts.length; i++) {
-        const p = pts[i - 1], q = pts[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]), k = Math.ceil(L / 9);
+        const p = pts[i - 1], q = pts[i], L = Math.hypot(q[0] - p[0], q[1] - p[1]), k = Math.ceil(L / 4);
         for (let j = 1; j <= k; j++) dense.push([p[0] + ((q[0] - p[0]) * j) / k, p[1] + ((q[1] - p[1]) * j) / k]);
       }
       pts = dense;
@@ -100,8 +100,10 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
       const len = Math.hypot(dx, dn) || 1;
       dx /= len; dn /= len;
       const nx = -dn, nn = dx;
-      const yy = gh ? gh(p[0], p[1]) + 0.04 : 0;
-      pos.push(p[0] + nx * hw, yy, -(p[1] + nn * hw), p[0] - nx * hw, yy, -(p[1] - nn * hw));
+      // Reunat seuraavat maastoa erikseen: tie ei jää vaakasuoraksi rinteessä ilmaan tai maan alle, ja hevonen kulkee tien pinnalla
+      const x1 = p[0] + nx * hw, n1 = p[1] + nn * hw, x2 = p[0] - nx * hw, n2 = p[1] - nn * hw;
+      const y1 = gh ? gh(x1, n1) + 0.04 : 0, y2 = gh ? gh(x2, n2) + 0.04 : 0;
+      pos.push(x1, y1, -n1, x2, y2, -n2);
       if (uv) {
         if (i) distance += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
         const v = distance / TILE_LENGTH[surface.kind];
@@ -337,7 +339,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     let i = Math.floor(fx), j = Math.floor(fy);
     i = Math.max(0, Math.min(NX - 2, i)); j = Math.max(0, Math.min(NZ - 2, j));
     const ax = Math.max(0, Math.min(1, fx - i)), ay = Math.max(0, Math.min(1, fy - j)), k = j * NX + i;
-    return (TH[k] * (1 - ax) + TH[k + 1] * ax) * (1 - ay) + (TH[k + NX] * (1 - ax) + TH[k + NX + 1] * ax) * ay;
+    // Sama kolmiojako kuin maastoverkossa (a,b,c / b,d,c), jotta tiet, hevonen ja maa ovat täsmälleen samalla pinnalla
+    if (ax + ay <= 1) return TH[k] + ax * (TH[k + 1] - TH[k]) + ay * (TH[k + NX] - TH[k]);
+    return TH[k + NX + 1] + (1 - ax) * (TH[k + NX] - TH[k + NX + 1]) + (1 - ay) * (TH[k + 1] - TH[k + NX + 1]);
   };
   {
     const pos = new Float32Array(NX * NZ * 3), uv = new Float32Array(NX * NZ * 2), idx = new Uint32Array((NX - 1) * (NZ - 1) * 6);
