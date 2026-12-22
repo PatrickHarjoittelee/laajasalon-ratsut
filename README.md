@@ -117,3 +117,7 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 ## Alias (ratsastajan nimi)
 
 Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Apps Script varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). **Päivitä `apps-script/Code.gs` Apps Scriptiin ja julkaise uusi versio**, jotta tarkistus on käytössä.
+
+## LC - Talli (Stansvik)
+
+Pelin otsikko on **LC - Talli** (peliversio: Laajasalon Ratsut). Talli sijaitsee Stansvikin historiallisessa puistossa (sijainti haetaan OSM:n Pisara Stansvik -ravintolan ja lähimmän puiston perusteella, `js/lctalli.js`): iso talli pilttuineen, ulkokenttä ja sisäkenttä harjoitusesteineen. Tiet jätetään pois tallin alueelta ja maasto tasoitetaan. Botit (Roosa, Milla, Sara, Beki, Mia, Peppiina) asuvat tallissa: osa on pilttuissa, osa ratsastaa kentillä, ja kioskeilla tapaat tallin botteja.

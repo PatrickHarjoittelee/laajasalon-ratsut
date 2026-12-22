@@ -7,6 +7,7 @@ import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NA
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
+import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
 import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
@@ -265,6 +266,7 @@ const miniZoom = 1;
 let nearest = null;
 let homeGroup = null, homePoi = null;
 let courses = null;
+let lc = null;                // LC - Talli (botit, kentät, talli)
 let questSpots = new Map(), questPickup = null, questCharm = null;
 
 const gh = (x, n) => (world ? world.heightAt(x, n) : 0);           // maanpinnan korkeus
@@ -309,6 +311,10 @@ function placePois() {
     const f = world.findFree(p.x, p.n, 500, clear);
     return f ? { ...f, name, key: `${tag}|${name}|${Math.round(p.x / 25)},${Math.round(p.n / 25)}` } : null;
   };
+  // LC - Talli: pelin koti ja bottien talli (ensimmäinen talli, josta peli alkaa)
+  lc = buildLcTalli(scene, world, data, { makeLabel });
+  addPoi('stable', 'LC - Talli', lc.yard.x, lc.yard.n, new THREE.Group(), { r: 18, key: 'stable|lc-talli' });
+
   // Tallit: OpenStreetMapin tallit + omat pelitallit
   const osmStables = spots(data.stables.map((s) => ({ ...s, name: s.name || 'Laajasalon talli', tag: 'stable' })), 150).slice(0, 3);
   const stables = [...osmStables];
@@ -358,7 +364,7 @@ function placePois() {
     });
   }
   // Esteradat ja maastoradat
-  courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished });
+  courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished, extraDefs: lc ? lc.courseDefs : [] });
   for (const c of courses.list) {
     c.target = raceQuest(c.id)?.target;
     const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
@@ -619,11 +625,14 @@ const RIDER_COLORS = ['#c0475a', '#4a7dbf', '#e0a23c', '#5aa05a', '#8a5fb0', '#2
 function spawnFriends(poi) {
   clearFriends();
   const count = 2 + Math.floor(Math.random() * 2);
-  const names = [...FRIEND_NAMES].sort(() => Math.random() - 0.5).slice(0, count);
+  const pool = BOTS.filter((b) => b.where === 'stall').sort(() => Math.random() - 0.5).slice(0, count);
+  const names = pool.map((b) => b.name);
   names.forEach((name, i) => {
+    const bot = pool[i];
     const a = (i / count) * Math.PI * 1.2 + 0.4 + Math.random() * 0.3;
     const f = world.findFree(poi.x + Math.cos(a) * 9, poi.n + Math.sin(a) * 9, 14, 2) || { x: poi.x + 8, n: poi.n };
-    const h = createHorse({ coat: COATS[Math.floor(Math.random() * COATS.length)], look: randomLook(), rider: RIDER_COLORS[i % RIDER_COLORS.length] });
+    const h = botHorse(bot, true);
+    if (lc) lc.setAway(name, true);
     const fr = { name, horse: h, x: f.x, n: f.n, h: facing(f.x, f.n, poi.x, poi.n), v: 0, home: poi, following: false, stuck: 0 };
     toWorld(h.group, fr.x, fr.n, fr.h);
     scene.add(h.group);
@@ -635,7 +644,7 @@ function spawnFriends(poi) {
   toast(`${friends.map((f) => f.name).join(', ')} odottaa kioskilla 👋`);
 }
 function clearFriends() {
-  for (const f of friends) { scene.remove(f.horse.group, f.label); }
+  for (const f of friends) { scene.remove(f.horse.group, f.label); if (lc) lc.setAway(f.name, false); }
   friends = [];
 }
 
@@ -1262,7 +1271,7 @@ function aliasMenu() {
 function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
-    title: 'Laajasalon Ratsut', sub: 'Valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
+    title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
     items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); } }],
   }));
 }
@@ -1588,7 +1597,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - last) / 1000); last = now;
   if (started) {
-    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt);
+    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player);
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
     netT += dt; if (netT > 6) { netT = 0; netTick(); }
@@ -1606,6 +1615,7 @@ function loop(now) {
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
+    data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
     world = buildWorld(scene, data, { lite: isTouch });
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
@@ -1614,7 +1624,7 @@ function loop(now) {
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get courses() { return courses; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

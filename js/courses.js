@@ -51,7 +51,7 @@ function collector() {
   };
 }
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
-export function createCourses(scene, world, data, { makeLabel, toast, onFinish, now = () => performance.now() }) {
+export function createCourses(scene, world, data, { makeLabel, toast, onFinish, now = () => performance.now(), extraDefs = [] }) {
   const list = [];
   let active = null;
 
@@ -232,6 +232,25 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   nextMarker.rotation.x = Math.PI;
   nextMarker.visible = false;
   scene.add(nextMarker);
+
+  // Kiinteät harjoitusradat (esim. LC - Talli): esteet annettu valmiina koordinaatteina
+  function buildFixed(def) {
+    const c = newCourse({ ...def, kind: 'show' }, { cx: def.center.x, cn: def.center.n, w: 40, h: 20, found: true });
+    const col = collector();
+    def.fixed.forEach((f, i) => addFence(c, col, f.x, f.n, f.ang, f.h, f.w ?? 3.8, i));
+    c.start = { ...def.start };
+    gate(c, c.color);
+    const m = col.mesh(); if (m) c.group.add(m);
+    return c;
+  }
+  for (const def of extraDefs) {
+    try {
+      const c = buildFixed(def);
+      scene.add(c.group);
+      c.fences = c.items.filter((o) => o.type === 'fence');
+      list.push(c);
+    } catch (e) { console.warn('Harjoitusrata ei rakentunut', def.id, e); }
+  }
 
   for (const def of COURSE_DEFS) {
     try {

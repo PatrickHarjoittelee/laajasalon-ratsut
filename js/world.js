@@ -330,6 +330,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       meshY[j * NX + i] = isWaterPx(x, n) ? -0.6 : g;
     }
   }
+  let terrainGeo = null;
   const heightAt = (x, n) => {
     if (!E) return 0;
     const fx = (x - W.minX) / T, fy = (n - W.minN) / T;
@@ -379,13 +380,55 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const terrain = new THREE.Mesh(tg, tmat);
     terrain.receiveShadow = true;
     scene.add(terrain);
+    terrainGeo = tg;
   }
+  // Tasoitetaan rakennettava alue (talli, kentät): solmut saavat keskikohdan korkeuden, reunalla pehmeä siirtymä
+  function levelArea(cx, cn, hx, hn, blend = 30) {
+    const base = heightAt(cx, cn);
+    const x0 = cx - hx - T, x1 = cx + hx + T, n0 = cn - hn - T, n1 = cn + hn + T;
+    const sm = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+    for (let j = 0; j < NZ; j++) {
+      const n = W.minN + j * T;
+      if (n < n0 - blend || n > n1 + blend) continue;
+      for (let i = 0; i < NX; i++) {
+        const x = W.minX + i * T;
+        if (x < x0 - blend || x > x1 + blend) continue;
+        const k = j * NX + i;
+        if (meshY[k] < 0) continue;                        // vesi pysyy vetenä
+        const d = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(n0 - n, 0, n - n1));
+        const t = sm(1 - d / blend);
+        TH[k] += (base - TH[k]) * t; meshY[k] = TH[k];
+        if (terrainGeo) terrainGeo.attributes.position.setY(k, meshY[k]);
+      }
+    }
+    if (terrainGeo) { terrainGeo.attributes.position.needsUpdate = true; terrainGeo.computeVertexNormals(); }
+    return base;
+  }
+  const reserve = data.reserve || [];
+  const inReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx + 8 && Math.abs(n - r.cn) < r.hn + 8);
+  for (const r of reserve) levelArea(r.cx, r.cn, r.hx, r.hn);
   const parks = data.green.filter((g) => PARK_KINDS.has(g.kind));
 
   // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
   const roadGroups = new Map();
   const maps = new Map();
-  for (const road of data.roads) {
+  // LC - Tallin alueelta jätetään tiet ja polut pois (talli ja kentät ovat niiden päällä)
+  const insideReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx && Math.abs(n - r.cn) < r.hn);
+  const roadPieces = (road) => {
+    if (!reserve.length) return [road];
+    const dense = [road.pts[0]];
+    for (let i = 1; i < road.pts.length; i++) {
+      const p = road.pts[i - 1], q = road.pts[i], k = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 6));
+      for (let j = 1; j <= k; j++) dense.push([p[0] + ((q[0] - p[0]) * j) / k, p[1] + ((q[1] - p[1]) * j) / k]);
+    }
+    const out = []; let run = [];
+    for (const pt of dense) {
+      if (insideReserve(pt[0], pt[1])) { if (run.length > 1) out.push({ ...road, pts: run }); run = []; } else run.push(pt);
+    }
+    if (run.length > 1) out.push({ ...road, pts: run });
+    return out;
+  };
+  for (const road of data.roads.flatMap(roadPieces)) {
     const surface = roadSurface(road);
     const key = road.kind + ':' + surface;
     if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, lines: [] });
@@ -503,7 +546,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   for (const w of data.wood) scatter(w, 90, 900);
   for (const p of parks) scatter(p.pts, 700, 120);
   const MAXT = 9000;
-  const trees = treePts.filter(() => true).slice(0, MAXT).filter(([x, n]) => onLand(x, n));
+  const trees = treePts.filter(() => true).slice(0, MAXT).filter(([x, n]) => onLand(x, n) && !inReserve(x, n));
   if (trees.length) {
     const trunkG = new THREE.CylinderGeometry(0.15, 0.22, 2, 5); trunkG.translate(0, 1, 0);
     const crownG = new THREE.ConeGeometry(1.7, 5.5, 6); crownG.translate(0, 4.4, 0);
@@ -525,7 +568,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // Yksittäiset OSM-puut (katujen ja pihojen lehtipuut)
-  const nodeTrees = (data.trees || []).filter(([x, n]) => { const c = cellOf(x, n); return c >= 0 && !blocked[c] && onLand(x, n); });
+  const nodeTrees = (data.trees || []).filter(([x, n]) => { const c = cellOf(x, n); return c >= 0 && !blocked[c] && onLand(x, n) && !inReserve(x, n); });
   if (nodeTrees.length) {
     const tG = new THREE.CylinderGeometry(0.14, 0.2, 2.6, 5); tG.translate(0, 1.3, 0);
     const cG = new THREE.IcosahedronGeometry(2.1, 0); cG.translate(0, 4.4, 0);
@@ -544,7 +587,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // Katulamput
-  const lamps = (data.lamps || []).filter(([x, n]) => onLand(x, n));
+  const lamps = (data.lamps || []).filter(([x, n]) => onLand(x, n) && !inReserve(x, n));
   if (lamps.length) {
     const pG = new THREE.CylinderGeometry(0.07, 0.1, 6, 5); pG.translate(0, 3, 0);
     const hG = new THREE.SphereGeometry(0.32, 6, 5); hG.translate(0, 6.15, 0);
@@ -583,7 +626,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       }
     }
     for (const [x, n] of data.rocks || []) if (onLand(x, n)) spots.push([x, n, 1.3 + rr() * 0.8]);
-    const rocks = spots.filter(([x, n]) => onLand(x, n)).slice(0, 1800);
+    const rocks = spots.filter(([x, n]) => onLand(x, n) && !inReserve(x, n)).slice(0, 1800);
     if (rocks.length) {
       const rg = new THREE.DodecahedronGeometry(1, 0);
       const rm = new THREE.InstancedMesh(rg, new THREE.MeshLambertMaterial({ color: '#ffffff', flatShading: true }), rocks.length);
@@ -603,9 +646,11 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // ---- Kulku ja vapaat paikat ----
+  const fine = [];
   function walkable(x, n, r = 1.2) {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     if (!onLand(x, n)) return false;
+    for (const f of fine) if (x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
     for (const [dx, dn] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
       const c = cellOf(x + dx, n + dn);
       if (c < 0 || blocked[c]) return false;
@@ -645,5 +690,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
-  return { walkable, findFree, onLand, heightAt, updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { walkable, findFree, onLand, heightAt, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

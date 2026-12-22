@@ -96,7 +96,7 @@ function parts() {
 }
 
 // Hevonen katsoo +z-suuntaan. Koko perusmalli on parametrien varassa (BREEDS).
-export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider = '#3b6ea5', saddle = '#a0522d', withRider = true, riderLook = null } = {}) {
+export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider = '#3b6ea5', saddle = '#a0522d', withRider = true, riderLook = null, riderColor = null } = {}) {
   const L = decodeLook(look);
   const B = BREEDS[L.breed];
   const maneC = mane || MANES[L.mane];
@@ -118,7 +118,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   P.E(rx, ry, rz, coat, 0, bodyCY, 0);                                    // tynnyri
   P.E(rx * 0.95, ry * 1.04, bl * 0.3, coat, 0, bodyCY + 0.04, bl * 0.27); // rinta ja lavat
   P.E(rx * 1.02, ry * 0.98, bl * 0.3, coat, 0, bodyCY + 0.03, -bl * 0.27); // lapa ja takapuoli
-  const colors = riderLook ? riderColors(riderLook) : null;
+  const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   P.E(rx * 0.95, 0.07, 0.34, colors?.saddle ?? saddle, 0, topY + 0.02, 0.05, { belly: false });
   P.E(rx * 1.02, ry * 0.5, 0.3, '#d8d2c4', 0, bodyCY + ry * 0.45, 0.05, { belly: false });
   // Pinnan piste tynnyrillä: x puolelta s, korkeus dy, paikka z
