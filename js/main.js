@@ -7,6 +7,7 @@ import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NA
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
+import { VERSION } from './version.js';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
@@ -1622,6 +1623,7 @@ function loop(now) {
   renderer.render(scene, camera);
 }
 
+document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {

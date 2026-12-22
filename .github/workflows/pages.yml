@@ -26,6 +26,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # koontinumero lasketaan commit-historiasta
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -41,6 +43,14 @@ jobs:
             git add data/laajasalo.json && git commit -m "OSM-data päivitetty" && git push origin HEAD:main
           fi
         continue-on-error: true
+      - name: Versionumero (esim. 26Jou22.44)
+        run: |
+          export TZ=Europe/Helsinki
+          kk=(Tam Hel Maa Huh Tou Kes Hei Elo Syy Lok Mar Jou)
+          m=$((10#$(date +%m) - 1))
+          v="$(date +%y)${kk[$m]}$(date +%d).$(git rev-list --count HEAD)"
+          echo "export const VERSION = '$v';" > js/version.js
+          echo "Versio: $v"
       - name: Poista kehitystiedostot julkaisusta
         run: rm -rf dev tools apps-script .github
       - uses: actions/configure-pages@v5

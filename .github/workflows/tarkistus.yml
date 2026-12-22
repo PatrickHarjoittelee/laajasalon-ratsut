@@ -1,0 +1,24 @@
+# Pull requestien tarkistus: syntaksi ja yksikkötestit.
+name: Tarkistus
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntaksi
+        run: for f in js/*.js; do node --check "$f"; done
+      - name: Testit
+        run: |
+          fail=0
+          for t in dev/*.test.mjs; do node "$t" || fail=1; done
+          exit $fail
