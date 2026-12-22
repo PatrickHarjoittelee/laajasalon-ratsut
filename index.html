@@ -20,7 +20,8 @@
 
   #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(#10243a, #1f4a5e); text-align: center; padding: 24px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  #loading .loadvid { width: min(480px, 88vw); max-height: 42vh; aspect-ratio: 688 / 464; object-fit: contain; background: #fff; border-radius: 18px; box-shadow: 0 10px 40px #0006; }
+  #loading .loadvid { width: min(420px, 88vw); max-height: 42vh; aspect-ratio: 420 / 284; object-fit: contain; filter: drop-shadow(0 8px 14px #0005); }
+  #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; opacity: .6; }
   #loading h1 { margin: 0; font-size: 34px; letter-spacing: .5px; }
   #loading .bar { width: min(320px, 70vw); height: 6px; background: #ffffff22; border-radius: 6px; overflow: hidden; }
   #loading .bar i { display: block; height: 100%; width: 40%; background: var(--gold); animation: slide 1.2s infinite ease-in-out; }
@@ -110,11 +111,11 @@
 
 <div id="loading">
   <h1 class="sr">LC - Talli</h1>
-  <video id="loadVid" class="loadvid" src="assets/lc-talli-lataus.mp4" autoplay muted loop playsinline preload="auto" aria-label="LC - Talli"></video>
+  <img id="loadVid" class="loadvid" src="assets/lc-talli-lataus.webp" alt="LC - Talli">
   <div>Laajasalon Ratsut · ratsasta oikeassa Laajasalossa.</div>
   <div class="bar"><i></i></div>
   <div id="status">Käynnistetään…</div>
-  <div class="ver" style="font-size:12px;opacity:.6"></div>
+  <div class="ver"></div>
 </div>
 
 <div id="hud" class="panel" hidden>

@@ -1638,7 +1638,6 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     questPickup = makeQuestPickup(scene, makeLabel);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
     $('#loading').style.display = 'none';
-    $('#loadVid')?.pause();
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
     window.__game = { get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
