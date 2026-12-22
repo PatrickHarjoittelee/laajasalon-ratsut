@@ -1551,21 +1551,35 @@ function bigZoom(f, cx = innerWidth / 2, cy = innerHeight / 2) {
   const up = (e) => {
     const wasSingle = ptrs.size === 1;
     ptrs.delete(e.pointerId); pinch = 0;
-    if (wasSingle && moved < 8 && performance.now() - startT < 400) bigTap(e.clientX, e.clientY);
+    if (wasSingle && moved < 16 && performance.now() - startT < 800) bigTap(e.clientX, e.clientY);
   };
   bigCv.addEventListener('pointerup', up);
   bigCv.addEventListener('pointercancel', (e) => { ptrs.delete(e.pointerId); pinch = 0; });
   bigCv.addEventListener('wheel', (e) => { e.preventDefault(); bigZoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
 }
 function bigTap(sx, sy) {
-  let best = null, bd = 24;
-  for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < bd) { bd = d; best = p; } }
-  if (!best) return;
-  openMenu(() => ({
-    title: `${best.emoji} ${best.name}`,
-    sub: best.shop ? 'Ratsastusvaatteet ja varusteet' : best.type === 'landmark' ? 'Maamerkki' : best.type === 'kiosk' ? 'Pysähdyspaikka' : best.type === 'stable' || best.type === 'homestable' ? 'Talli' : 'Koti',
+  // Kaikki napautuskohdan lähellä olevat kohteet (sormi on isompi kuin merkki); useampi → valintalista
+  const hits = [];
+  for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
+  if (!hits.length) return;
+  hits.sort((u, v) => u.d - v.d);
+  const subOf = (q) => q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
+  const open = (best) => openMenu(() => ({
+    title: `${best.emoji || ''} ${best.name}`,
+    sub: subOf(best),
     items: [
       { label: '🧭 Pikamatka tänne', run: () => { closeBigMap(); teleport(best.x, best.n, best.name, best.shop); } },
+      { label: 'Sulje', run: () => closeMenu() },
+    ],
+  }));
+  if (hits.length === 1) { open(hits[0].p); return; }
+  const list = hits.slice(0, 8);
+  openMenu(() => ({
+    title: 'Mikä kohde?',
+    sub: 'Napautuskohdan lähellä on useita kohteita',
+    items: [
+      ...list.map(({ p }) => ({ label: `${p.emoji || '📍'} ${p.name}`, run: () => open(p) })),
+      { label: '🔍 Lähennä tähän', run: () => { closeMenu(); const [px, py] = [sx, sy]; const wx = (px - innerWidth / 2) / big.s + big.vx, wn = big.vn - (py - innerHeight / 2) / big.s; big.vx = wx; big.vn = wn; bigZoom(3); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
