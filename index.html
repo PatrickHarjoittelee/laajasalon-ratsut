@@ -19,7 +19,9 @@
   .panel { background: var(--panel); border-radius: 14px; backdrop-filter: blur(6px); }
 
   #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #233446; text-align: center; padding: 18px 24px 44px; }
-  #loading .load-art { display: block; width: min(440px, 100%); max-height: 47dvh; object-fit: contain; }
+  #loading .load-media { position: relative; width: min(440px, 100%); }
+  #loading .load-art { display: block; width: 100%; max-height: 47dvh; object-fit: contain; }
+  #loading .load-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; color: #526371; }
   #loading h1 { margin: 0; font-size: clamp(24px, 6vw, 34px); line-height: 1.1; }
   #loading .intro { margin: 0 0 4px; color: #435465; }
@@ -120,7 +122,10 @@
 <canvas id="c"></canvas>
 
 <div id="loading">
-  <img class="load-art" src="assets/lc-talli-valkoinen.webp" width="560" height="378" alt="Kaksi hevosta LC Talli -logon vieressä">
+  <div class="load-media">
+    <img class="load-art" src="assets/lc-talli-valkoinen.webp" width="560" height="378" alt="Kaksi hevosta LC Talli -logon vieressä">
+    <video class="load-motion" data-src="assets/lc-talli-valkoinen.mp4" hidden muted loop playsinline preload="none" aria-hidden="true"></video>
+  </div>
   <h1>Laajasalon Ratsut</h1>
   <p class="intro">Ratsasta oikeassa Laajasalossa.</p>
   <div class="bar"><i></i></div>
@@ -166,6 +171,7 @@
 
 <div id="modal"><div id="card" class="panel"></div></div>
 
+<script type="module" src="./js/loading-motion.js"></script>
 <script type="module" src="./js/main.js"></script>
 </body>
 </html>
