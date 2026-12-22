@@ -248,7 +248,9 @@ export function parse(main, coastJson) {
     } else if (t.highway && ROAD_KIND[t.highway]) {
       if (t.tunnel === 'yes' || t.indoor === 'yes') continue;
       const kind = ROAD_KIND[t.highway];
-      out.roads.push({ pts: poly, kind, w: ROAD_W[kind] });
+      const road = { pts: poly, kind, w: ROAD_W[kind] };
+      if (typeof t.surface === 'string' && t.surface.length <= 40) road.surface = t.surface;
+      out.roads.push(road);
     } else if (t.natural === 'water') {
       closeOpen(poly); if (poly.length >= 3) out.water.push(poly);
     } else if (t.natural === 'wood' || t.landuse === 'forest') {

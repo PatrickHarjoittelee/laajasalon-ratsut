@@ -21,6 +21,12 @@ python3 -m http.server 8000
 - Pelitila (hevonen, kolikot, koti, ystävät) tallentuu `localStorage`en. Mitään ei lähetetä palvelimelle.
 - Valo seuraa Helsingin oikeaa auringon asemaa (`L` = aina päivä).
 
+### Tiepinnat ja vesi
+
+- Tie käyttää asfalttia, soraa, maapohjaa tai kiveystä OpenStreetMapin `surface`-tiedon mukaan. Vanhoilla kartoilla polut näyttävät soralta ja muut tiet asfaltilta, kunnes pintatieto on mukana seuraavassa kartta-ajossa.
+- Soran ajourat, rakeet ja kiveyksen saumat piirretään jaetuilla pintatekstuureilla. Vedessä on hitaasti liikkuvaa väreilyä, ja sävy vaalenee maastokartan rantaa kohti. Ei erillistä heijastusrenderöintiä.
+- Kosketuslaitteilla käytetään pienempiä tietekstuureja ja yksinkertaisempaa veden väreilyä. Ajofysiikka ja minikartta eivät muutu.
+
 ## Pelaaminen
 
 | Näppäin | Toiminto |

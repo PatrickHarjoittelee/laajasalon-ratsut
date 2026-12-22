@@ -49,8 +49,9 @@ export function makeDemo() {
     if (line.length > 1) { roads.push(line); els.push(way(line, { highway: 'residential' })); }
   }
   // Pururata ja polku
-  els.push(way([[-900, -700], [-600, -500], [-300, -560], [0, -300], [200, -100]], { highway: 'path' }));
-  els.push(way([[300, 900], [500, 700], [700, 500], [900, 520]], { highway: 'cycleway' }));
+  els.push(way([[-900, -700], [-600, -500], [-300, -560], [0, -300], [200, -100]], { highway: 'path', surface: 'fine_gravel' }));
+  els.push(way([[300, 900], [500, 700], [700, 500], [900, 520]], { highway: 'cycleway', surface: 'asphalt' }));
+  els.push(way([[15, -335], [43, -310], [86, -316], [99, -355]], { highway: 'pedestrian', surface: 'paving_stones' }));
 
   // Metsä, puisto ja lampi
   const blob = (cx, cn, rx, rn) => Array.from({ length: 18 }, (_, i) => {

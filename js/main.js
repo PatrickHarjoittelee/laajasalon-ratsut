@@ -95,11 +95,13 @@ const SKY = {
   duskH: new THREE.Color('#f0a878'), duskT: new THREE.Color('#5b6fa6'),
 };
 const lightDir = new THREE.Vector3(0.5, 0.8, 0.3);
+let waterDaylight = 1;
 function updateLighting() {
   const st = sunState();
   const el = S.alwaysDay ? 0.62 : st.el;
   const elDeg = (el * 180) / Math.PI;
   const d = smooth(-7, 8, elDeg);
+  waterDaylight = d;
   const dusk = Math.max(0, 1 - Math.abs(elDeg - 2) / 9);
   const horizon = SKY.nightH.clone().lerp(SKY.dayH, d).lerp(SKY.duskH, dusk * 0.6);
   const top = SKY.nightT.clone().lerp(SKY.dayT, d).lerp(SKY.duskT, dusk * 0.3);
@@ -1538,6 +1540,7 @@ function loop(now) {
     if (saveT > 8) { saveT = 0; save(); }
     if (!(updatePois.warned) && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
+  world?.updateWater(now / 1000, lightDir, waterDaylight);
   renderer.render(scene, camera);
 }
 
@@ -1548,7 +1551,7 @@ function loop(now) {
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
-    world = buildWorld(scene, data);
+    world = buildWorld(scene, data, { lite: isTouch });
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
