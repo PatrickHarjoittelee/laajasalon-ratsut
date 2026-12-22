@@ -7,6 +7,7 @@ import { createHorse, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NA
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { makeStable, makeKiosk, makeHome, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
+import { horseGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
@@ -1416,8 +1417,10 @@ function updatePlayer(dt) {
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 
-  toWorld(horse.group, player.x, player.n, player.h, player.y);
-  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy);
+  const contactGround = horseGroundPose(world, player.x, player.n, player.h, horse.group.scale.x);
+  horse.group.position.set(player.x, contactGround.y + player.y, -player.n);
+  horse.group.rotation.y = player.h;
+  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy, contactGround.at);
   const moving = !!fwd && sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
   const contact = hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
   liftedHooves = moving ? footMask : 0;

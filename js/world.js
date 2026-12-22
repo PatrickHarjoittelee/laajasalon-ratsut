@@ -459,7 +459,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
     if (m) {
       m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m);
-      hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, surface, layer);
+      hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, surface, layer, m.position.y);
     }
   }
 
@@ -701,5 +701,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
-  return { walkable, findFree, onLand, isSea, heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { walkable, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

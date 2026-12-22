@@ -416,7 +416,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     hoof.add(Ho.mesh());
     shank.add(hoof);
     g.add(pivot);
-    const leg = { pivot, knee, hock, hoof, front, anchor: pivot.position.clone(), reach };
+    const leg = { pivot, knee, hock, hoof, front, anchor: pivot.position.clone(), reach, U, M, S };
     legs.push(leg);
     applyLeg(leg, legPose(front, { z: 0, lift: 0 }));
   });
@@ -552,7 +552,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     body,
     breed: B.name,
     riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
-    animate(speed, dt, air = 0, vy = 0) {
+    animate(speed, dt, air = 0, vy = 0, localGroundAt = null) {
       const sp = Math.abs(speed);
       const target = sp < 0.4 ? 'idle' : gaitOf(speed);
       for (const k of ['walk', 'trot', 'canter', 'gallop']) w[k] += ((target === k ? 1 : 0) - w[k]) * Math.min(1, dt * 7);
@@ -578,8 +578,18 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
         leg.pivot.position.copy(leg.anchor).applyQuaternion(body.quaternion).add(body.position);
         const foot = groundFoot(phase, i, w, strideMix, speed < 0);
         if (foot.lift > .013) lifted |= 1 << i;
-        const groundOffset = (leg.pivot.position.y - leg.anchor.y) / leg.reach;
-        applyLeg(leg, legPose(leg.front, foot, wa, vy, groundOffset));
+        let offset = (leg.pivot.position.y - leg.anchor.y) / leg.reach;
+        let pose = legPose(leg.front, foot, wa, vy, offset);
+        if (localGroundAt && wa < .999) {
+          // Look up the road/terrain under this hoof, rather than assuming
+          // the horse's centre and all four feet share the same elevation.
+          const knee = pose.upper + pose.knee, ankle = knee + pose.hock;
+          const z = leg.pivot.position.z - leg.U * Math.sin(pose.upper)
+            - (leg.front ? leg.S * Math.sin(knee) : leg.M * Math.sin(knee) + leg.S * Math.sin(ankle));
+          offset -= localGroundAt(leg.pivot.position.x, z) / leg.reach;
+          pose = legPose(leg.front, foot, wa, vy, offset);
+        }
+        applyLeg(leg, pose);
       });
 
       // Kaula, harja, häntä ja ratsastajan asento
