@@ -9,14 +9,7 @@ export const gaitOf = (speed) => {
 };
 export const GAIT_NAME = { walk: 'Kävely', trot: 'Ravi', canter: 'Laukka', gallop: 'Kiitolaukka' };
 
-// Jalkojen vaihe-erot (kierrosta) järjestyksessä: etuvasen, etuoikea, takavasen, takaoikea.
-const PHASES = {
-  walk: [0.25, 0.75, 0.0, 0.5],      // sivuttaissarja: ei-ilmassa-oloa
-  trot: [0, 0.5, 0.5, 0],            // vinopari
-  canter: [0.33, 0.66, 0.0, 0.33],   // kolmitahtinen laukka: takajalka, diagonaalipari, johtava etujalka
-  gallop: [0.45, 0.55, 0.0, 0.1],    // nelitahtinen kiitolaukka: takajalat ensin, sitten etujalat
-};
-const AMP = { walk: 0.42, trot: 0.72, canter: 0.86, gallop: 1.05 };
+import { groundFoot, legPose, FRONT_LENGTHS, HIND_LENGTHS, HOOF_CLEARANCE } from './horse-gait.mjs';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- Rodut ja merkit ----------
@@ -198,34 +191,68 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   body.add(tailG);
   const tailBase = 0.2 + (-0.35 - B.tA);
 
-  // ---- Jalat: olkavarsi + polvi + sääri, sukat/tupsut/tummat jalat ----
+  // ---- Jalat: takajalan polvi ja kinner ovat erilliset nivelet ----
   const legs = [];
-  const U = H * 0.5, Lw = H - U - 0.14;
-  const legSpec = [[-bw * 0.31, bl * 0.38, true], [bw * 0.31, bl * 0.38, true], [-bw * 0.31, -bl * 0.38, false], [bw * 0.31, -bl * 0.38, false]];
+  const legSpec = [[-bw * 0.30, bl * 0.38, true], [bw * 0.30, bl * 0.38, true], [-bw * 0.30, -bl * 0.38, false], [bw * 0.30, -bl * 0.38, false]];
   legSpec.forEach(([x, z, front]) => {
     const pivot = new THREE.Group();
-    pivot.position.set(x, H, z);
+    pivot.name = front ? 'Etujalan yläosa' : 'Takareisi';
+    const hipY = H + (front ? .105 : .14);
+    pivot.position.set(x, hipY, z);
+    const reach = hipY - HOOF_CLEARANCE;
+    const [U, M, S = M] = (front ? FRONT_LENGTHS : HIND_LENGTHS).map(v => v * reach);
     const A = parts();
-    A.L(lw * 0.7, lw * 0.46, U, coat);
-    A.E(lw * (front ? 0.75 : 0.85), H * (front ? 0.17 : 0.22), lw * (front ? 0.8 : 0.9), coat, 0, -H * 0.07, front ? 0 : -0.02);
-    A.S(lw * 0.42, L.pat === 2 ? dark : coat, 0, -U, 0);
+    A.L(lw * (front ? .75 : .89), lw * .46, U, coat);
+    // Korotettu, leveämpi lapa ja reisi leikkaavat rungon pintaan myös liikkeessä.
+    A.E(lw * (front ? .93 : 1.08), H * (front ? .22 : .255), lw * (front ? .94 : 1.13), coat, 0, H * .012, front ? .008 : -.025);
+    A.S(lw * .41, L.pat === 2 ? dark : coat, 0, -U, 0);
     pivot.add(A.mesh());
+
     const knee = new THREE.Group();
+    knee.name = front ? 'Etupolvi' : 'Takapolvi';
     knee.position.set(0, -U, 0);
+    pivot.add(knee);
     const lower = L.pat === 2 ? dark : coat;
+    let hock = null;
+    if (!front) {
+      const calf = parts();
+      calf.L(lw * .55, lw * .36, M, lower);
+      calf.E(lw * .52, M * .44, lw * .63, lower, 0, -M * .39, -.015);
+      calf.S(lw * .38, lower, 0, -M, 0);
+      knee.add(calf.mesh());
+      hock = new THREE.Group();
+      hock.name = 'Kinner';
+      hock.position.set(0, -M, 0);
+      knee.add(hock);
+    }
+    const shank = hock || knee;
     const sock = L.socks === 2 || (L.socks === 1 && !front);
     const Q = parts();
-    Q.L(lw * 0.36, lw * 0.27, Lw, lower);
-    if (sock) Q.L(lw * 0.34, lw * 0.3, Lw * 0.55, WHITE, 0, -Lw * 0.45);
-    Q.E(lw * 0.3, lw * 0.26, lw * 0.34, sock ? WHITE : lower, 0, -Lw, 0.01, { belly: false });
-    if (B.feather) Q.E(lw * 0.46, 0.08, lw * 0.5, sock ? WHITE : maneC, 0, -Lw - 0.01, 0, { belly: false });
-    const hg = new THREE.CylinderGeometry(lw * 0.36, lw * 0.43, 0.12, 8); hg.translate(0, -Lw - 0.09, 0.01);
-    Q.G(hg, '#2a2a2a');
-    knee.add(Q.mesh());
-    pivot.add(knee);
+    Q.L(lw * .36, lw * .27, S, lower);
+    if (sock) Q.L(lw * .34, lw * .3, S * .55, WHITE, 0, -S * .45);
+    Q.E(lw * .3, lw * .26, lw * .34, sock ? WHITE : lower, 0, -S, .01, { belly: false });
+    if (B.feather) Q.E(lw * .46, .08, lw * .5, sock ? WHITE : maneC, 0, -S - .01, 0, { belly: false });
+    shank.add(Q.mesh());
+    const hoof = new THREE.Group();
+    hoof.name = 'Kavio';
+    hoof.position.set(0, -S, 0);
+    const Ho = parts();
+    const hg = new THREE.CylinderGeometry(lw * .36, lw * .43, .12, 8);
+    hg.translate(0, -.085, .01);
+    Ho.G(hg, '#2a2a2a');
+    hoof.add(Ho.mesh());
+    shank.add(hoof);
     g.add(pivot);
-    legs.push({ pivot, knee, front });
+    const leg = { pivot, knee, hock, hoof, front };
+    legs.push(leg);
+    applyLeg(leg, legPose(front, { z: 0, lift: 0 }));
   });
+  function applyLeg(leg, pose) {
+    leg.pivot.rotation.x = pose.upper;
+    leg.knee.rotation.x = pose.knee;
+    if (leg.hock) leg.hock.rotation.x = pose.hock;
+    leg.hoof.rotation.x = pose.hoof;
+  }
 
   // ---- Ratsastaja (pieni rotu = kevyempi ratsastaja) ----
   let riderG = null;
@@ -319,7 +346,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
 
   let phase = 0;
   const w = { walk: 0, trot: 1, canter: 0, gallop: 0 };
-  let wa = 0;   // ilmassa-olon paino (hyppy)  // sulava siirtymä askellajien välillä
+  let wa = 0, strideMix = 0; // pehmeät siirtymät liikkeeseen ja ilmaan
   return {
     group: g,
     body,
@@ -334,16 +361,10 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       const omega = idle ? 0 : clamp(4.5 + sp * 0.6, 4.5, 18);   // rad/s
       phase += dt * omega;
 
-      const amp = idle ? 0 : AMP.walk * w.walk + AMP.trot * w.trot + AMP.canter * w.canter + AMP.gallop * w.gallop;
+      strideMix += ((idle ? 0 : 1) - strideMix) * Math.min(1, dt * 10);
       legs.forEach((leg, i) => {
-        const off = (PHASES.walk[i] * w.walk + PHASES.trot[i] * w.trot + PHASES.canter[i] * w.canter + PHASES.gallop[i] * w.gallop) * Math.PI * 2;
-        // Laukassa etujalat ojentuvat eteen ja takajalat työntävät taakse
-        const bias = (leg.front ? 0.28 : -0.18) * (w.gallop + 0.55 * w.canter);
-        const jumpRot = leg.front ? -0.95 : 0.55;
-        leg.pivot.rotation.x = (Math.sin(phase + off) * amp + bias) * (1 - wa) + jumpRot * wa;
-        // Polvi taittuu, kun jalka nousee eteenpäin
-        const kn = idle ? 0 : Math.max(0, -Math.cos(phase + off)) * (0.35 * w.walk + 0.8 * w.trot + 0.95 * w.canter + 1.05 * w.gallop) * (leg.front ? 1 : 0.8);
-        leg.knee.rotation.x = kn * (1 - wa) + (leg.front ? 1.5 : 0.7) * wa;
+        const foot = groundFoot(phase, i, w, strideMix, speed < 0);
+        applyLeg(leg, legPose(leg.front, foot, wa, vy));
       });
 
       const cw = w.canter, tw = w.trot, gw = w.gallop + 0.55 * cw; // gw = yleinen laukan 'venytys' (kaula, häntä, ratsastaja)
