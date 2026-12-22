@@ -48,7 +48,9 @@ jobs:
           export TZ=Europe/Helsinki
           kk=(Tam Hel Maa Huh Tou Kes Hei Elo Syy Lok Mar Jou)
           m=$((10#$(date +%m) - 1))
-          v="$(date +%y)${kk[$m]}$(date +%d).$(git rev-list --count HEAD)"
+          alku="$(date +%Y-%m-%d)T00:00:00$(date +%:z)"
+          n=$(git rev-list --count --since="$alku" HEAD)   # päivän versionumero: tämän päivän commitit
+          v="$(date +%y)${kk[$m]}$(date +%d).$n"
           echo "export const VERSION = '$v';" > js/version.js
           echo "Versio: $v"
       - name: Poista kehitystiedostot julkaisusta
