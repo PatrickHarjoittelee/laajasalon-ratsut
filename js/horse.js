@@ -238,7 +238,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const shirt = colors?.shirt ?? rider;
     const skin = colors?.skin ?? '#f0c9a0';
     const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
-    R.X(shoulders, 0.7, 0.3, shirt, 0, 2.25, 0.02);
+    const sw = shoulders / 0.46, nb = { belly: false }, pants = colors?.pants ?? '#d9d2c3';
+    R.E(0.28 * sw, 0.21, 0.3, pants, 0, 1.98, -0.02, nb);                        // lantio
+    R.E(0.27 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });        // vartalo
+    R.E(0.33 * sw, 0.14, 0.18, shirt, 0, 2.55, 0.03, nb);                        // hartiat
+    R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
     R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
     if (riderLook) {
       const hair = colors.hairColor;
@@ -282,9 +286,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     R.G(hel, helmet, 0, 2.925, 0.03);
     if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
     for (const sign of [-1, 1]) {
-      R.X(0.12, 0.12, 0.6, shirt, sign * (shoulders / 2 + 0.05), 2.3, 0.4, { rx: 0.4 });
-      R.X(0.18, 0.18, 0.55, colors?.pants ?? '#e8e2d6', sign * 0.34, 1.95, 0.2);
-      R.X(0.16, 0.6, 0.16, colors?.boots ?? '#3a2a20', sign * 0.42, 1.65, 0.38);
+      R.E(0.075, 0.2, 0.075, shirt, sign * 0.38 * sw, 2.4, 0.1, { ...nb, rx: -0.5 });    // olkavarsi
+      R.E(0.065, 0.19, 0.065, shirt, sign * 0.36 * sw, 2.2, 0.3, { ...nb, rx: -1.15 });  // kyynärvarsi
+      R.E(0.06, 0.06, 0.06, skin, sign * 0.35 * sw, 2.14, 0.46, nb);                     // käsi
+      R.E(0.14, 0.3, 0.14, pants, sign * 0.3, 1.93, 0.2, { ...nb, rx: -1.15 });          // reisi
+      R.E(0.1, 0.3, 0.1, colors?.boots ?? '#3a2a20', sign * 0.4, 1.46, 0.3, { ...nb, rx: 0.12 }); // saapas
     }
     const r = new THREE.Group();
     r.add(R.mesh());
