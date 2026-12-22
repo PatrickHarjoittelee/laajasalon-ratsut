@@ -18,15 +18,16 @@
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .panel { background: var(--panel); border-radius: 14px; backdrop-filter: blur(6px); }
 
-  #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(#10243a, #1f4a5e); text-align: center; padding: 24px; }
-  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  #loading .load-art { width: min(420px, 88vw); max-height: 42vh; aspect-ratio: 420 / 284; object-fit: contain; filter: drop-shadow(0 8px 14px #0005); }
-  #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; opacity: .6; }
-  #loading h1 { margin: 0; font-size: 34px; letter-spacing: .5px; }
-  #loading .bar { width: min(320px, 70vw); height: 6px; background: #ffffff22; border-radius: 6px; overflow: hidden; }
-  #loading .bar i { display: block; height: 100%; width: 40%; background: var(--gold); animation: slide 1.2s infinite ease-in-out; }
+  #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #233446; text-align: center; padding: 18px 24px 44px; }
+  #loading .load-art { display: block; width: min(440px, 100%); max-height: 47dvh; object-fit: contain; }
+  #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; color: #526371; }
+  #loading h1 { margin: 0; font-size: clamp(24px, 6vw, 34px); line-height: 1.1; }
+  #loading .intro { margin: 0 0 4px; color: #435465; }
+  #loading .bar { width: min(320px, 70vw); height: 6px; background: #e8edf0; border-radius: 6px; overflow: hidden; }
+  #loading .bar i { display: block; height: 100%; width: 40%; background: #cf397c; animation: slide 1.2s infinite ease-in-out; }
   @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
-  #status { color: var(--dim); min-height: 1.4em; }
+  @media (prefers-reduced-motion: reduce) { #loading .bar i { animation: none; margin-left: 30%; } }
+  #status { color: #526371; min-height: 1.4em; }
 
   #hud { position: fixed; left: 12px; top: 12px; width: 210px; padding: 10px 12px; z-index: 5; }
   #hud .name { font-weight: 700; display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -119,9 +120,9 @@
 <canvas id="c"></canvas>
 
 <div id="loading">
-  <h1 class="sr">LC - Talli</h1>
-  <img class="load-art" src="assets/lc-talli-latauskuva.webp" width="420" height="284" alt="LC - Talli">
-  <div>Laajasalon Ratsut · ratsasta oikeassa Laajasalossa.</div>
+  <img class="load-art" src="assets/lc-talli-valkoinen.webp" width="560" height="378" alt="Kaksi hevosta LC Talli -logon vieressä">
+  <h1>Laajasalon Ratsut</h1>
+  <p class="intro">Ratsasta oikeassa Laajasalossa.</p>
   <div class="bar"><i></i></div>
   <div id="status">Käynnistetään…</div>
   <div class="ver"></div>
