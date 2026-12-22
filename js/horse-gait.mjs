@@ -62,7 +62,7 @@ export function legPose(front, foot, airMix = 0, vy = 0, groundOffset = 0) {
     return { upper, knee, hock: 0, hoof: toe - upper - knee };
   }
   const [a, b, c] = HIND_LENGTHS;
-  const thigh = mix(-.57 - .78 * foot.z - .53 * foot.lift, mix(-.26, -.85, tuck), air);
+  const thigh = mix(-.30 - .78 * foot.z - .53 * foot.lift, mix(-.26, -.85, tuck), air);
   const [gaskin, hock] = solvePair(d - a * Math.cos(thigh), z + a * Math.sin(thigh), b, c, -1);
   return { upper: thigh, knee: gaskin - thigh, hock, hoof: toe - gaskin - hock };
 }
