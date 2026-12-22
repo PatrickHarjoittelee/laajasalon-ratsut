@@ -694,5 +694,6 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
-  return { walkable, findFree, onLand, heightAt, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
+  return { walkable, findFree, onLand, isSea, heightAt, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }
