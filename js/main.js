@@ -1418,10 +1418,10 @@ function updatePlayer(dt) {
 
   toWorld(horse.group, player.x, player.n, player.h, player.y);
   const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy);
-  const moving = sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
+  const moving = !!fwd && sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
   const contact = hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
   liftedHooves = moving ? footMask : 0;
-  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact);
+  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => world.hoofSurface(player.x, player.n), moving);
   if (courses) {
     courses.update(dt, player);
     const hud = courses.hud(player), el = $('#courseHud');
