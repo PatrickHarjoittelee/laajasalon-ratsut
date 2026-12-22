@@ -480,6 +480,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       // Keinunta ja ilmassaolovaihe
       const bounce = idle ? 0 : 0.025 * w.walk * Math.abs(Math.sin(phase)) + 0.1 * tw * Math.abs(Math.sin(phase)) + (0.3 * w.gallop + 0.2 * cw) * Math.max(0, Math.sin(phase + 1.1));
       body.position.y += (bounce - body.position.y) * Math.min(1, dt * 20);
+      for (const leg of legs) leg.pivot.position.y = H + body.position.y;   // lonkat seuraavat vartaloa, jalat eivät jää irti
       body.rotation.x = idle ? 0 : Math.sin(phase + 0.4) * (0.015 * w.walk + 0.035 * tw + 0.1 * cw + 0.13 * w.gallop);
       body.rotation.z = idle ? 0 : Math.sin(phase * 0.5) * 0.015 * w.walk;
       body.rotation.x = body.rotation.x * (1 - wa) - clamp(vy * 0.04, -0.35, 0.35) * wa;
