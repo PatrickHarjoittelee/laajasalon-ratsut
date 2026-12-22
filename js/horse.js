@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { riderColors } from './rider.mjs';
 import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, faceMarkWeight } from './horse-head.mjs';
+import { createReins } from './horse-reins.mjs';
 
 export const gaitOf = (speed) => {
   const sp = Math.abs(speed);
@@ -162,6 +163,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   const k = B.hl / 0.78;
   const hOff = new THREE.Vector3(0, -0.095 * k, 0.19 * k).applyAxisAngle(new THREE.Vector3(1, 0, 0), -B.nA);
   const head = new THREE.Group();
+  head.name = 'Hevosen pää';
   head.position.set(0, B.nL + hOff.y, hOff.z);
   head.rotation.x = B.hA - B.nA;
   const Hd = parts();
@@ -213,16 +215,32 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     Hd.G(oval, color, p.x, p.y, p.z);
   };
   const lipColor = muzzleC.clone().multiplyScalar(.54);
+  const bitPoints = [];
   for (const s of [-1, 1]) {
     const eyeZ = -.105, eyeAngle = s * .99;
-    detail(eyeZ, eyeAngle, hw * .118, hh * .094, .014, baseFace.clone().multiplyScalar(.72));
-    detail(eyeZ + .006, eyeAngle - s * .014, hw * .083, hh * .069, .017, '#191411', s * .16);
-    detail(eyeZ + .028, eyeAngle - s * .059, .008, .008, .018, '#ddd1b9');
+    const eyeScale = 1.30;
+    detail(eyeZ, eyeAngle, hw * .118 * eyeScale, hh * .094 * eyeScale, .014, baseFace.clone().multiplyScalar(.72));
+    detail(eyeZ + .006, eyeAngle - s * .014, hw * .083 * eyeScale, hh * .069 * eyeScale, .017, '#191411', s * .16);
+    detail(eyeZ + .028, eyeAngle - s * .059, .008 * eyeScale, .008 * eyeScale, .018, '#ddd1b9');
+    // Lyhyet, hienot yläluomen ripset.
+    for (const [j, z] of [-.150, -.112, -.079].entries()) {
+      const root = surface(z, s * .842).add(new THREE.Vector3(s * .010, .002, 0));
+      const mid = root.clone().add(new THREE.Vector3(s * .009, .008, -.002));
+      const tip = root.clone().add(new THREE.Vector3(s * .015, .014 - j * .001, -.008 + j * .003));
+      Hd.G(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(root, mid, tip), 4, .0026, 4, false), '#35231e');
+    }
     detail(.508, s * 1.23, hw * .105, hh * .081, .012, lipColor, s * .42);
     // Lyhyt suulinja kaartuu leuan etuosaa pitkin kummallakin sivulla.
     const lip = new THREE.CatmullRomCurve3([[.375, 2.06], [.447, 2.10], [.535, 2.14], [.594, 2.19]]
       .map(([z, t]) => surface(z, s * t).add(new THREE.Vector3(s * .002, -.001, 0))));
     Hd.G(new THREE.TubeGeometry(lip, 8, .004, 5, false), lipColor);
+    if (withRider) {
+      const bit = surface(.392, s * 1.99).add(new THREE.Vector3(s * .013, 0, -.006));
+      bitPoints.push(bit);
+      const ring = new THREE.TorusGeometry(.023, .004, 5, 12);
+      ring.rotateY(Math.PI / 2);
+      Hd.G(ring, '#8a8074', bit.x, bit.y, bit.z);
+    }
     const ear = B.ear, ex = s * hw * .285, ey = hh * .45, ez = -hl * .285;
     Hd.E(ear * .42, ear * 1.22, ear * .36, coat, ex, ey + ear * .70, ez, { rz: -s * .20, rx: .12 });
     Hd.E(ear * .263, ear * .80, ear * .11, baseFace.clone().lerp(new THREE.Color('#82574c'), .38),
@@ -324,7 +342,9 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   }
 
   // ---- Ratsastaja (pieni rotu = kevyempi ratsastaja) ----
-  let riderG = null;
+  let riderG = null, riderBase = null, reins = null;
+  const handPoints = [];
+  const handWork = new THREE.Vector3(), bitWork = new THREE.Vector3();
   if (withRider) {
     const rk = B.riderK / B.scale;
     const base = new THREE.Group();
@@ -342,6 +362,11 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     R.E(0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, nb);                     // hartialinja
     R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
     R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
+    R.E(.033, .035, .034, skin, 0, 2.817, .227, nb); // nenä
+    const smile = new THREE.CatmullRomCurve3([[-.036, 2.772], [-.020, 2.763], [0, 2.76], [.020, 2.763], [.036, 2.772]]
+      .map(([x, y]) => new THREE.Vector3(x, y, .032 + Math.sqrt(.04 - x*x - (y-2.85)**2))));
+    R.G(new THREE.TubeGeometry(smile, 8, .0045, 5, false), new THREE.Color(skin).lerp(new THREE.Color('#633936'), .62));
+
     if (riderLook) {
       const hair = colors.hairColor;
       const length = riderLook.hairLength === 'long' ? 0.41 : riderLook.hairLength === 'medium' ? 0.27 : 0.125;
@@ -400,6 +425,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       const hand = new THREE.Vector3(sign * 0.35 * sw, 2.14, 0.46);
       limb(shoulder, elbow, 0.078, 0.079, 0.065, shirt);
       limb(elbow, hand, 0.066, 0.068, 0.045, shirt);
+      handPoints.push(hand.clone().add(new THREE.Vector3(0, -.014, .016)));
       R.E(0.06, 0.06, 0.06, skin, hand.x, hand.y, hand.z, nb);                   // käsi
       const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
       const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
@@ -411,10 +437,25 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       R.E(.087, .025, .159, sole, sign * .422, 1.155, .387, { ...nb, ry: sign * .07 }); // pohja
     }
     const r = new THREE.Group();
+    r.name = 'Ratsastaja';
     r.add(R.mesh());
     base.add(r);
     body.add(base);
     riderG = r;
+    riderBase = base;
+    reins = createReins();
+    body.add(reins.mesh);
+    updateReins();
+  }
+
+  function updateReins() {
+    for (let i = 0; i < 2; i++) {
+      handWork.copy(handPoints[i]).applyQuaternion(riderG.quaternion).add(riderG.position)
+        .multiply(riderBase.scale).add(riderBase.position);
+      bitWork.copy(bitPoints[i]).applyQuaternion(head.quaternion).add(head.position)
+        .applyQuaternion(neckG.quaternion).add(neckG.position);
+      reins.update(i, handWork, bitWork);
+    }
   }
 
   let phase = 0;
@@ -461,6 +502,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
         riderG.rotation.x = 0.28 * gw + 0.04 * tw;
         riderG.position.y = -0.05 * gw;
         riderG.position.z = 0.1 * gw;
+        updateReins();
       }
     },
   };
