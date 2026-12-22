@@ -20,7 +20,7 @@
 
   #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: linear-gradient(#10243a, #1f4a5e); text-align: center; padding: 24px; }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
-  #loading .loadvid { width: min(420px, 88vw); max-height: 42vh; aspect-ratio: 420 / 284; object-fit: contain; filter: drop-shadow(0 8px 14px #0005); }
+  #loading .load-art { width: min(420px, 88vw); max-height: 42vh; aspect-ratio: 420 / 284; object-fit: contain; filter: drop-shadow(0 8px 14px #0005); }
   #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; opacity: .6; }
   #loading h1 { margin: 0; font-size: 34px; letter-spacing: .5px; }
   #loading .bar { width: min(320px, 70vw); height: 6px; background: #ffffff22; border-radius: 6px; overflow: hidden; }
@@ -120,7 +120,7 @@
 
 <div id="loading">
   <h1 class="sr">LC - Talli</h1>
-  <img id="loadVid" class="loadvid" src="assets/lc-talli-lataus.webp" alt="LC - Talli">
+  <img class="load-art" src="assets/lc-talli-latauskuva.webp" width="420" height="284" alt="LC - Talli">
   <div>Laajasalon Ratsut · ratsasta oikeassa Laajasalossa.</div>
   <div class="bar"><i></i></div>
   <div id="status">Käynnistetään…</div>

@@ -44,6 +44,7 @@ jobs:
           fi
         continue-on-error: true
       - name: Versionumero (esim. 26Jou22.44)
+        id: version
         run: |
           export TZ=Europe/Helsinki
           kk=(Tam Hel Maa Huh Tou Kes Hei Elo Syy Lok Mar Jou)
@@ -53,6 +54,7 @@ jobs:
           v="$(date +%y)${kk[$m]}$(date +%d).$n"
           echo "export const VERSION = '$v';" > js/version.js
           echo "Versio: $v"
+          echo "label=$v" >> "$GITHUB_OUTPUT"
       - name: Poista kehitystiedostot julkaisusta
         run: rm -rf dev tools apps-script .github
       - uses: actions/configure-pages@v5
@@ -61,3 +63,20 @@ jobs:
           path: .
       - id: deployment
         uses: actions/deploy-pages@v4
+
+      - name: Varmista julkisen sivun versionumero
+        env:
+          PAGES_URL: ${{ steps.deployment.outputs.page_url }}
+          EXPECTED_VERSION: ${{ steps.version.outputs.label }}
+        run: |
+          test -n "$PAGES_URL" && test -n "$EXPECTED_VERSION"
+          for attempt in {1..9}; do
+            deployed="$(curl --fail --silent --show-error --max-time 10 "${PAGES_URL%/}/js/version.js?check=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${attempt}" || true)"
+            if [ "$deployed" = "export const VERSION = '$EXPECTED_VERSION';" ]; then
+              echo "Julkisen sivun versio: $EXPECTED_VERSION"
+              exit 0
+            fi
+            sleep 7
+          done
+          echo "::error::Julkinen sivu ei tarjoile rakennettua versiota. Tarkista repositorion Settings > Pages > Source: GitHub Actions."
+          exit 1
