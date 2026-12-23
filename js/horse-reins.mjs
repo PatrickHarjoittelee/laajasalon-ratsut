@@ -2,11 +2,12 @@ import * as THREE from 'three';
 
 const segments = 10;
 const stride = (segments + 1) * 4;
-const material = new THREE.MeshBasicMaterial({ color: '#432c21', side: THREE.DoubleSide });
 
 // Both leather reins share one dynamic mesh. Endpoints are supplied in the
 // torso's coordinates; every frame reuses the same buffers.
-export function createReins() {
+// The same strand, thicker and slacker, is the lead rope (world coordinates).
+export function createReins({ color = '#432c21', half = .004, tall = .007, sag = 1 } = {}) {
+  const material = new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
   const pos = new THREE.BufferAttribute(new Float32Array(stride * 2 * 3), 3);
   pos.setUsage(THREE.DynamicDrawUsage);
   const indices = [];
@@ -29,8 +30,8 @@ export function createReins() {
     const sign = side ? 1 : -1;
     const c1x = hand.x * .72 + bit.x * .28 + sign * .15;
     const c2x = hand.x * .29 + bit.x * .71 + sign * .13;
-    const c1y = hand.y * .72 + bit.y * .28 - .07;
-    const c2y = hand.y * .29 + bit.y * .71 - .085;
+    const c1y = hand.y * .72 + bit.y * .28 - .07 * sag;
+    const c2y = hand.y * .29 + bit.y * .71 - .085 * sag;
     const c1z = hand.z * .72 + bit.z * .28, c2z = hand.z * .29 + bit.z * .71;
     for (let i = 0; i <= segments; i++) {
       const t = i / segments, u = 1 - t, a = u*u*u, b = 3*u*u*t, c = 3*u*t*t, d = t*t*t;
@@ -40,12 +41,12 @@ export function createReins() {
       const dx = u*u*(c1x-hand.x) + 2*u*t*(c2x-c1x) + t*t*(bit.x-c2x);
       const dz = u*u*(c1z-hand.z) + 2*u*t*(c2z-c1z) + t*t*(bit.z-c2z);
       const gap = Math.hypot(dx, dz) || 1;
-      const ox = .004 * dz / gap, oz = -.004 * dx / gap;
+      const ox = half * dz / gap, oz = -half * dx / gap;
       const j = side * stride + i * 4;
-      pos.setXYZ(j, x-ox, y-.007, z-oz);
-      pos.setXYZ(j+1, x+ox, y-.007, z+oz);
-      pos.setXYZ(j+2, x+ox, y+.007, z+oz);
-      pos.setXYZ(j+3, x-ox, y+.007, z-oz);
+      pos.setXYZ(j, x-ox, y-tall, z-oz);
+      pos.setXYZ(j+1, x+ox, y-tall, z+oz);
+      pos.setXYZ(j+2, x+ox, y+tall, z+oz);
+      pos.setXYZ(j+3, x-ox, y+tall, z-oz);
     }
     pos.needsUpdate = true;
   }

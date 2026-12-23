@@ -113,7 +113,12 @@
   #touch .btn { position: absolute; pointer-events: auto; width: 62px; height: 62px; border-radius: 50%; background: #0008; border: 2px solid #fff6; color: #fff; font: 700 15px system-ui; display: flex; align-items: center; justify-content: center; }
   #stick { position: absolute; left: 22px; bottom: 36px; width: 130px; height: 130px; border-radius: 50%; background: #ffffff18; border: 2px solid #fff4; pointer-events: auto; touch-action: none; }
   #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: #ffffff66; }
-  #touch #tMount { right: 20px; bottom: 212px; font-size: 13px; }
+  #mountMenu { position: fixed; left: 50%; bottom: 290px; transform: translateX(-50%); z-index: 8; display: flex; gap: 10px; padding: 10px; }
+  #mountMenu[hidden] { display: none; }
+  #mountMenu button { min-width: 112px; padding: 14px 16px; border-radius: 12px; border: 1px solid #fff5; background: #192b3a; color: var(--txt); font: 700 16px system-ui; cursor: pointer; white-space: nowrap; }
+  @media (max-height: 480px) { #mountMenu { bottom: 30px; } }
+  @media (pointer: coarse) { #mountMenu kbd { display: none; } }
+  #touch #tMount { text-align: center; line-height: 1.15; right: 20px; bottom: 212px; font-size: 13px; }
   @media (max-height: 480px) { #touch #tMount { right: 172px; bottom: 128px; } }
   @media (pointer: coarse) {
     #friendsHud { top: 120px; font-size: 12px; min-width: 150px; }
@@ -153,9 +158,14 @@
 <div id="prompt" class="panel"></div>
 <div id="toast" class="panel"></div>
 <div class="help panel" id="help" hidden>
-  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ratsasta · <kbd>Shift</kbd> vauhti (kävely, ravi, laukka, kiitolaukka) · <kbd>Väli</kbd> hyppy · <kbd>R</kbd> alas / selkään / kutsu hevonen · <kbd>E</kbd> nouda/toimita/asioi · <kbd>Q</kbd> tehtäväkirja · <kbd>H</kbd> koti · <kbd>T</kbd> valikko · <kbd>F</kbd> kaverit · <kbd>C</kbd> pikaviesti · <kbd>M</kbd> iso kartta · <kbd>L</kbd> valo · hiirellä kamera
+  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ratsasta · <kbd>Shift</kbd> vauhti (kävely, ravi, laukka, kiitolaukka) · <kbd>Väli</kbd> hyppy · <kbd>R</kbd> alas / ylös / taluta / irrota / kutsu hevonen · <kbd>E</kbd> nouda/toimita/asioi · <kbd>Q</kbd> tehtäväkirja · <kbd>H</kbd> koti · <kbd>T</kbd> valikko · <kbd>F</kbd> kaverit · <kbd>C</kbd> pikaviesti · <kbd>M</kbd> iso kartta · <kbd>L</kbd> valo · hiirellä kamera
 </div>
 <div class="attr"><span class="ver"></span> · Kartta © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMapin tekijät</a></div>
+
+<div id="mountMenu" class="panel" hidden>
+  <button id="mmUp"><kbd>1</kbd> Ylös</button>
+  <button id="mmLead"><kbd>2</kbd> <span>Taluta</span></button>
+</div>
 
 <div id="touch">
   <div id="stick"><i></i></div>

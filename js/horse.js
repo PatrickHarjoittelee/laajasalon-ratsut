@@ -218,13 +218,15 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
   let phase = 0, mix = 0;
   return {
     group,
-    animate(speed, dt) {
+    // Köyttä pitelevä oikea käsi maailman koordinaateissa
+    leadHand(out) { arms[0].updateWorldMatrix(true, false); return arms[0].localToWorld(out.set(-.04, -.55, .05)); },
+    animate(speed, dt, leading = false) {
       const sp = Math.abs(speed);
       mix += ((sp > .2 ? Math.min(1, .45 + sp * .12) : 0) - mix) * Math.min(1, dt * 9);
       phase += dt * (2.5 + sp * 1.9) * Math.sign(speed || 1);
       const a = Math.sin(phase) * .75 * mix;
       legs[0].rotation.x = a; legs[1].rotation.x = -a;
-      arms[0].rotation.x = -a * .8; arms[1].rotation.x = a * .8;
+      arms[0].rotation.x = leading ? .55 - a * .15 : -a * .8; arms[1].rotation.x = a * .8;
       body.position.y = -.06 * mix * Math.abs(Math.sin(phase));
       body.rotation.x = .02 * sp * mix;
     },
@@ -600,6 +602,8 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     group: g,
     body,
     breed: B.name,
+    // Talutusköyden kiinnityskohta turvan alla maailman koordinaateissa
+    leadRing(out) { head.updateWorldMatrix(true, false); return head.localToWorld(out.copy(bitPoints[0]).add(bitPoints[1]).multiplyScalar(.5)); },
     setRider(visible) { if (riderBase) { riderBase.visible = visible; reins.mesh.visible = visible; } },
     get bodyCenter() { return B.scale * (bodyCY + body.position.y); },   // rungon keskikorkeus: uidessa vedenpinnan tasolla
     riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
