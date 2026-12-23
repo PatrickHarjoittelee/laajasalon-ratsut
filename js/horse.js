@@ -117,6 +117,121 @@ function hairLock(points, radius) {
   return g;
 }
 
+// Pää, hiukset, kypärä ja vartalo: sama hahmo satulassa ja jalan
+function riderUpper(R, riderLook, colors, rider) {
+  const shirt = colors?.shirt ?? rider;
+  const skin = colors?.skin ?? '#f0c9a0';
+  const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
+  const sw = shoulders / 0.46, nb = { belly: false }, pants = colors?.pants ?? '#d9d2c3';
+  // Lantion takareuna jää reisien tasolle. Reidet alkavat läheltä toisiaan,
+  // mutta polvet ja saappaat pysyvät hevosen kyljillä.
+  R.E(0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, nb);                     // lantio
+  R.E(0.285 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });       // vartalo
+  R.E(0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, nb);                     // hartialinja
+  R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
+  R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
+  R.E(.033, .035, .034, skin, 0, 2.817, .227, nb); // nenä
+  const smile = new THREE.CatmullRomCurve3([[-.036, 2.772], [-.020, 2.763], [0, 2.76], [.020, 2.763], [.036, 2.772]]
+    .map(([x, y]) => new THREE.Vector3(x, y, .032 + Math.sqrt(.04 - x*x - (y-2.85)**2))));
+  R.G(new THREE.TubeGeometry(smile, 8, .0045, 5, false), new THREE.Color(skin).lerp(new THREE.Color('#633936'), .62));
+
+  if (riderLook) {
+    const hair = colors.hairColor;
+    const length = riderLook.hairLength === 'long' ? 0.41 : riderLook.hairLength === 'medium' ? 0.27 : 0.125;
+    const style = riderLook.hairStyle;
+    const solid = { belly: false };
+    if (style === 'tied') {
+      R.E(0.085, length * 0.58, 0.09, hair, 0, 2.82 - length * 0.28, -0.19, { ...solid, rx: -0.35 });
+    } else {
+      R.E(0.18, length * 0.65, 0.07, hair, 0, 2.84 - length * 0.46, -0.14, solid);
+      for (const sign of [-1, 1]) {
+        R.E(0.055, length * 0.65, 0.086, hair, sign * 0.164, 2.86 - length * 0.46, -0.016, solid);
+        if (style === 'wavy') {
+          for (let i = 0; i < (length > 0.2 ? 3 : 2); i++) {
+            R.E(0.065, 0.067, 0.068, hair, sign * (0.168 + (i % 2) * 0.024), 2.84 - i * length * 0.37, 0.004, solid);
+          }
+        }
+      }
+    }
+    if (style === 'fringe') {
+      for (let i = -1; i < 2; i++) R.E(0.052, 0.055, 0.028, hair, i * 0.068, 2.94 - i * 0.011, 0.194, { ...solid, rz: -0.36 });
+    }
+    for (const sign of [-1, 1]) {
+      R.E(0.016, 0.021, 0.012, '#302320', sign * 0.069, 2.87, 0.216, solid);
+      R.E(0.028, 0.031, 0.025, skin, sign * 0.185, 2.85, 0.062, solid);
+    }
+    if (riderLook.glasses !== 'none') {
+      const dark = riderLook.glasses === 'sun';
+      for (const sign of [-1, 1]) {
+        const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
+        frame.scale(1.13, 0.78, 1);
+        R.G(frame, colors.glasses, sign * 0.073, 2.876, 0.231);
+        R.X(0.016, 0.016, 0.12, colors.glasses, sign * 0.146, 2.88, 0.159);
+        if (dark) R.E(0.066, 0.043, 0.011, '#32273b', sign * 0.073, 2.876, 0.231, solid);
+      }
+      R.X(0.032, 0.015, 0.016, colors.glasses, 0, 2.887, 0.239);
+    }
+  }
+  const hel = new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+  const helmet = colors?.helmet ?? '#222831';
+  R.G(hel, helmet, 0, 2.925, 0.03);
+  if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
+  const limb = (upper, lower, width, depth, overlap, color) => {
+    const axis = upper.clone().sub(lower);
+    const center = upper.clone().lerp(lower, 0.5);
+    const shape = new THREE.SphereGeometry(1, 12, 9);
+    shape.scale(width, axis.length() / 2 + overlap, depth);
+    shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
+      new THREE.Vector3(0, 1, 0), axis.normalize(),
+    ));
+    R.G(shape, color, center.x, center.y, center.z);
+  };
+  return { shirt, skin, sw, nb, pants, limb };
+}
+
+// Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
+export function createWalker({ riderLook = null, riderColor = null, rider = '#3b6ea5' } = {}) {
+  const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
+  const group = new THREE.Group(), body = new THREE.Group();
+  group.name = 'Ratsastaja jalan';
+  group.add(body);
+  const FEET = 1.06;                       // istuvan mallin korkeus, johon seisovan jalkapohjat tulevat
+  const T = parts();
+  const { shirt, skin, sw, nb, pants } = riderUpper(T, riderLook, colors, rider);
+  const torso = T.mesh(); torso.position.y = -FEET; body.add(torso);
+  const boot = colors?.boots ?? '#3a2a20', sole = new THREE.Color(boot).multiplyScalar(.69);
+  const swing = (x, y, z, build) => {
+    const g = new THREE.Group(), P = parts();
+    build(P); g.add(P.mesh()); g.position.set(x, y - FEET, z); body.add(g); return g;
+  };
+  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => {
+    P.E(.125, .28, .13, pants, 0, -.2, 0, nb);
+    P.E(.1, .3, .105, boot, 0, -.55, 0, nb);
+    P.E(.087, .069, .159, boot, 0, -.81, .06, nb);
+    P.E(.087, .025, .159, sole, 0, -.863, .06, nb);
+  }));
+  const arms = [-1, 1].map((sign) => swing(sign * .33 * sw, 2.52, .03, (P) => {
+    P.E(.078, .19, .08, shirt, sign * .02, -.15, 0, nb);
+    P.E(.066, .17, .068, shirt, sign * .035, -.38, .03, nb);
+    P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
+  }));
+  let phase = 0, mix = 0;
+  return {
+    group,
+    animate(speed, dt) {
+      const sp = Math.abs(speed);
+      mix += ((sp > .2 ? Math.min(1, .45 + sp * .12) : 0) - mix) * Math.min(1, dt * 9);
+      phase += dt * (2.5 + sp * 1.9) * Math.sign(speed || 1);
+      const a = Math.sin(phase) * .75 * mix;
+      legs[0].rotation.x = a; legs[1].rotation.x = -a;
+      arms[0].rotation.x = -a * .8; arms[1].rotation.x = a * .8;
+      body.position.y = -.06 * mix * Math.abs(Math.sin(phase));
+      body.rotation.x = .02 * sp * mix;
+    },
+    dispose() { group.traverse((o) => o.geometry?.dispose()); },
+  };
+}
+
 // Hevonen katsoo +z-suuntaan. Koko perusmalli on parametrien varassa (BREEDS).
 export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider = '#3b6ea5', saddle = '#a0522d', withRider = true, riderLook = null, riderColor = null } = {}) {
   const L = decodeLook(look);
@@ -437,73 +552,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     base.scale.setScalar(rk);
     base.position.set(0, topY + 0.06 - 1.78 * rk, 0);
     const R = parts();
-    const shirt = colors?.shirt ?? rider;
-    const skin = colors?.skin ?? '#f0c9a0';
-    const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
-    const sw = shoulders / 0.46, nb = { belly: false }, pants = colors?.pants ?? '#d9d2c3';
-    // Lantion takareuna jää reisien tasolle. Reidet alkavat läheltä toisiaan,
-    // mutta polvet ja saappaat pysyvät hevosen kyljillä.
-    R.E(0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, nb);                     // lantio
-    R.E(0.285 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });       // vartalo
-    R.E(0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, nb);                     // hartialinja
-    R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
-    R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
-    R.E(.033, .035, .034, skin, 0, 2.817, .227, nb); // nenä
-    const smile = new THREE.CatmullRomCurve3([[-.036, 2.772], [-.020, 2.763], [0, 2.76], [.020, 2.763], [.036, 2.772]]
-      .map(([x, y]) => new THREE.Vector3(x, y, .032 + Math.sqrt(.04 - x*x - (y-2.85)**2))));
-    R.G(new THREE.TubeGeometry(smile, 8, .0045, 5, false), new THREE.Color(skin).lerp(new THREE.Color('#633936'), .62));
-
-    if (riderLook) {
-      const hair = colors.hairColor;
-      const length = riderLook.hairLength === 'long' ? 0.41 : riderLook.hairLength === 'medium' ? 0.27 : 0.125;
-      const style = riderLook.hairStyle;
-      const solid = { belly: false };
-      if (style === 'tied') {
-        R.E(0.085, length * 0.58, 0.09, hair, 0, 2.82 - length * 0.28, -0.19, { ...solid, rx: -0.35 });
-      } else {
-        R.E(0.18, length * 0.65, 0.07, hair, 0, 2.84 - length * 0.46, -0.14, solid);
-        for (const sign of [-1, 1]) {
-          R.E(0.055, length * 0.65, 0.086, hair, sign * 0.164, 2.86 - length * 0.46, -0.016, solid);
-          if (style === 'wavy') {
-            for (let i = 0; i < (length > 0.2 ? 3 : 2); i++) {
-              R.E(0.065, 0.067, 0.068, hair, sign * (0.168 + (i % 2) * 0.024), 2.84 - i * length * 0.37, 0.004, solid);
-            }
-          }
-        }
-      }
-      if (style === 'fringe') {
-        for (let i = -1; i < 2; i++) R.E(0.052, 0.055, 0.028, hair, i * 0.068, 2.94 - i * 0.011, 0.194, { ...solid, rz: -0.36 });
-      }
-      for (const sign of [-1, 1]) {
-        R.E(0.016, 0.021, 0.012, '#302320', sign * 0.069, 2.87, 0.216, solid);
-        R.E(0.028, 0.031, 0.025, skin, sign * 0.185, 2.85, 0.062, solid);
-      }
-      if (riderLook.glasses !== 'none') {
-        const dark = riderLook.glasses === 'sun';
-        for (const sign of [-1, 1]) {
-          const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
-          frame.scale(1.13, 0.78, 1);
-          R.G(frame, colors.glasses, sign * 0.073, 2.876, 0.231);
-          R.X(0.016, 0.016, 0.12, colors.glasses, sign * 0.146, 2.88, 0.159);
-          if (dark) R.E(0.066, 0.043, 0.011, '#32273b', sign * 0.073, 2.876, 0.231, solid);
-        }
-        R.X(0.032, 0.015, 0.016, colors.glasses, 0, 2.887, 0.239);
-      }
-    }
-    const hel = new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-    const helmet = colors?.helmet ?? '#222831';
-    R.G(hel, helmet, 0, 2.925, 0.03);
-    if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
-    const limb = (upper, lower, width, depth, overlap, color) => {
-      const axis = upper.clone().sub(lower);
-      const center = upper.clone().lerp(lower, 0.5);
-      const shape = new THREE.SphereGeometry(1, 12, 9);
-      shape.scale(width, axis.length() / 2 + overlap, depth);
-      shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 1, 0), axis.normalize(),
-      ));
-      R.G(shape, color, center.x, center.y, center.z);
-    };
+    const { shirt, skin, sw, nb, pants, limb } = riderUpper(R, riderLook, colors, rider);
     for (const sign of [-1, 1]) {
       // Olkapää alkaa hartialinjan sisältä ja kyynärpää on yhteinen.
       const shoulder = new THREE.Vector3(sign * 0.29 * sw, 2.515, 0.056);
@@ -551,6 +600,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     group: g,
     body,
     breed: B.name,
+    setRider(visible) { if (riderBase) { riderBase.visible = visible; reins.mesh.visible = visible; } },
     get bodyCenter() { return B.scale * (bodyCY + body.position.y); },   // rungon keskikorkeus: uidessa vedenpinnan tasolla
     riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
     animate(speed, dt, air = 0, vy = 0, localGroundAt = null) {
