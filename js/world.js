@@ -4,7 +4,9 @@ import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
-import { roadSurface, roadTile, TILE_LENGTH } from './road-surfaces.mjs';
+import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
+import { GRID, SURFACES, decodeGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
+import { facadeLayer, facadeMaterial } from './facades.js';
 import { makeHoofGround } from './hoof-ground.mjs';
 import { makeWater } from './water.js';
 
@@ -22,26 +24,7 @@ function mulberry32(a) {
 }
 
 // Pienet talot: punamulta, keltainen, valkoinen, harmaansininen. Kerrostalot: rapatut vaaleat ja tiilen sävyt.
-const WALLS_S = ['#b5533a', '#c25a3c', '#e2c47c', '#efe9dd', '#d7b88a', '#8d9a8a', '#a9bcc4', '#e8d8a8', '#b86a4b', '#f0ebe0'];
-const WALLS_A = ['#e8d9a0', '#d9b58a', '#c98d6b', '#ddd6c8', '#b9b3a8', '#e6cfa0', '#a65d49', '#efe4c6'];
 
-// Yksi kerros = 3 m x 3 m: ikkuna keskellä, reunat tasaista seinää (toistuu seinällä).
-function makeWindowTexture() {
-  const S = 128, c = document.createElement('canvas');
-  c.width = c.height = S;
-  const x = c.getContext('2d');
-  x.fillStyle = '#efefef'; x.fillRect(0, 0, S, S);
-  x.fillStyle = '#d4d4d4'; x.fillRect(32, 98, 64, 5);        // ikkunalauta
-  x.fillStyle = '#ffffff'; x.fillRect(35, 24, 58, 74);       // karmi
-  x.fillStyle = '#3f566d'; x.fillRect(40, 29, 48, 64);       // lasi
-  x.fillStyle = '#6f8aa3'; x.beginPath(); x.moveTo(40, 29); x.lineTo(62, 29); x.lineTo(40, 70); x.fill(); // heijastus
-  x.fillStyle = '#ffffff'; x.fillRect(62, 29, 4, 64); x.fillRect(40, 59, 48, 4); // ristikko
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-}
 const hashId = (id) => ((Math.imul((id | 0) + 7919, 2654435761) >>> 0) % 1000) / 1000;
 function plain(g) { // yhdistämistä varten: ei-indeksoitu, uv nollilla
   const ng = g.index ? g.toNonIndexed() : g;
@@ -55,7 +38,6 @@ function paint(g, color) {
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
 }
-const ROOFS = ['#4b4f55', '#6a3b32', '#3b4b5a', '#5b5b57', '#7b4a3a'];
 
 function lam(color, layer = 0, extra = {}) {
   return new THREE.MeshLambertMaterial({
@@ -161,18 +143,19 @@ const KIND_COLOR = {
   residential: '#98c07e', industrial: '#aaa89c', commercial: '#b1afa3', retail: '#b1afa3', farmland: '#c9d27e',
   allotments: '#8dc06f', brownfield: '#b3a98a', construction: '#b8a98c', pitch: '#c7b777', playground: '#d6c88a', beach: '#ead9a0',
 };
+const FIELD_COLOR = { asphalt: '#8b8e8f', red: '#a8705f', pavers: '#aca496', sett: '#99968f', dust: '#d3c6a8', gravel: '#b9ab91', sand: '#e6d29c', bark: '#8f6a4b', grass: '#9fd07c', turf: '#5fb457', dirt: '#a58a63' };
 const KIND_LAYER = { residential: 1, industrial: 1, commercial: 1, retail: 1, farmland: 1, allotments: 1, brownfield: 1, construction: 1, beach: 3, pitch: 4, playground: 4 };
 
 // Kattomuodot suorakulmaiselle rakennukselle: harja-, aumakatto, pyramidi ja pulpettikatto.
 // o: { shape, rh (kattokorkeus), across (harja poikittain), total (h on kokonaiskorkeus) }. Palauttaa { g, chim, wallH } tai null.
 const PITCHED = new Set(['gabled', 'gambrel', 'saltbox', 'hipped', 'mansard', 'half-hipped', 'pyramidal', 'skillion']);
 function roofGeo(pts, h, color, chimney, o = {}) {
-  const shape = o.shape || 'gabled';
+  const shape = o.shape || o.guess || 'gabled';
   if (!PITCHED.has(shape)) return null;
   const tagged = !!o.shape;
   if (pts.length > 12) return null;
   const a = Math.abs(area(pts));
-  if (a < 20 || a > (tagged ? 1800 : 420) || h > (tagged ? 30 : 13)) return null;
+  if (a < 5 || a > (tagged ? 1800 : 1100) || h > (tagged ? 30 : 16)) return null;
   let best = 0, th = 0;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
@@ -192,6 +175,7 @@ function roofGeo(pts, h, color, chimney, o = {}) {
   const half = alongU ? hv : hu, lenHalf = alongU ? hu : hv;
   let rh = o.rh;
   if (!rh) rh = shape === 'pyramidal' ? Math.min(5, Math.max(1.2, Math.min(hu, hv) * 0.9)) : shape === 'skillion' ? Math.min(2.5, Math.max(1, half * 0.35)) : Math.min(tagged ? 5 : 3.4, Math.max(1.1, half * 0.5));
+  if (!o.rh && !tagged && o.slope) rh = Math.min(6, Math.max(0.35, half * o.slope));
   const wallH = o.total ? Math.max(2.5, h - rh) : h;
   const ins = shape === 'hipped' || shape === 'mansard' ? Math.min(half * 0.95, lenHalf * 0.9) : shape === 'half-hipped' ? half * 0.4 : shape === 'pyramidal' ? lenHalf - 0.01 : 0;
   const P = (u, y, v) => [u * c - v * sn, y, -(u * sn + v * c)]; // (x, y, z = -n)
@@ -296,6 +280,15 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   for (const g of greens) tpoly(g.pts, KIND_COLOR[g.kind]);
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
   data.water.forEach((w) => tpoly(w, '#3f86b0'));
+  // Kaupungin kentät, aukiot ja pysäköintialueet: oikea pinta (nurmi, hiekka, kivituhka, asfaltti)
+  const fields = data.built ? decodeGrid(data.built.surfaces.field) : null;
+  if (fields) for (let j = 0; j < th; j++) for (let i = 0; i < tw;) {
+    const v = fields[j * GRID.w + i]; let k = i + 1;
+    while (k < tw && fields[j * GRID.w + k] === v) k++;
+    const c = v && FIELD_COLOR[SURFACES[v]];
+    if (c) { tx.fillStyle = c; tx.fillRect(i, j, k - i, 1); }
+    i = k;
+  }
   const pix = tx.getImageData(0, 0, tw, th).data;
   const maskPixel = (i, j) => {
     const k = (j * tw + i) * 4;
@@ -431,8 +424,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
   const roadGroups = new Map();
   const maps = new Map();
+  const built = data.built, grids = built ? { drive: decodeGrid(built.surfaces.drive), foot: decodeGrid(built.surfaces.foot) } : null;
   const beaches = data.green.filter(g => g.kind === 'beach');
-  const hoofGround = makeHoofGround((x, n) => beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass');
+  const fieldAt = (x, n) => (fields ? HOOF_SOUND[SURFACES[fields[Math.floor(TY(n)) * GRID.w + Math.floor(TX(x))]]] : null);
+  const hoofGround = makeHoofGround((x, n) => fieldAt(x, n) || (beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass'));
   // LC - Tallin alueelta jätetään tiet ja polut pois (talli ja kentät ovat niiden päällä)
   const insideReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx && Math.abs(n - r.cn) < r.hn);
   const roadPieces = (road) => {
@@ -449,16 +444,26 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (run.length > 1) out.push({ ...road, pts: run });
     return out;
   };
-  for (const road of data.roads.flatMap(roadPieces)) {
+  // Pinta kaupungin mittauksista. Kävelytie katsoo ensin kevyen liikenteen, ajotie ajoratojen kerrosta.
+  const inForest = (x, n) => { const i = Math.floor(TX(x)), j = Math.floor(TY(n)), k = (j * tw + i) * 4; return i >= 0 && j >= 0 && i < tw && j < th && pix[k] === 0x6a && pix[k + 1] === 0xa5 && pix[k + 2] === 0x61; };
+  const usable = (s) => (HOOF_SOUND[s] ? s : null);
+  const surfaced = (road) => {
+    if (road.kind === 'path') { const m = road.pts[Math.floor(road.pts.length / 2)]; if (inForest(m[0], m[1])) road = { ...road, wild: true }; }
+    if (!grids) return [road];
+    const layer = road.kind === 'path' ? grids.foot : grids.drive;
+    return splitBySurface(road, (x, n) => usable(surfaceAt(layer, x, n)));
+  };
+  for (const road of data.roads.flatMap(roadPieces).flatMap(surfaced)) {
     const surface = roadSurface(road);
     const key = road.kind + ':' + surface;
     if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, lines: [] });
     roadGroups.get(key).lines.push(road);
   }
   for (const { surface, kind, lines } of roadGroups.values()) {
-    if (!maps.has(surface)) {
+    const style = roadStyle(kind, surface);
+    if (!maps.has(style)) {
       const w = lite ? 128 : 256, h = w * 2;
-      const texture = new THREE.DataTexture(roadTile(surface, w, h), w, h);
+      const texture = new THREE.DataTexture(roadTile(style, w, h), w, h);
       texture.wrapT = THREE.RepeatWrapping;
       texture.colorSpace = THREE.SRGBColorSpace;
       texture.generateMipmaps = true;
@@ -466,84 +471,93 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       texture.magFilter = THREE.LinearFilter;
       texture.anisotropy = lite ? 2 : 4;
       texture.needsUpdate = true;
-      maps.set(surface, texture);
+      maps.set(style, texture);
     }
     const [y, layer] = ({ minor: [0.08, 6], road: [0.09, 7], main: [0.1, 8], path: [0.12, 9] })[kind] || [0.08, 6];
-    const tint = surface === 'asphalt' ? ({ main: '#c4c6ca', road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
-    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
+    const tint = surface === 'asphalt' ? ({ road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
+    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: style, map: maps.get(style) });
     if (m) {
       m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
-      hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, surface, layer, m.position.y);
+      hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer, m.position.y);
     }
   }
 
-  // ---- Rakennukset: seinät ikkunakuvioineen, harjakatot, savupiiput ----
-  const winTex = makeWindowTexture();
-  const geos = [];
+  // ---- Rakennukset: tyyppi, julkisivu, kerrokset ja ikä kaupungin rekisteristä (built.mjs), kuviot facades.js ----
+  const geos = [], known = matchHouses(data.buildings, built?.houses);
+  const quads = { pos: [], nor: [], uv: [], col: [], facade: [] };
+  const quad = (p, q, y0, y1, nx, nz, cols, rows, c, layer) => {
+    for (const [e, y, u, v] of [[p, y0, 0, 0], [q, y0, cols, 0], [q, y1, cols, rows], [p, y0, 0, 0], [q, y1, cols, rows], [p, y1, 0, rows]]) {
+      quads.pos.push(e[0], y, -e[1]); quads.nor.push(nx, 0, nz); quads.uv.push(u, v); quads.col.push(c.r, c.g, c.b); quads.facade.push(layer);
+    }
+  };
+  const PLINTH = new THREE.Color('#8f8d88'), blank = facadeLayer('rappaus', 'umpi');
   for (const b of data.buildings) {
     try {
       const pts = b.pts.slice();
       if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
       if (pts.length < 3) continue;
-      let sa = 0;
-      for (let i = 0; i < pts.length; i++) { const p = pts[i], q = pts[(i + 1) % pts.length]; sa += p[0] * q[1] - q[0] * p[1]; }
-      const ccw = sa > 0, ar = Math.abs(sa) / 2;
-      const small = b.h <= 7.5 && ar < 420;
-      const pal = small ? WALLS_S : WALLS_A;
-      const wallC = new THREE.Color(b.wc || pal[Math.abs(b.id) % pal.length]).multiplyScalar(b.wc ? 0.97 + 0.06 * hashId(b.id) : 0.93 + 0.14 * hashId(b.id));
+      const sa = area(pts), ccw = sa > 0, ar = Math.abs(sa);
+      const style = houseStyle(b, known.get(b), ar);
+      const wallC = new THREE.Color(b.wc || style.color).multiplyScalar(0.94 + 0.12 * hashId(b.id));
       // katto ensin: kattomuoto voi muuttaa seinän korkeutta (OSM:n height = kokonaiskorkeus)
-      const roofColor = b.rc || ROOFS[Math.abs(b.id * 7) % ROOFS.length];
-      const rg = roofGeo(b.pts, b.h, roofColor, hashId(b.id + 3) > 0.35 && !b.part, { shape: b.rs, rh: b.rh, across: !!b.ro, total: !!(b.hh && b.rs) });
-      const top = rg ? rg.wallH : b.h;
+      const roofColor = b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
+      const rg = b.rs || style.roof !== 'flat' ? roofGeo(b.pts, style.h, roofColor, home && hashId(b.id + 3) > 0.35 && !b.part, { shape: b.rs, guess: style.roof, slope: style.slope, rh: b.rh, across: !!b.ro, total: !!(b.hh && b.rs) }) : null;
+      const top = rg ? rg.wallH : style.h;
       const y0 = b.mh && top - b.mh > 2 ? b.mh : 0;
-      const floors = Math.max(1, Math.round((top - y0) / 3));
-      // maasto: talo istuu alimpaan kulmaan, seinät jatkuvat alas rinteen yli
+      const floors = Math.max(1, Math.min(style.floors, Math.round((top - y0) / 2.2)));
+      // maasto: talo istuu alimpaan kulmaan, kivijalka jatkuu alas rinteen yli
       let gmin = 1e9, gmax = -1e9;
       for (const [x, n] of pts) { const g = heightAt(x, n); if (g < gmin) gmin = g; if (g > gmax) gmax = g; }
-      const drop = gmax - gmin + 0.3, geoStart = geos.length;
-
-      // seinät: oma uv, ikkunoita ~3 m välein
-      const pos = [], nor = [], uv = [], col = [];
+      const base = y0 ? y0 : gmax - gmin > 1.2 ? 0.25 : gmax - gmin + 0.25;      // lattia kivijalan päällä
+      const lengths = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
+      const longest = Math.max(...lengths), doors = lengths.filter((l) => l >= 2.4);
+      const front = lengths.indexOf(style.type === 'autotalli' && ar < 45 && doors.length ? Math.min(...doors) : longest);
+      const rowH = (top - base) / floors, G = (y) => y + gmin;
+      const width = style.type === 'kauppa' || style.type === 'halli' ? 4 : 3.2;
+      const entries = [];
       for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], q = pts[(i + 1) % pts.length];
-        const dx = q[0] - p[0], dn = q[1] - p[1], len = Math.hypot(dx, dn);
+        const p = pts[i], q = pts[(i + 1) % pts.length], len = lengths[i];
         if (len < 0.3) continue;
-        const nx = (ccw ? dn : -dn) / len, nz = (ccw ? dx : -dx) / len;
-        const nw = len < 2.2 ? 1 : Math.max(1, Math.round(len / 3.2));
-        const A = [p[0], y0 - drop, -p[1]], B = [q[0], y0 - drop, -q[1]], C = [q[0], top, -q[1]], D = [p[0], top, -p[1]];
-        const vb = -drop / 3, U = [[0, vb], [nw, vb], [nw, floors], [0, floors]];
-        for (const [i0, i1, i2] of [[0, 1, 2], [0, 2, 3]]) {
-          for (const k of [i0, i1, i2]) {
-            const V = [A, B, C, D][k];
-            pos.push(V[0], V[1], V[2]); nor.push(nx, 0, nz); uv.push(U[k][0], U[k][1]); col.push(wallC.r, wallC.g, wallC.b);
+        const dx = (q[0] - p[0]) / len, dn = (q[1] - p[1]) / len, nx = ccw ? dn : -dn, nz = ccw ? dx : -dx;
+        quad(p, q, G(y0 ? y0 : -0.3), G(base), nx, nz, 1, 1, PLINTH, blank);
+        const count = Math.max(1, Math.round(len / width)), at = (k) => [p[0] + dx * len * k / count, p[1] + dn * len * k / count];
+        const cells = len < 1.7 ? { ground: ['umpi'], upper: ['umpi'] } : wallCells(style, count, { front: i === front, long: len > longest * 0.6, seed: b.id + i });
+        for (const [row, lo, hi, rows] of [[cells.ground, base, base + rowH, 1], [cells.upper, base + rowH, top, floors - 1]]) {
+          if (!rows) continue;
+          for (let a = 0; a < row.length;) {                 // samanlaiset vierekkäiset ruudut yhdeksi pinnaksi
+            let z = a + 1; while (z < row.length && row[z] === row[a]) z++;
+            quad(at(a), at(z), G(lo), G(hi), nx, nz, z - a, rows, wallC, facadeLayer(style.wall, row[a]));
+            if (rows === 1 && row[a] === 'ovi' && row === cells.ground) entries.push([at((a + z) / 2), Math.atan2(dn, dx), nx, nz]);
+            a = z;
           }
         }
       }
-      const wg = new THREE.BufferGeometry();
-      wg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      wg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-      wg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-      wg.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-      geos.push(wg);
-
-      // katto
-      if (rg) {
-        geos.push(plain(rg.g));
-        if (rg.chim) geos.push(rg.chim);
-      } else {
-        const shape = new THREE.Shape(pts.map(([x, n]) => new THREE.Vector2(x, n)));
-        const cg = new THREE.ShapeGeometry(shape);
-        cg.translate(0, 0, top);
-        cg.rotateX(-Math.PI / 2);
-        geos.push(paint(plain(cg), b.rc || (small ? roofColor : '#7d8186')));
+      const parts = [];
+      // lippa oven päälle
+      if (!y0 && ['omakoti', 'rivi', 'kerros', 'koulu', 'toimisto', 'kauppa'].includes(style.type)) for (const [e, turn, nx, nz] of entries.slice(0, 6)) {
+        const lid = new THREE.BoxGeometry(home ? 1.7 : 2.6, 0.14, 1.1); lid.rotateY(turn);
+        lid.translate(e[0] + nx * 0.55, base + Math.min(2.6, rowH * 0.86), -e[1] + nz * 0.55);
+        parts.push(paint(plain(lid), roofColor));
       }
-      for (let gi = geoStart; gi < geos.length; gi++) geos[gi].translate(0, gmin, 0);
+      if (rg) {
+        parts.push(plain(rg.g));
+        if (rg.chim) parts.push(rg.chim);
+      } else {
+        const cg = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, n]) => new THREE.Vector2(x, n))));
+        cg.translate(0, 0, ar > 60 ? top - 0.35 : top);       // tasakatto jää räystään sisäpuolelle
+        cg.rotateX(-Math.PI / 2);
+        parts.push(paint(plain(cg), roofColor));
+      }
+      for (const g of parts) { g.translate(0, gmin, 0); geos.push(g); }
     } catch { /* ohitetaan */ }
   }
-  if (geos.length) {
-    const merged = mergeGeometries(geos, false);
-    const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: winTex, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(merged, mat);
+  if (quads.pos.length) {
+    const walls = new THREE.BufferGeometry();
+    for (const [name, key, size] of [['position', 'pos', 3], ['normal', 'nor', 3], ['uv', 'uv', 2], ['color', 'col', 3]]) walls.setAttribute(name, new THREE.Float32BufferAttribute(quads[key], size));
+    const merged = mergeGeometries([walls, ...geos], false), facade = new Float32Array(merged.attributes.position.count).fill(blank);
+    facade.set(quads.facade);
+    merged.setAttribute('facade', new THREE.BufferAttribute(facade, 1));
+    const mesh = new THREE.Mesh(merged, facadeMaterial());
     mesh.name = 'Talot'; mesh.userData.tiles = 'view';
     mesh.position.y = 0.05;
     mesh.castShadow = true; mesh.receiveShadow = true;

@@ -637,8 +637,8 @@ function refreshQuestWorld(dt) {
   hud.hidden = !line;
 }
 // Kaupungin puut ja istutukset; ilman tiedostoa kasvit tulevat pelkästä OSM-datasta
-async function loadCityGreen() {
-  try { const r = await fetch('./data/vihrea.json', { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
+async function loadCity(file) {
+  try { const r = await fetch(`./data/${file}.json`, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
 }
 function plantWorld(city) {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
@@ -2004,12 +2004,13 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {
-    const cityGreen = params.has('demo') ? null : loadCityGreen();
+    const [cityGreen, cityBuilt] = params.has('demo') ? [null, null] : [loadCity('vihrea'), loadCity('rakennettu')];
     data = await loadData(status, { forceDemo: params.has('demo') });
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
+    data.built = await cityBuilt;                  // talojen tyypit ja teiden pinnat
     world = buildWorld(scene, data, { lite: isTouch });
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);

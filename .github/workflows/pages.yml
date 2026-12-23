@@ -35,7 +35,7 @@ jobs:
         if: github.event_name != 'push' || contains(github.event.head_commit.message, '[fetch]')
         run: node tools/fetch-osm.mjs
         continue-on-error: true   # jos Overpass rajoittaa, käytetään repoon tallennettua dataa
-      - name: Hae kaupungin puut ja istutukset (vain ajastetussa ja käsin käynnistetyssä ajossa)
+      - name: Hae kaupungin puut, talotiedot ja tiepinnat (vain ajastetussa ja käsin käynnistetyssä ajossa)
         if: github.event_name != 'push' || contains(github.event.head_commit.message, '[fetch]')
         run: node tools/fetch-hel.mjs
         continue-on-error: true   # jos rajapinta ei vastaa, vanha tiedosto jää voimaan
@@ -44,7 +44,7 @@ jobs:
         run: |
           if [ -f data/laajasalo.json ] && [ -n "$(git status --porcelain data)" ]; then
             git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-            git add data/laajasalo.json data/vihrea.json && git commit -m "Karttadata päivitetty" && git push origin HEAD:main
+            git add data/laajasalo.json data/vihrea.json data/rakennettu.json && git commit -m "Karttadata päivitetty" && git push origin HEAD:main
           fi
         continue-on-error: true
       - name: Versionumero (esim. 26Jou22.44)
