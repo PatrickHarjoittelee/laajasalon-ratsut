@@ -1,4 +1,5 @@
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
+import { createColliders } from './collision.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
@@ -262,8 +263,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       }
     }
   }
-  for (const b of data.buildings) markPoly(b.pts);
-  for (const w of data.water) markPoly(w);
+  // Karkea ruudukko (blocked) riittää puiden ja kivien sijoitteluun; kulku käyttää tarkkoja ääriviivoja (colliders)
+  const colliders = createColliders();
+  for (const b of data.buildings) { markPoly(b.pts); if (!(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
+  for (const w of data.water) { markPoly(w); colliders.addPolygon(w); }
 
   // ---- Maa ja meri ----
   const hasLand = data.land.length > 0;
@@ -651,7 +654,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       rm.castShadow = true; rm.receiveShadow = true;
       scene.add(rm);
       // pienet kivet tukevat: estävät kulun vain suurimmat lohkareet
-      for (const [x, n, k] of rocks) if (k > 2.2) { const c = cellOf(x, n); if (c >= 0) blocked[c] = 1; }
+      for (const [x, n, k] of rocks) if (k > 2.2) { colliders.addCircle(x, n, k); const c = cellOf(x, n); if (c >= 0) blocked[c] = 1; }
     }
   }
 
@@ -661,11 +664,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     if (!onLand(x, n)) return false;
     for (const f of fine) if (x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
-    for (const [dx, dn] of [[0, 0], [r, 0], [-r, 0], [0, r], [0, -r]]) {
-      const c = cellOf(x + dx, n + dn);
-      if (c < 0 || blocked[c]) return false;
-    }
-    return true;
+    return !colliders.hits(x, n, r);
   }
   function findFree(x, n, maxR = 200, clear = 2.5) {
     for (let r = 0; r <= maxR; r += 3) {
