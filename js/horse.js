@@ -551,6 +551,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     group: g,
     body,
     breed: B.name,
+    get bodyCenter() { return B.scale * (bodyCY + body.position.y); },   // rungon keskikorkeus: uidessa vedenpinnan tasolla
     riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
     animate(speed, dt, air = 0, vy = 0, localGroundAt = null) {
       const sp = Math.abs(speed);

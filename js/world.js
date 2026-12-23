@@ -1,5 +1,6 @@
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
+import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
@@ -240,6 +241,8 @@ function roofGeo(pts, h, color, chimney, o = {}) {
   return { g, chim, wallH };
 }
 
+
+
 export function buildWorld(scene, data, { lite = false } = {}) {
   const W = WORLD;
   const GW = Math.ceil((W.maxX - W.minX) / CELL) + 1;
@@ -266,7 +269,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // Karkea ruudukko (blocked) riittää puiden ja kivien sijoitteluun; kulku käyttää tarkkoja ääriviivoja (colliders)
   const colliders = createColliders();
   for (const b of data.buildings) { markPoly(b.pts); if (!(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
-  for (const w of data.water) { markPoly(w); colliders.addPolygon(w); }
+  for (const w of data.water) markPoly(w);
 
   // ---- Maa ja meri ----
   const hasLand = data.land.length > 0;
@@ -308,7 +311,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   sea.name = 'Väreilevä vesi';
   sea.renderOrder = 1;
   sea.rotation.x = -Math.PI / 2;
-  sea.position.y = -0.25;
+  sea.position.y = WATER_Y;
   scene.add(sea);
   const groundTex = new THREE.CanvasTexture(tcv);
   groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 4;
@@ -660,12 +663,19 @@ export function buildWorld(scene, data, { lite = false } = {}) {
 
   // ---- Kulku ja vapaat paikat ----
   const fine = [];
-  function walkable(x, n, r = 1.2) {
+  // Vesi, jossa voi uida: sama maski, jolla vedenpinta piirretään. Siltojen kohdalla ollaan sillalla, ylängön lammet jäävät esteiksi.
+  const hillPonds = data.water.filter((w) => Math.max(...w.map(([x, n]) => heightAt(x, n))) > 2);
+  const isPond = (x, n) => hillPonds.some((w) => pip(x, n, w));
+  const inWater = (x, n) => (!onLand(x, n) || isWaterPx(x, n)) && hoofGround.heightAt(x, n) === -Infinity;
+  const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
-    if (!onLand(x, n)) return false;
     for (const f of fine) if (x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
     return !colliders.hits(x, n, r);
-  }
+  };
+  // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
+  function walkable(x, n, r = 1.2) { return open(x, n, r) && onLand(x, n) && !data.water.some((w) => pip(x, n, w)); }
+  // Ratsu pääsee myös veteen
+  function rideable(x, n, r = 1.2) { return open(x, n, r) && !isPond(x, n); }
   function findFree(x, n, maxR = 200, clear = 2.5) {
     for (let r = 0; r <= maxR; r += 3) {
       const steps = r === 0 ? 1 : Math.max(8, Math.round((r * 2 * Math.PI) / 4));
@@ -700,5 +710,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
-  return { walkable, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }
