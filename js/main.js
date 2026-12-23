@@ -11,6 +11,7 @@ import { horseGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
+import { isExhausted } from './stamina.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
@@ -196,7 +197,7 @@ const statEls = {};
 document.querySelectorAll('.stat').forEach((el) => { statEls[el.dataset.k] = el; });
 function refreshHud() {
   if (foot) $('#hGait').textContent = foot.calling ? 'Hevonen tulee luoksesi' : 'Jalan';
-  else $('#hGait').textContent = Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : GAIT_NAME[gaitOf(player.v)];
+  else $('#hGait').textContent = exhausted && !player.swim ? 'Uupunut' : Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : GAIT_NAME[gaitOf(player.v)];
   $('#hName').textContent = S.name;
   $('#hCoins').textContent = Math.floor(S.coins);
   for (const k in statEls) {
@@ -398,6 +399,7 @@ function placePois() {
 const raceTime = (time) => fmtTime(time) + ',' + String(Math.floor((time % 1) * 100)).padStart(2, '0');
 
 function startRace(c) {
+  if (exhausted) { refusedAt = -1e9; refuseRide(); return; }
   closeMenu();
   closeBigMap();
   mountUp();
@@ -529,7 +531,7 @@ function questDetails(q) {
     const destination = stage === 'carrying' ? spot.recipient : spot.anchor;
     if (destination) {
       items.push({ label: `🧭 Pikamatka: ${destination.name}`, note: stage === 'carrying' ? 'Vie esine perille' : 'Matka vihjeen maamerkille, ei esineen luo',
-        run: () => { followQuest(S.quests, q.id); save(); teleport(destination.x, destination.n, destination.name, true); } });
+        cost: TRAVEL_COST, run: () => { followQuest(S.quests, q.id); save(); teleport(destination.x, destination.n, destination.name, true); } });
     }
   }
   items.push({ label: '← Tehtäväkirjaan', run: () => questMenu(q.kind) });
@@ -925,7 +927,7 @@ function friendMenu(f) {
     title: f.name,
     sub: f.age < 45000 ? 'Paikalla' : 'Ei paikalla juuri nyt',
     items: [
-      { label: '🧭 Pikamatka kaverin luo', disabled: f.x == null || f.age > 90000, note: f.x == null ? 'Sijainti ei jaossa' : undefined, run: () => teleport(f.x, f.n, f.name) },
+      { label: '🧭 Pikamatka kaverin luo', disabled: f.x == null || f.age > 90000, note: f.x == null ? 'Sijainti ei jaossa' : undefined, cost: TRAVEL_COST, run: () => teleport(f.x, f.n, f.name) },
       { label: '🗑️ Poista kaveri', run: async () => { try { await api('removeFriend', { id: S.id, secret: S.secret, code: f.code }); } catch (e) { toast(String(e.message || e)); } await netTick(); friendsMenu(); } },
       { label: '← Takaisin', run: () => friendsMenu() },
     ],
@@ -968,7 +970,10 @@ function interact() {
   else if (nearest.type === 'course') courseMenu(nearest.course);
 }
 
-function teleport(x, n, label, exact = false) {
+const TRAVEL_COST = 3;   // peli€ / pikamatka
+function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
+  if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} peli€. Kolikoita saa ratsastamalla.`); return false; }
+  S.coins -= cost;
   if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
   mountUp();   // hevonen tulee mukaan
   const f = exact ? { x, n } : world.findFree(x + 12, n + 6, 40, 1.5) || { x, n };
@@ -976,18 +981,20 @@ function teleport(x, n, label, exact = false) {
   player.h = facing(f.x, f.n, x, n) + Math.PI;
   camOffYaw = 0;
   closeMenu();
-  toast('Perillä: ' + label);
+  toast('Perillä: ' + label + (cost ? ` · −${cost} peli€` : ''));
+  save();
+  return true;
 }
 
 function travelMenu() {
   openMenu(() => ({
     title: 'Pikamatka',
-    sub: 'Valitse määränpää',
+    sub: `Valitse määränpää · matka maksaa ${TRAVEL_COST} peli€`,
     items: [
-      ...(S.home ? [{ label: '🏠 Koti', run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
-      ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, run: () => teleport(p.x, p.n, p.name) })),
-      ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, run: () => teleport(p.x, p.n, p.name) })),
-      ...pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').map((p) => ({ label: p.emoji + ' ' + p.name, run: () => teleport(p.x, p.n, p.name, p.shop) })),
+      ...(S.home ? [{ label: '🏠 Koti', cost: TRAVEL_COST, run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', cost: TRAVEL_COST, run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
+      ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
+      ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
+      ...pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop) })),
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
   }));
@@ -1007,7 +1014,7 @@ function addressMenu(back = openMainMenu) {
       const res = await (await fetch(url)).json();
       if (!res.length) { toast('Osoitetta ei löytynyt Laajasalon alueelta'); go.textContent = 'Hae ja aseta kodiksi'; return; }
       const p = project(parseFloat(res[0].lat), parseFloat(res[0].lon));
-      if (setHomeAt(p.x, p.n)) { teleport(S.home.x, S.home.n, 'koti'); }
+      if (setHomeAt(p.x, p.n)) { teleport(S.home.x, S.home.n, 'koti', false, 0); }   // kodin asettaminen on ilmainen
     } catch { toast('Haku epäonnistui — kokeile H-näppäintä paikan päällä'); }
     go.textContent = 'Hae ja aseta kodiksi';
   };
@@ -1318,7 +1325,7 @@ function openMainMenu() {
       ] : []),
       { label: '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
-      ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', run: () => teleport(p.x, p.n, p.name, true) })),
+      ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
     ],
   }));
 }
@@ -1483,6 +1490,13 @@ function wearStats(dt, sp) {
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 }
 
+let exhausted = false, refusedAt = -1e9;
+function refuseRide() {
+  if (performance.now() - refusedAt < 6000) return;
+  refusedAt = performance.now();
+  toast(`${S.name} on uupunut eikä suostu liikkumaan. Tule alas selästä ja anna hevosen levätä hetki.`);
+}
+
 let gallopCharge = 0;
 let liftedHooves = 0;
 let wake = null;
@@ -1491,12 +1505,18 @@ function updatePlayer(dt) {
   const wasAirborne = player.y > 0 || player.vy > 0;
   const previousX = player.x, previousN = player.n;
   const locked = !!menuBuild || big.open;
-  const fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
-  const steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
+  let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
+  let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
+  exhausted = isExhausted(S.stats.energy, exhausted);
   if (foot) return updateOnFoot(dt, fwd, steer);
   const tired = 0.55 + 0.45 * (S.stats.energy / 100);
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
   player.swim = player.y < 0.3 && world.inWater(player.x, player.n);
+  if (exhausted && !player.swim) {   // uiden pääsee aina rantaan
+    if (courses?.active) { courses.cancel(); refusedAt = -1e9; }
+    if (fwd || steer || performance.now() - jumpReq < 220) refuseRide();
+    fwd = steer = 0; jumpReq = -1e9;
+  }
   gallopCharge = gaitSel === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
   const base = player.swim ? SWIM_SPEED : [3, SWIM_SPEED, 12.5, 12.5 + 11.5 * gallopCharge][gaitSel];   // uinti = täysi ravi
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
@@ -1781,7 +1801,7 @@ function bigTap(sx, sy) {
     title: `${best.emoji || ''} ${best.name}`,
     sub: subOf(best),
     items: [
-      { label: '🧭 Pikamatka tänne', run: () => { closeBigMap(); teleport(best.x, best.n, best.name, best.shop); } },
+      { label: '🧭 Pikamatka tänne', cost: TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop)) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
@@ -1829,7 +1849,7 @@ function loop(now) {
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
     netT += dt; if (netT > 6) { netT = 0; netTick(); }
     if (saveT > 8) { saveT = 0; save(); }
-    if (!(updatePois.warned) && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
+    if (!updatePois.warned && !exhausted && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
   renderer.render(scene, camera);

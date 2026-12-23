@@ -49,6 +49,9 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
 - **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim).
+- **Uupumus:** kun energia loppuu, hevonen ei suostu liikkumaan ratsastaja selässä. Laskeudu alas (R) ja anna sen levätä.
+- **Pikamatka** maksaa 3 peli€.
+- **Kilparadat:** maahan piirretty punainen lanka ja nuolet näyttävät reitin.
 - **Kolikot** tulevat ratsastamisesta ja 24 kultaisesta hevosenkengästä.
 - **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
 - **Kauppakeskus Saari:** etsi kartalta tai valitse valikosta pikamatka Saareen. Avaa ratsastusliike painamalla E. Sovita tuotteita ilmaiseksi ja osta ne pelissä ansaituilla kolikoilla. Ulkonäkö ja ostokset säilyvät tässä selaimessa.
