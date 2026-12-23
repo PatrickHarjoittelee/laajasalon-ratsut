@@ -12,6 +12,8 @@ import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './gam
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
 import { isExhausted } from './stamina.mjs';
+import { createReins } from './horse-reins.mjs';
+import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
@@ -196,7 +198,7 @@ modal.addEventListener('pointerdown', (e) => { if (e.target === modal && menuBui
 const statEls = {};
 document.querySelectorAll('.stat').forEach((el) => { statEls[el.dataset.k] = el; });
 function refreshHud() {
-  if (foot) $('#hGait').textContent = foot.calling ? 'Hevonen tulee luoksesi' : 'Jalan';
+  if (foot) $('#hGait').textContent = foot.calling ? 'Hevonen tulee luoksesi' : foot.leading ? 'Taluttaa' : 'Jalan';
   else $('#hGait').textContent = exhausted && !player.swim ? 'Uupunut' : Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : GAIT_NAME[gaitOf(player.v)];
   $('#hName').textContent = S.name;
   $('#hCoins').textContent = Math.floor(S.coins);
@@ -232,6 +234,8 @@ addEventListener('keydown', (e) => {
   if (!started) return;
   if (e.code === 'KeyE') interact();
   if (e.code === 'KeyR' && !e.repeat) toggleMount();
+  if (!$('#mountMenu').hidden && e.code === 'Digit1') mountFromGround();
+  else if (!$('#mountMenu').hidden && e.code === 'Digit2') toggleLead();
   if (e.code === 'Space') jumpReq = performance.now();
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
   if (e.code === 'KeyH') { if (S.home) openSettings(); else setHomeHere(); }
@@ -274,6 +278,8 @@ const touch = { x: 0, y: 0, gallop: false };
   $('#tJump').addEventListener('pointerdown', () => { jumpReq = performance.now(); });
   $('#tAct').addEventListener('pointerdown', () => interact());
   $('#tMount').addEventListener('pointerdown', () => toggleMount());
+  $('#mmUp').addEventListener('click', () => mountFromGround());
+  $('#mmLead').addEventListener('click', () => toggleLead());
   $('#tMenu').addEventListener('pointerdown', () => openMainMenu());
 }
 
@@ -1400,9 +1406,41 @@ const horseAway = () => (foot ? Math.hypot(foot.x - player.x, foot.n - player.n)
 function toggleMount() {
   if (!started || menuBuild || big.open) return;
   if (!foot) return dismount();
-  if (horseAway() <= MOUNT_REACH) { mountUp(); toast('Selkään!'); return; }
+  if (horseAway() <= MOUNT_REACH) { showMountMenu($('#mountMenu').hidden); return; }   // valinta: ylös tai taluta / irrota
   foot.calling = true; foot.t = 0;
   toast('Vihelsit hevosen luoksesi');
+}
+
+let mountMenuUntil = 0;
+function showMountMenu(open) {
+  $('#mmLead span').textContent = foot?.leading ? 'Irrota' : 'Taluta';
+  $('#mountMenu').hidden = !open;
+  mountMenuUntil = performance.now() + 6000;
+}
+
+function mountFromGround() {
+  if (!foot || menuBuild || horseAway() > MOUNT_REACH) return;
+  mountUp();
+  toast('Selkään!');
+}
+
+let leadRope = null;
+const ropeHand = new THREE.Vector3(), ropeRing = new THREE.Vector3();
+function toggleLead() {
+  if (!foot || menuBuild) return;
+  if (foot.leading) setLeading(false, 'Päästit hevosen irti. Se odottaa tässä.');
+  else if (horseAway() <= MOUNT_REACH) setLeading(true, 'Talutat hevosta');
+}
+function setLeading(on, msg) {
+  foot.leading = on; foot.calling = false;
+  if (!leadRope) {
+    leadRope = createReins({ color: '#c8323c', half: .02, tall: .02, sag: 3 });
+    leadRope.mesh.name = 'Talutusköysi'; leadRope.mesh.frustumCulled = false;
+    scene.add(leadRope.mesh);
+  }
+  leadRope.mesh.visible = on;
+  showMountMenu(false); showMountButton();
+  if (msg) toast(msg);
 }
 
 function dismount() {
@@ -1424,6 +1462,8 @@ function dismount() {
 
 function mountUp() {
   if (!foot) return;
+  showMountMenu(false);
+  if (leadRope) leadRope.mesh.visible = false;
   Object.assign(player, { x: foot.x, n: foot.n, h: foot.h, v: 0, y: 0, vy: 0, swim: false, sink: 0 });
   scene.remove(foot.figure.group); foot.figure.dispose();
   foot = null; jumpReq = -1e9;
@@ -1432,14 +1472,21 @@ function mountUp() {
 }
 
 function showMountButton() {
-  const text = !foot ? 'Alas' : horseAway() <= MOUNT_REACH ? 'Selkään' : 'Kutsu', b = $('#tMount');
+  const text = !foot ? 'Alas' : foot.leading ? 'Ylös / Irrota' : horseAway() <= MOUNT_REACH ? 'Ylös / Taluta' : 'Kutsu', b = $('#tMount');
   if (b.textContent !== text) b.textContent = text;
+  if (!$('#mountMenu').hidden && (!foot || menuBuild || horseAway() > MOUNT_REACH || performance.now() > mountMenuUntil)) showMountMenu(false);
 }
 
 // Kutsuttu hevonen ravaa luokse; esteen taakse jäänyt siirtyy lähelle
 function updateWaitingHorse(dt) {
   const d = horseAway();
-  if (foot.calling && d > 2.6) {
+  if (foot.leading) {
+    const s = leadStep(foot, player, Math.abs(player.v), dt);
+    foot.h = s.h; foot.v = s.v;
+    const step = slideStep((x, n) => world.walkable(x, n, BODY_R), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
+    if (step) { foot.x = step.x; foot.n = step.n; } else foot.v *= 0.3;
+    if (d > LEAD_BREAK) setLeading(false, 'Hevonen jäi jumiin ja köysi irtosi. Kutsu se luoksesi.');
+  } else if (foot.calling && d > 2.6) {
     foot.t += dt;
     let turn = Math.atan2(player.x - foot.x, -(player.n - foot.n)) - foot.h;
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
@@ -1474,8 +1521,9 @@ function updateOnFoot(dt, fwd, steer) {
   const g = foot.figure.group;
   g.position.set(player.x, horseGroundPose(world, player.x, player.n, player.h, 1).y + player.y, -player.n);
   g.rotation.y = player.h;
-  foot.figure.animate(player.v, dt);
+  foot.figure.animate(player.v, dt, foot.leading);
   updateWaitingHorse(dt);
+  if (foot.leading) leadRope.update(0, foot.figure.leadHand(ropeHand), horse.leadRing(ropeRing));
   showMountButton();
   wearStats(dt, Math.abs(foot.v));
   gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), 0, { count: 0, landing: false }, () => 'grass', false);
@@ -1872,7 +1920,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get foot() { return foot; }, get horse() { return horse; }, toggleMount, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

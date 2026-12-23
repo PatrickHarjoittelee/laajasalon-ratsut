@@ -36,6 +36,7 @@ python3 -m http.server 8000
 | Shift | laukka (omat jalkojen liikkeet; ravi on oletus) |
 | E | talli / kioski / Saaren ratsastusliike |
 | H | aseta koti ja kotitalli tähän |
+| R | selästä alas; maassa ylös, taluta, irrota tai kutsu hevonen |
 | T | valikko (pikamatka, kotiosoite, hevosen nimi/väri) |
 | Q / Valikko > Tehtäväkirja | löydöt, toimitukset, aikakisat ja omat löydöt |
 | M / minikartan painallus | iso kartta: kaikki maamerkit, vedä, zoomaa, napauta paikkaa pikamatkaa varten |
