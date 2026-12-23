@@ -10,6 +10,7 @@ import { createCourses, fmtTime } from './courses.js';
 import { horseGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
+import { slideStep } from './collision.mjs';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
@@ -1372,6 +1373,7 @@ function rebuildHorse() {
 
 let gallopCharge = 0;
 let liftedHooves = 0;
+const BODY_R = 0.9;   // hevosen tarvitsema väli seinään (m)
 function updatePlayer(dt) {
   const wasAirborne = player.y > 0 || player.vy > 0;
   const previousX = player.x, previousN = player.n;
@@ -1401,10 +1403,14 @@ function updatePlayer(dt) {
   // Esteet: ylitys vaatii riittävän korkeuden, muuten hevonen pysähtyy (ja rima putoaa)
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
-  if (world.walkable(nx, nn)) { player.dist += Math.hypot(nx - player.x, nn - player.n); player.x = nx; player.n = nn; }
-  else if (world.walkable(nx, player.n)) { player.x = nx; player.v *= 0.8; }
-  else if (world.walkable(player.x, nn)) { player.n = nn; player.v *= 0.8; }
-  else player.v *= 0.3;
+  // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
+  const free = (x, n) => world.walkable(x, n, BODY_R);
+  if (!free(player.x, player.n)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
+  const step = slideStep(free, player.x, player.n, nx - player.x, nn - player.n);
+  if (step) {
+    player.dist += Math.hypot(step.x - player.x, step.n - player.n);
+    player.x = step.x; player.n = step.n; player.v *= 1 - (1 - step.along) * Math.min(1, dt * 3);
+  } else player.v *= 0.3;
 
   // Kolikot matkasta
   if (player.dist >= 60) { const c = Math.floor(player.dist / 60); S.coins += c; player.dist -= c * 60; }
