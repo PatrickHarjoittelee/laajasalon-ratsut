@@ -251,20 +251,40 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') friendsMenu();
   if (e.code === 'KeyC') chatMenu();
   if (e.code === 'KeyM') { if (big.open) closeBigMap(); else openBigMap(); }
+  if (e.key === '+') zoomTo(camDist * 0.85);
+  if (e.key === '-') zoomTo(camDist / 0.85);
   if (e.code === 'KeyL') { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); }
 });
 addEventListener('keyup', (e) => { keys[e.code] = false; });
 let lastPX = 0, lastPY = 0;
-canvas.addEventListener('pointerdown', (e) => { camDrag = true; lastPX = e.clientX; lastPY = e.clientY; canvas.setPointerCapture(e.pointerId); });
+const ZOOM = [4, 26];                        // m, kameran etäisyys
+const zoomTo = (d) => { camDist = clamp(d, ...ZOOM); };
+const fingers = new Map();                   // sormet pelinäkymällä: yksi kääntää, kaksi nipistää zoomin
+const spread = () => { const [a, b] = [...fingers.values()]; return Math.max(20, Math.hypot(a.x - b.x, a.y - b.y)); };
+canvas.addEventListener('pointerdown', (e) => {
+  if (fingers.size < 2) fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  camDrag = true; lastPX = e.clientX; lastPY = e.clientY; canvas.setPointerCapture(e.pointerId);
+});
 canvas.addEventListener('pointermove', (e) => {
-  if (!camDrag) return;
+  const f = fingers.get(e.pointerId);
+  if (!camDrag || !f) return;
+  if (fingers.size === 2) {
+    const before = spread(); f.x = e.clientX; f.y = e.clientY;
+    zoomTo(camDist * before / spread());
+    return;
+  }
   camOffYaw -= (e.clientX - lastPX) * 0.006;
   camPitch = clamp(camPitch + (e.clientY - lastPY) * 0.004, 0.08, 1.2);
-  lastPX = e.clientX; lastPY = e.clientY;
+  lastPX = f.x = e.clientX; lastPY = f.y = e.clientY;
 });
-canvas.addEventListener('pointerup', () => { camDrag = false; });
-canvas.addEventListener('pointercancel', () => { camDrag = false; });
-canvas.addEventListener('wheel', (e) => { camDist = clamp(camDist + e.deltaY * 0.01, 5, 24); e.preventDefault(); }, { passive: false });
+const liftFinger = (e) => {
+  fingers.delete(e.pointerId);
+  camDrag = fingers.size > 0;
+  for (const f of fingers.values()) { lastPX = f.x; lastPY = f.y; }   // jäljelle jäänyt sormi jatkaa kääntämistä ilman hyppäystä
+};
+canvas.addEventListener('pointerup', liftFinger);
+canvas.addEventListener('pointercancel', liftFinger);
+canvas.addEventListener('wheel', (e) => { zoomTo(camDist + e.deltaY * 0.01); e.preventDefault(); }, { passive: false });
 
 // Kosketusohjaus
 const touch = { x: 0, y: 0, gallop: false };
@@ -1636,12 +1656,11 @@ function updateCamera(dt) {
   if (!camDrag) camOffYaw *= Math.max(0, 1 - dt * (Math.abs(player.v) > 1 ? 1.5 : 0.3));
   const yaw = player.h + camOffYaw;
   const d = camDist;
-  const pitch = camPitch + (lc?.indoors ?? 0) * Math.max(0, 0.95 - camPitch);   // sisällä katsotaan ylempää seinien yli
   const tx = player.x, tz = -player.n;
-  const cx = tx - Math.sin(yaw) * d * Math.cos(pitch), cz = tz - Math.cos(yaw) * d * Math.cos(pitch);
+  const cx = tx - Math.sin(yaw) * d * Math.cos(camPitch), cz = tz - Math.cos(yaw) * d * Math.cos(camPitch);
   const g0 = swimY(gh(player.x, player.n), 0, player.sink);
   camGround += (g0 - camGround) * Math.min(1, dt * 5);
-  const cy = Math.max(camGround + 2.6 + Math.sin(pitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
+  const cy = Math.max(camGround + 2.6 + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
   camera.lookAt(tx, camGround + 2.2 + player.y * 0.5, tz);
   const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);

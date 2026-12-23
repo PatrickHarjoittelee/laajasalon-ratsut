@@ -1,4 +1,5 @@
 // Original sound palette. Web Audio only: no downloads or recorded loops.
+import { hoofStrike, STRIKE_VARIANTS, HOOF_FILE, HOOF_SLOT, HOOF_SLOTS, HOOF_SURFACE } from './hoof-sound.mjs';
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export function soundSettings(saved) {
   const volume = (v, fallback) => typeof v === 'number' && Number.isFinite(v) ? clamp(v) : fallback;
@@ -25,14 +26,6 @@ export function hoofContacts(previousMask, footMask, wasAirborne, airborne, movi
   return { count, landing: false };
 }
 
-// Timbre follows the ground; the animation still determines every contact.
-export const HOOF_TIMBRE = Object.freeze({
-  asphalt: Object.freeze({ pitch: 280, click: 1930, grit: 1570, duration: .085, ring: .09, noise: .52 }),
-  pavers: Object.freeze({ pitch: 249, click: 1680, grit: 2050, duration: .095, ring: .074, noise: .74 }),
-  gravel: Object.freeze({ pitch: 153, click: 1050, grit: 1470, duration: .112, ring: .026, noise: 1.17 }),
-  dirt: Object.freeze({ pitch: 130, click: 810, grit: 960, duration: .092, ring: .012, noise: .89 }),
-  grass: Object.freeze({ pitch: 98, click: 570, grit: 620, duration: .072, ring: .004, noise: .48 }),
-});
 export const HOOF_RELEASE_SECONDS = .012;
 const melody = [
   [0, 67, .30], [.30, 72, .35], [.64, 76, .27], [.93, 79, .46],
@@ -63,6 +56,7 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = random() * 2 - 1;
     levels();
+    void loadHooves();
   }
   function tone(bus, t, length, start, end, peak, type = 'sine', attack = .025, drift = 0) {
     const o = ctx.createOscillator(), envelope = ctx.createGain();
@@ -123,21 +117,58 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
     hoofBus.gain.setValueAtTime(active ? 1 : hoofBus.gain.value, t);
     if (!active) hoofBus.gain.linearRampToValueAtTime(0, t + HOOF_RELEASE_SECONDS);
   }
+  // Aidot iskut haetaan vasta, kun äänet ovat käytössä
+  let recording = null;
+  async function loadHooves() {
+    if (!ctx.decodeAudioData || !globalThis.fetch) return;
+    try {
+      const res = await fetch(HOOF_FILE);
+      if (res.ok) recording = await ctx.decodeAudioData(await res.arrayBuffer());
+    } catch { /* laskettu isku jää käyttöön */ }
+  }
+  let slot = 0, beat = 0;
+  function recordedHoof(t, level, landing, surface, bus) {
+    const m = HOOF_SURFACE[surface] ?? HOOF_SURFACE.grass;
+    beat = (beat + 1) % 3;                               // tallenteen iskut samassa järjestyksessä kuin aidossa askeleessa
+    slot = beat * (HOOF_SLOTS / 3) + Math.floor(random() * (HOOF_SLOTS / 3));
+    const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain();
+    source.buffer = recording;
+    source.playbackRate.value = m.rate * (.95 + random() * .1) * (landing ? .85 : 1);
+    filter.type = 'lowpass'; filter.frequency.value = m.cut; filter.Q.value = .5;
+    g.gain.value = level * m.gain;
+    source.connect(filter).connect(g).connect(bus);
+    source.start(t, slot * HOOF_SLOT, HOOF_SLOT);
+  }
+  // Kopse: valmiiksi laskettu isku alustan mukaan, ei kohinaa rytmissä (kuulosti virvelirummulta)
+  const strikes = new Map();
+  let lastStrike = -1, lastVariant = 0;
+  function strike(surface, variant) {
+    const id = surface + variant;
+    if (!strikes.has(id)) {
+      const data = hoofStrike(surface, variant, ctx.sampleRate), buffer = ctx.createBuffer(1, data.length, ctx.sampleRate);
+      buffer.getChannelData(0).set(data);
+      strikes.set(id, buffer);
+    }
+    return strikes.get(id);
+  }
   function hoof(t, count, landing, speed, surface) {
-    const m = HOOF_TIMBRE[surface] ?? HOOF_TIMBRE.grass;
-    const bus = landing ? fx : hoofBus;
-    const peak = landing ? .42 : .18 + .04 * count;
-    const variant = .93 + random() * .14;
-    const pitch = m.pitch * (.94 + clamp(speed / 24) * .15) * variant * (landing ? .84 : 1);
-    tone(bus, t, m.duration, pitch, pitch * .58, peak, 'sine', .004);
-    tone(bus, t + .002, .042, m.click * variant, m.click * .84, m.ring * (landing ? 1.25 : 1), 'sine', .002);
-    const tap = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain();
-    tap.buffer = noise; filter.type = 'bandpass'; filter.frequency.value = m.grit * variant; filter.Q.value = .9;
-    g.gain.setValueAtTime(.001, t);
-    g.gain.exponentialRampToValueAtTime(peak * m.noise, t + .004);
-    g.gain.exponentialRampToValueAtTime(.0001, t + m.duration);
-    tap.connect(filter).connect(g).connect(bus);
-    tap.start(t, random() * 2, m.duration + .006);
+    // Nopeassa askelsarjassa ensimmäinen isku painottuu ja muut jäävät kevyemmiksi
+    const accent = t - lastStrike < .11 ? .6 : 1, bus = landing ? fx : hoofBus;
+    lastStrike = t;
+    const level = (landing ? .62 : (.32 + .06 * clamp(speed / 20)) * accent) * (.86 + random() * .28);
+    if (recording) {
+      recordedHoof(t, level, landing, surface, bus);
+      // Ravissa kaksi jalkaa osuu maahan lähes yhtä aikaa
+      if (count > 1 || landing) recordedHoof(t + .014 + random() * .016, level * .6, landing, surface, bus);
+      return;
+    }
+    lastVariant = (lastVariant + 1 + Math.floor(random() * (STRIKE_VARIANTS - 1))) % STRIKE_VARIANTS;   // ei samaa kahdesti peräkkäin
+    const source = ctx.createBufferSource(), g = ctx.createGain();
+    source.buffer = strike(surface, lastVariant);
+    source.playbackRate.value = (.95 + random() * .1) * (landing ? .82 : 1);
+    g.gain.value = level;
+    source.connect(g).connect(bus);
+    source.start(t);
   }
   function bird(t) {
     const pitch = 1640 + random() * 760, repeats = 2 + Math.floor(random() * 3);

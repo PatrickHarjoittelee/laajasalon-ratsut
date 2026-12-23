@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeHoofGround } from '../js/hoof-ground.mjs';
-import { createGameAudio, HOOF_TIMBRE, HOOF_RELEASE_SECONDS } from '../js/game-audio.mjs';
+import { createGameAudio, HOOF_RELEASE_SECONDS } from '../js/game-audio.mjs';
+import { HOOF_TIMBRE } from '../js/hoof-sound.mjs';
 
 const rectangle = (x0, n0, x1, n1) => [x0, 0, -n0, x0, 0, -n1, x1, 0, -n0, x1, 0, -n1];
 test('footsteps follow exact road edges and the drawn top layer, with sand arenas and natural ground', () => {
@@ -20,10 +21,12 @@ test('footsteps follow exact road edges and the drawn top layer, with sand arena
 });
 
 test('road timbre rings higher than sand or grass and gravel gets more grit', () => {
-  assert.ok(HOOF_TIMBRE.asphalt.pitch > HOOF_TIMBRE.dirt.pitch);
-  assert.ok(HOOF_TIMBRE.asphalt.ring > HOOF_TIMBRE.grass.ring * 5);
-  assert.ok(HOOF_TIMBRE.gravel.noise > HOOF_TIMBRE.asphalt.noise);
-  assert.ok(HOOF_TIMBRE.dirt.pitch > HOOF_TIMBRE.grass.pitch);
+  const pitch = (s) => HOOF_TIMBRE[s].modes[0][0], grit = (s) => HOOF_TIMBRE[s].grit[0];
+  const ring = (s) => HOOF_TIMBRE[s].modes.filter(([f]) => f > 500).reduce((sum, [, level]) => sum + level, 0);
+  assert.ok(pitch('asphalt') > pitch('dirt'));
+  assert.ok(ring('asphalt') > 1 && ring('grass') === 0);
+  assert.ok(grit('gravel') > grit('asphalt') * 2);
+  assert.ok(pitch('dirt') > pitch('grass'));
 });
 test('releasing movement immediately fades only the hoof bus, with no new strikes until motion resumes', async () => {
   const events = [];
@@ -44,8 +47,8 @@ test('releasing movement immediately fades only the hoof bus, with no new strike
     state = 'running'; currentTime = 3; sampleRate = 100;
     createGain() { return Object.assign(new Node(), { gain: new Parameter() }); }
     createDynamicsCompressor() { return Object.assign(new Node(), { threshold: new Parameter() }); }
-    createBuffer() { return { getChannelData: () => new Float32Array(10) }; }
-    createBufferSource() { return new Node(); }
+    createBuffer(_, length) { const data = new Float32Array(length); return { getChannelData: () => data }; }
+    createBufferSource() { return Object.assign(new Node(), { playbackRate: new Parameter() }); }
     createOscillator() { return Object.assign(new Node(), { frequency: new Parameter() }); }
     createBiquadFilter() { return Object.assign(new Node(), { frequency: new Parameter(), Q: new Parameter() }); }
   }
@@ -57,11 +60,11 @@ test('releasing movement immediately fades only the hoof bus, with no new strike
   const contact = { count: 1, landing: false };
   game.sample(.02, coast, 4, contact, surface, true);
   assert.equal(surfaces, 1);
-  assert.equal(events.filter(x => x[0] === 'start').length, 3);
+  assert.equal(events.filter(x => x[0] === 'start').length, 1);
   events.length = 0;
   game.sample(.02, coast, 3, contact, surface, false);
   assert.deepEqual(events, [['fade', 0, 3 + HOOF_RELEASE_SECONDS]]);
   game.sample(.02, coast, 0, { count: 0, landing: true }, surface, false);
-  assert.equal(events.filter(x => x[0] === 'start').length, 3);
+  assert.equal(events.filter(x => x[0] === 'start').length, 1);
   assert.equal(surfaces, 2);
 });
