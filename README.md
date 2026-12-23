@@ -29,6 +29,13 @@ python3 -m http.server 8000
 - Asetukset > Kuvan tarkkuus: Automaattinen, Kevyt, Normaali tai Tarkka (`js/detail.mjs`). Automaattinen keventää kuvaa, jos peli hidastuu.
 - Tiet, talot ja lamput piirretään ruutuina (`js/tiles.js`), joten näkymän ulkopuoliset osat eivät kuormita.
 
+### Talot ja pinnat kaupungin rekisteristä
+
+- `data/rakennettu.json` (`node tools/fetch-hel.mjs`): talon tyyppi, julkisivu, kerrokset ja valmistumisvuosi sekä teiden, polkujen ja kenttien pinta 3 m ruuduissa.
+- `js/built.mjs` yhdistää tiedot OSM-taloihin ja valitsee ulkonäön: omakoti-, rivi- ja kerrostalot, mökit, vajat, autotallit, koulut, kaupat, toimistot, hallit ja kirkot. Seinät ovat puuta, tiiltä, betonia, rappausta tai peltiä (`js/facades.js`).
+- Tie vaihtaa pintaa siellä missä oikeakin: asfaltti, kävelytien asfaltti, punainen pyörätie, betonikivi, noppakivi, kivituhka, sora, hiekka, pururata, puu ja maapolku. Kopse seuraa pintaa.
+- Puuttuvat tiedot arvioidaan koon ja rakenteen mukaan.
+
 ### Tiepinnat ja vesi
 
 - Tie käyttää asfalttia, soraa, maapohjaa tai kiveystä OpenStreetMapin `surface`-tiedon mukaan. Vanhoilla kartoilla polut näyttävät soralta ja muut tiet asfaltilta, kunnes pintatieto on mukana seuraavassa kartta-ajossa.
@@ -99,7 +106,7 @@ Kosketusohjaus: joystick, Laukka- ja E-painikkeet sekä valikko. Kameraa käänn
 ## Lähteet ja lisenssit
 
 - Karttadata © OpenStreetMapin tekijät (ODbL).
-- Puut ja istutukset: Helsingin kaupungin puurekisteri ja yleisten alueiden rekisteri, Helsingin kaupunki, CC BY 4.0 (muokattu pelin muotoon).
+- Puut, istutukset, talojen tiedot ja tiepinnat: Helsingin kaupungin puurekisteri, rakennukset ja yleisten alueiden rekisteri, Helsingin kaupunki, CC BY 4.0 (muokattu pelin muotoon).
 - Three.js (MIT) on kopioitu kansioon `vendor/`.
 
 ## Valmiiksi haettu karttadata (suositus julkaisuun)

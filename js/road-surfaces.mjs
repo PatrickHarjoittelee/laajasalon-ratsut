@@ -1,9 +1,11 @@
 // OSM:n pintatieto on vapaaehtoinen. Vanha kartta toimii ilman surface-kenttää.
 const tagged = new Map([
   ...['asphalt', 'concrete', 'concrete:plates', 'concrete:lanes', 'paved', 'chipseal'].map(s => [s, 'asphalt']),
-  ...['paving_stones', 'sett', 'cobblestone', 'unhewn_cobblestone', 'cobblestone:flattened', 'bricks'].map(s => [s, 'pavers']),
+  ...['paving_stones', 'bricks', 'grass_paver'].map(s => [s, 'pavers']),
+  ...['sett', 'cobblestone', 'unhewn_cobblestone', 'cobblestone:flattened'].map(s => [s, 'sett']),
+  ...['sand', 'woodchips', 'wood'].map((s, i) => [s, ['sand', 'bark', 'wood'][i]]),
   ...['gravel', 'fine_gravel', 'compacted', 'pebblestone'].map(s => [s, 'gravel']),
-  ...['unpaved', 'ground', 'dirt', 'earth', 'sand', 'grass', 'grass_paver', 'mud', 'woodchips'].map(s => [s, 'dirt']),
+  ...['unpaved', 'ground', 'dirt', 'earth', 'grass', 'mud'].map(s => [s, 'dirt']),
 ]);
 
 export function taggedRoadSurface(value) {
@@ -11,10 +13,15 @@ export function taggedRoadSurface(value) {
 }
 
 export function roadSurface(road) {
-  return taggedRoadSurface(road.surface) || (road.kind === 'path' ? 'gravel' : 'asphalt');
+  if (road.city && HOOF_SOUND[road.surface]) return road.surface;          // kaupungin mitattu pinta
+  return taggedRoadSurface(road.surface) || (road.kind === 'path' ? road.wild ? 'dirt' : 'gravel' : 'asphalt');
 }
+// Mille alustalle kavio kuulostaa
+export const HOOF_SOUND = Object.freeze({ asphalt: 'asphalt', red: 'asphalt', pavers: 'pavers', sett: 'pavers', wood: 'pavers', gravel: 'gravel', dust: 'gravel', dirt: 'dirt', sand: 'dirt', bark: 'dirt' });
+// Kuviointi: pääkadulla keskiviiva, kävelytien asfaltti vaaleampi ja sileämpi kuin ajoradan
+export const roadStyle = (kind, surface) => (surface === 'asphalt' && kind === 'main' ? 'lane' : surface === 'asphalt' && kind === 'path' ? 'walk' : surface);
 
-export const TILE_LENGTH = Object.freeze({ asphalt: 9, gravel: 7, dirt: 7, pavers: 5.6 });
+export const TILE_LENGTH = Object.freeze({ asphalt: 9, lane: 12, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -28,7 +35,7 @@ const rand = (x, y, seed = 0) => {
 
 export function roadTile(surface, width, height) {
   const bytes = new Uint8ClampedArray(width * height * 4);
-  const base = { asphalt: [98, 102, 103], gravel: [168, 152, 126], dirt: [150, 126, 91], pavers: [145, 137, 124] }[surface];
+  const base = { asphalt: [112, 115, 116], lane: [106, 110, 113], walk: [134, 136, 135], red: [158, 92, 76], gravel: [158, 146, 126], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
   if (!base) throw new RangeError('Unknown road surface');
   for (let j = 0; j < height; j++) {
     const v = (j + 0.5) / height;
@@ -48,9 +55,30 @@ export function roadTile(surface, width, height) {
         const shade = (rand(Math.floor(uvx), row, 80) - 0.5) * 20;
         val = -31 + seam * (30 + shade + fine * 10) + 10 * (1 - smooth(0.018, 0.062, edge));
         if (edge < 0.022) val += 23; // vaalea noppakivirivin reunus
+      } else if (surface === 'sett') {                    // noppakivi: pienet pyöreähköt kivet
+        const row = Math.floor(v * 32), ux = u * 24 + (row % 2) * 0.5, x = fract(ux) - 0.5, y = fract(v * 32) - 0.5;
+        const stone = 1 - smooth(0.36, 0.52, Math.hypot(x, y));
+        val = -38 + stone * (44 + (rand(Math.floor(ux), row, 33) - 0.5) * 34) + fine * 7;
+      } else if (surface === 'wood') {                    // laituri tai pitkospuu: poikittaiset lankut
+        const plank = Math.floor(v * 20), y = fract(v * 20);
+        val = (rand(plank, 3, 12) - 0.5) * 26 + Math.sin(u * 40 + plank * 5) * 4 + fine * 5 - (1 - smooth(0.02, 0.1, Math.min(y, 1 - y))) * 46;
+      } else if (surface === 'lane') {
+        val = fine * 8 + coarse * 3;
+        if (Math.abs(u - 0.5) < 0.011 && v > 0.3 && v < 0.62) val += 128;       // keskiviivan katko
+        if (Math.abs(edge - 0.05) < 0.007) val += 105;                          // reunaviiva
+      } else if (surface === 'walk' || surface === 'red') {
+        val = fine * 6 + coarse * 4 + (1 - smooth(0.02, 0.05, edge)) * 30;
+      } else if (surface === 'dust') {                    // kivituhka: tasainen ja vaalea, reuna sekoittuu ruohoon
+        val = fine * 8 + coarse * 5 + Math.sin(v * 4 * Math.PI + u * 7) * 3 - (1 - smooth(0.0, 0.1 + wobble, edge)) * 34;
+        warmth = (1 - smooth(0.0, 0.1 + wobble, edge)) * 14;
+      } else if (surface === 'sand') {
+        val = fine * 7 + Math.sin(v * 24 * Math.PI + Math.sin(u * 9) * 2) * 5 + coarse * 4 - (1 - smooth(0, 0.09 + wobble, edge)) * 22;
+      } else if (surface === 'bark') {
+        const chip = rand(Math.floor(i / 4 + j / 7), Math.floor(j / 3), 19);
+        val = (chip - 0.5) * 62 + fine * 12;
       } else if (surface === 'asphalt') {
         const worn = Math.sin(v * 4 * Math.PI + u * 9) * 2;
-        val = fine * 10 + coarse * 8 + worn + (1 - smooth(0, 0.055, edge)) * 20;
+        val = fine * 8 + coarse * 3 + worn + (1 - smooth(0, 0.055, edge)) * 20;
       } else {
         const track = Math.max(1 - smooth(0.055, 0.137, Math.abs(u - 0.28 + wobble)), 1 - smooth(0.055, 0.137, Math.abs(u - 0.72 + wobble * 0.7)));
         const shoulder = 1 - smooth(0.005, 0.12 + wobble, edge);
