@@ -465,32 +465,39 @@ function startRace(c) {
   courses.start(c);
 }
 
+function recordPractice(id, total) {
+  if (!Number.isFinite(total) || total < 0) return null;
+  const old = S.best[id], record = !(old <= total);
+  if (record) S.best[id] = total;
+  return { record, passed: true, best: S.best[id], reward: 0 };
+}
 function courseFinished({ c, time, faults, total, penaltySeconds }) {
-  const result = recordQuestRace(S.quests, c.id, total);
+  const practice = !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
+  const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total);
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
   save(); refreshHud();
   const lines = document.createElement('div');
   const cause = c.kind === 'show' ? 'Pudotuksia' : 'Ohitettuja portteja';
-  lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause}: ${faults} (+${penaltySeconds} s)<br><b>Loppuaika: ${raceTime(total)}</b> · aikaraja ${fmtTime(c.target)}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${result.reward ? '+' + result.reward + ' peli€ pelikassaan.' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
+  lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause}: ${faults} (+${penaltySeconds} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
   openMenu(() => ({
-    title: result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
+    title: practice ? 'Rata ratsastettu! 🎉' : result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
     items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
   }));
 }
 
 function courseMenu(c) {
-  const best = S.quests.best[c.id];
+  const quest = raceQuest(c.id), best = quest ? S.quests.best[c.id] : S.best[c.id];
   const node = document.createElement('div');
   node.innerHTML = `<p>${c.kind === 'show'
     ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 5 sekuntia.'}</p>
-    <p>Aikaraja <b>${fmtTime(c.target)}</b> · ensimmäisestä läpäisystä ${raceQuest(c.id)?.reward} peli€.</p>
+    <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ensimmäisestä läpäisystä saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
   openMenu(() => ({
-    title: c.emoji + ' ' + c.name, sub: 'Aikakisa', node,
-    items: [{ label: 'Aloita aikakisa', run: () => startRace(c) },
+    title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
+    items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
       ...(courses.active === c ? [{ label: 'Keskeytä nykyinen yritys', run: () => { closeMenu(); courses.cancel('Rata keskeytetty'); } }] : []),
       { label: 'Sulje', run: closeMenu }],
   }));
@@ -540,7 +547,7 @@ function questMenu(filter = 'find') {
       run: () => { S.quests.equipped = S.quests.equipped === q.id ? null : q.id; applyQuestCharm(); save(); questMenu('inventory'); },
     }))
     : QUESTS.filter((q) => q.kind === filter).map((q) => ({
-      label: `${S.quests.active === q.id ? '📌 ' : ''}${q.title}`, note: questStatus(q) || `${q.reward} peli€`,
+      label: `${S.quests.active === q.id ? '📌 ' : ''}${q.title}`, note: questStatus(q) || `Palkinto ${q.reward} 🪙`,
       run: () => questDetails(q),
     }));
   if (filter === 'inventory' && !items.length) {
@@ -549,7 +556,7 @@ function questMenu(filter = 'find') {
     tabsNode.append(hint);
   }
   openMenu(() => ({
-    title: '📒 Tehtäväkirja', sub: `${done}/${QUESTS.length} valmiina · pelikassassa ${Math.floor(S.coins)} peli€`, node: tabsNode,
+    title: '📒 Tehtäväkirja', sub: `${done}/${QUESTS.length} valmiina · sinulla on ${Math.floor(S.coins)} 🪙`, node: tabsNode,
     items: [...items, { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje tehtäväkirja', run: closeMenu }],
   }));
 }
@@ -590,7 +597,7 @@ function questDetails(q) {
     }
   }
   items.push({ label: '← Tehtäväkirjaan', run: () => questMenu(q.kind) });
-  openMenu(() => ({ title: q.title, sub: `${q.icon} ${q.item} · ${q.reward} peli€`, node, items }));
+  openMenu(() => ({ title: q.title, sub: `${q.icon} ${q.item} · palkinto ${q.reward} 🪙`, node, items }));
 }
 
 function questInteraction() {
@@ -613,7 +620,7 @@ function doQuestInteraction(action) {
   if (!result) return;
   S.coins += result.reward;
   save(); refreshHud();
-  toast(result.reward ? (pickup ? `Löysit: ${q.item}` : `Toimitettu: ${q.item}`) + ` · +${result.reward} peli€` :
+  toast(result.reward ? (pickup ? `Löysit: ${q.item}` : `Toimitettu: ${q.item}`) + ` · +${result.reward} 🪙` :
     `Löysit: ${q.item}. Vie esine paikkaan ${questSpots.get(q.id).recipient.name}.`);
 }
 
@@ -1044,9 +1051,9 @@ function interact() {
   else if (nearest.type === 'course') courseMenu(nearest.course);
 }
 
-const TRAVEL_COST = 3;   // peli€ / pikamatka
+const TRAVEL_COST = 3;   // kolikkoa / pikamatka
 function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
-  if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} peli€. Kolikoita saa ratsastamalla.`); return false; }
+  if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} 🪙. Kolikoita saa ratsastamalla.`); return false; }
   S.coins -= cost;
   if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
   mountUp();   // hevonen tulee mukaan
@@ -1055,7 +1062,7 @@ function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
   player.h = facing(f.x, f.n, x, n) + Math.PI;
   camOffYaw = 0;
   closeMenu();
-  toast('Perillä: ' + label + (cost ? ` · −${cost} peli€` : ''));
+  toast('Perillä: ' + label + (cost ? ` · −${cost} 🪙` : ''));
   save();
   return true;
 }
@@ -1063,7 +1070,7 @@ function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
 function travelMenu() {
   openMenu(() => ({
     title: 'Pikamatka',
-    sub: `Valitse määränpää · matka maksaa ${TRAVEL_COST} peli€`,
+    sub: `Valitse määränpää · matka maksaa ${TRAVEL_COST} 🪙`,
     items: [
       ...(S.home ? [{ label: '🏠 Koti', cost: TRAVEL_COST, run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', cost: TRAVEL_COST, run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
       ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
