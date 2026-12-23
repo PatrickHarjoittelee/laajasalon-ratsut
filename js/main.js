@@ -11,6 +11,7 @@ import { horseGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
+import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
@@ -194,7 +195,7 @@ modal.addEventListener('pointerdown', (e) => { if (e.target === modal && menuBui
 const statEls = {};
 document.querySelectorAll('.stat').forEach((el) => { statEls[el.dataset.k] = el; });
 function refreshHud() {
-  $('#hGait').textContent = Math.abs(player.v) < 0.4 ? 'Seisoo' : GAIT_NAME[gaitOf(player.v)];
+  $('#hGait').textContent = Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : GAIT_NAME[gaitOf(player.v)];
   $('#hName').textContent = S.name;
   $('#hCoins').textContent = Math.floor(S.coins);
   for (const k in statEls) {
@@ -818,6 +819,8 @@ function updateRemote(dt) {
     const wantH = d > 1.5 ? Math.atan2(dx, -dn) : r.th;
     let dh = wantH - r.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); r.h += dh * Math.min(1, dt * 4);
     toWorld(r.horse.group, r.x, r.n, r.h);
+    r.sink = sinkStep(r.sink, world.inWater(r.x, r.n), dt);
+    r.horse.group.position.y = swimY(r.horse.group.position.y, r.horse.bodyCenter, r.sink);
     r.horse.animate(r.v, dt);
     r.label.position.set(r.x, gh(r.x, r.n) + 4.6, -r.n);
     if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, gh(r.x, r.n) + 7.2, -r.n); }
@@ -1373,6 +1376,7 @@ function rebuildHorse() {
 
 let gallopCharge = 0;
 let liftedHooves = 0;
+let wake = null;
 const BODY_R = 0.9;   // hevosen tarvitsema väli seinään (m)
 function updatePlayer(dt) {
   const wasAirborne = player.y > 0 || player.vy > 0;
@@ -1382,8 +1386,9 @@ function updatePlayer(dt) {
   const steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
   const tired = 0.55 + 0.45 * (S.stats.energy / 100);
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
-  gallopCharge = gaitSel === 3 && fwd > 0 ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
-  const base = [3, 7.5, 12.5, 12.5 + 11.5 * gallopCharge][gaitSel];
+  player.swim = player.y < 0.3 && world.inWater(player.x, player.n);
+  gallopCharge = gaitSel === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
+  const base = player.swim ? SWIM_SPEED : [3, SWIM_SPEED, 12.5, 12.5 + 11.5 * gallopCharge][gaitSel];   // uinti = täysi ravi
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
@@ -1391,7 +1396,7 @@ function updatePlayer(dt) {
   player.h += turnRate * dt;
 
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
-  if (!locked && player.y <= 0.001 && performance.now() - jumpReq < 220) {
+  if (!locked && !player.swim && player.y <= 0.001 && performance.now() - jumpReq < 220) {
     player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; addStat('energy', -1.2);
   }
   if (player.y > 0 || player.vy > 0) {
@@ -1404,7 +1409,7 @@ function updatePlayer(dt) {
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
   // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
-  const free = (x, n) => world.walkable(x, n, BODY_R);
+  const free = (x, n) => world.rideable(x, n, BODY_R);
   if (!free(player.x, player.n)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
   const step = slideStep(free, player.x, player.n, nx - player.x, nn - player.n);
   if (step) {
@@ -1424,13 +1429,16 @@ function updatePlayer(dt) {
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 
   const contactGround = horseGroundPose(world, player.x, player.n, player.h, horse.group.scale.x);
-  horse.group.position.set(player.x, contactGround.y + player.y, -player.n);
+  player.sink = sinkStep(player.sink, player.swim, dt);
+  horse.group.position.set(player.x, swimY(contactGround.y + player.y, horse.bodyCenter, player.sink), -player.n);
+  if (!wake) { wake = makeWake(); scene.add(wake.mesh); }
+  wake.update(player.x, player.n, player.h, player.sink, sp, dt);
   horse.group.rotation.y = player.h;
-  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy, contactGround.at);
+  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy, player.sink > 0.3 ? null : contactGround.at);
   const moving = !!fwd && sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
-  const contact = hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
+  const contact = player.swim ? { count: 0, landing: false } : hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
   liftedHooves = moving ? footMask : 0;
-  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => world.hoofSurface(player.x, player.n), moving);
+  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => world.hoofSurface(player.x, player.n), moving && !player.swim);
   if (courses) {
     courses.update(dt, player);
     const hud = courses.hud(player), el = $('#courseHud');
@@ -1445,7 +1453,7 @@ function updateCamera(dt) {
   const d = camDist;
   const tx = player.x, tz = -player.n;
   const cx = tx - Math.sin(yaw) * d * Math.cos(camPitch), cz = tz - Math.cos(yaw) * d * Math.cos(camPitch);
-  const g0 = gh(player.x, player.n);
+  const g0 = swimY(gh(player.x, player.n), 0, player.sink);
   camGround += (g0 - camGround) * Math.min(1, dt * 5);
   const cy = Math.max(camGround + 2.6 + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
