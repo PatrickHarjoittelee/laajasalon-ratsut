@@ -278,7 +278,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     for (const [x, n] of r) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (n < n0) n0 = n; if (n > n1) n1 = n; }
     return { r, x0, n0, x1, n1 };
   });
-  const onLand = (x, n) => {
+  const inLandArea = (x, n) => {
     if (!hasLand) return true;
     for (const b of landBoxes) if (x >= b.x0 && x <= b.x1 && n >= b.n0 && n <= b.n1 && pip(x, n, b.r)) return true;
     return false;
@@ -306,6 +306,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const i = Math.floor(TX(x)), j = Math.floor(TY(n));
     return i < 0 || j < 0 || i >= tw || j >= th || maskPixel(i, j);
   };
+  // Kosteikot ja muut viheralueet voivat jatkua rantaviivan ulkopuolelle. Kaikki maaksi piirretty myös kantaa.
+  const onLand = (x, n) => inLandArea(x, n) || !isWaterPx(x, n);
   const water = makeWater({ width: tw, height: th, isWater: maskPixel, minX: W.minX, maxN: W.maxN, metersPerPixel: TS, lite });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), water.material);
   sea.name = 'Väreilevä vesi';
@@ -336,7 +338,15 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const x = W.minX + i * T, n = W.minN + j * T;
       const g = E ? Math.max(0.05, eAt(x, n)) : 0.05;
       TH[j * NX + i] = g;
-      meshY[j * NX + i] = isWaterPx(x, n) ? -0.6 : g;
+      if (!isWaterPx(x, n)) { meshY[j * NX + i] = g; continue; }
+      meshY[j * NX + i] = -0.6;
+      // Kosteikon reuna laskeutuu veteen, muttei jää sen alle
+      edge: for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        const px = x + a * T / 2, pn = n + b * T / 2;
+        if (isWaterPx(px, pn) || inLandArea(px, pn)) continue;
+        meshY[j * NX + i] = TH[j * NX + i] = Math.min(g, 0.1);
+        break edge;
+      }
     }
   }
   let terrainGeo = null;
@@ -666,7 +676,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // Vesi, jossa voi uida: sama maski, jolla vedenpinta piirretään. Siltojen kohdalla ollaan sillalla, ylängön lammet jäävät esteiksi.
   const hillPonds = data.water.filter((w) => Math.max(...w.map(([x, n]) => heightAt(x, n))) > 2);
   const isPond = (x, n) => hillPonds.some((w) => pip(x, n, w));
-  const inWater = (x, n) => (!onLand(x, n) || isWaterPx(x, n)) && hoofGround.heightAt(x, n) === -Infinity;
+  const inWater = (x, n) => isWaterPx(x, n) && hoofGround.heightAt(x, n) === -Infinity;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     for (const f of fine) if (x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;

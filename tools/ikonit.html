@@ -1,0 +1,77 @@
+<!doctype html><meta charset="utf-8"><title>…</title>
+<!-- Piirtää kosketusnappien kuvakkeet pelin omasta hevosmallista. Aja: node tools/ikonit.mjs -->
+<script type="importmap">{"imports":{"three":"/vendor/three.module.js","three/addons/":"/vendor/addons/"}}</script>
+<canvas id="o"></canvas><script type="module">
+import * as THREE from 'three';
+import { createHorse, createWalker } from '/js/horse.js';
+const S = 128, NAMES = ['walk', 'trot', 'canter', 'gallop', 'jump', 'up', 'down', 'near', 'lead', 'release', 'call'];
+const out = document.querySelector('#o'); out.width = S * NAMES.length; out.height = S;
+const white = new THREE.MeshBasicMaterial({ color: '#fff' });
+const gl = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+gl.setClearColor(0, 0); gl.setSize(S * 4, S * 4);
+
+const horse = createHorse({}); horse.animate(0, 1 / 60);
+for (const c of horse.group.children) if (c !== horse.body) c.visible = false;      // jalat piirretään itse
+const walker = createWalker({}); walker.animate(0, 1 / 60);
+const inRider = (o) => { for (; o; o = o.parent) if (o.name === 'Ratsastaja' || o.name === 'Ohjakset') return true; return false; };
+
+// Mallin siluetti: näkymä keskellä (cz, cy), leveys view metriä
+function shape(object, only, { cz, cy, view, tilt = 0, dy = 0, dz = 0 }) {
+  const cam = new THREE.OrthographicCamera(-view / 2, view / 2, view / 2, -view / 2, .1, 50);
+  cam.position.set(-10, cy, cz); cam.lookAt(0, cy, cz);
+  const scene = new THREE.Scene(), pivot = new THREE.Group(); scene.overrideMaterial = white;
+  pivot.position.set(0, 1.2 + dy, dz); pivot.rotation.x = -tilt; object.position.set(0, -1.2, 0);
+  pivot.add(object); scene.add(pivot);
+  const old = []; object.traverse((o) => { if (o.isMesh) { old.push([o, o.visible]); o.visible = o.visible && only(o); } });
+  gl.render(scene, cam); old.forEach(([o, v]) => { o.visible = v; });
+  const c = document.createElement('canvas'); c.width = c.height = S * 4; c.getContext('2d').drawImage(gl.domElement, 0, 0); return c;
+}
+const ST = { stand: [[[.6, 1.1], [.6, .55], [.6, .05]], [[.42, 1.1], [.38, .55], [.36, .05]], [[-.62, 1.1], [-.78, .6], [-.72, .05]], [[-.5, 1.1], [-.55, .6], [-.48, .05]]] };
+ST.walk = [[[.6, 1.1], [.86, .66], [.9, .2]], [[.5, 1.1], [.42, .55], [.3, .05]], [[-.62, 1.1], [-.88, .6], [-1.0, .05]], [[-.5, 1.1], [-.42, .62], [-.3, .05]]];
+ST.trot = [[[.6, 1.15], [1.08, .92], [.98, .42]], [[.5, 1.1], [.36, .6], [.06, .12]], [[-.62, 1.1], [-1.0, .68], [-1.38, .3]], [[-.5, 1.1], [-.24, .66], [-.36, .12]]];
+ST.canter = [[[.66, 1.15], [1.22, 1.0], [1.52, .62]], [[.55, 1.1], [.98, .72], [.66, .4]], [[-.62, 1.1], [-.78, .55], [-1.02, .02]], [[-.5, 1.1], [-.2, .62], [-.22, .06]]];
+ST.gallop = [[[.66, 1.15], [1.28, .98], [1.84, .92]], [[.6, 1.05], [1.16, .72], [1.62, .5]], [[-.66, 1.1], [-1.24, .82], [-1.86, .74]], [[-.6, 1.05], [-1.08, .6], [-1.56, .34]]];
+ST.jump = [[[.62, 1.15], [1.12, .92], [.82, .52]], [[.52, 1.1], [.96, .74], [.6, .42]], [[-.66, 1.1], [-1.12, .72], [-1.62, .56]], [[-.6, 1.05], [-1.0, .52], [-1.42, .28]]];
+
+const cell = (i, draw) => {
+  const c = document.createElement('canvas'); c.width = c.height = S * 4;
+  const g = c.getContext('2d'); g.lineCap = g.lineJoin = 'round'; g.strokeStyle = g.fillStyle = '#fff';
+  draw(g); out.getContext('2d').drawImage(c, i * S, 0, S, S);
+};
+// Kuvio, jonka ympärillä on tyhjä reuna, jotta hahmot erottuvat toisistaan
+function stamp(g, img, gap = 0) {
+  if (gap) { g.save(); g.globalCompositeOperation = 'destination-out'; for (let a = 0; a < 24; a++) g.drawImage(img, Math.cos(a * Math.PI / 12) * gap, Math.sin(a * Math.PI / 12) * gap); g.restore(); }
+  g.drawImage(img, 0, 0);
+}
+function drawHorse(g, legs, v, rider = true) {
+  const k = S * 4 / v.view, co = Math.cos(v.tilt || 0), si = Math.sin(v.tilt || 0);
+  const px = ([z, y]) => { const a = z, b = y - 1.2; return [(a * co - b * si + (v.dz || 0) - v.cz) * k + S * 2, (v.cy - (a * si + b * co + 1.2 + (v.dy || 0))) * k + S * 2]; };
+  for (const leg of legs) {
+    const p = leg.map(px);
+    for (const [a, b, w] of [[0, 1, .27], [1, 2, .19]]) { g.lineWidth = w * k; g.beginPath(); g.moveTo(...p[a]); g.lineTo(...p[b]); g.stroke(); }
+  }
+  horse.setRider(rider);
+  stamp(g, shape(horse.group, (o) => !inRider(o), v));
+  if (rider) stamp(g, shape(horse.group, (o) => inRider(o) && o.name !== 'Ohjakset', v), 9);
+}
+const line = (g, w, ...p) => { g.lineWidth = w; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.stroke(); };
+const arrow = (g, x, y0, y1) => { const s = Math.sign(y1 - y0); line(g, 34, [x, y0], [x, y1]); line(g, 34, [x - 50, y1 - s * 52], [x, y1], [x + 50, y1 - s * 52]); };
+
+const ride = { cz: .05, cy: 1.62, view: 3.7 };
+cell(0, (g) => drawHorse(g, ST.walk, ride));
+cell(1, (g) => { drawHorse(g, ST.trot, { ...ride, cz: 0, dy: .04 }); line(g, 20, [16, 210], [92, 210]); });
+cell(2, (g) => { drawHorse(g, ST.canter, { ...ride, cz: .1, view: 3.8, tilt: .13, dy: .08 }); line(g, 20, [26, 150], [130, 150]); line(g, 20, [18, 204], [90, 204]); });
+cell(3, (g) => { drawHorse(g, ST.gallop, { ...ride, cz: .02, view: 4.1, dy: .1 }); line(g, 20, [40, 116], [170, 116]); line(g, 20, [18, 164], [140, 164]); line(g, 20, [40, 212], [104, 212]); });
+cell(4, (g) => { drawHorse(g, ST.jump, { ...ride, cz: 0, cy: 1.85, view: 4.9, tilt: .36, dy: .62 }); line(g, 24, [170, 440], [400, 440]); line(g, 24, [190, 400], [190, 500]); line(g, 24, [380, 400], [380, 500]); });
+const mounted = { cz: -.12, cy: 1.6, view: 3.8 };
+cell(5, (g) => { drawHorse(g, ST.stand, mounted); arrow(g, 82, 190, 48); });
+cell(6, (g) => { drawHorse(g, ST.stand, mounted); arrow(g, 82, 48, 190); });
+const pair = { cz: 0, cy: 1.35, view: 4.5, dz: -.72 };
+const person = (g) => { stamp(g, shape(walker.group, () => true, { ...pair, dz: 1.72 }), 9); };
+const rope = (g, ...p) => { g.lineWidth = 15; g.beginPath(); g.moveTo(...p[0]); g.quadraticCurveTo(...p[1], ...p[2]); g.stroke(); };
+cell(7, (g) => { drawHorse(g, ST.stand, { ...pair, dz: -.5 }, false); stamp(g, shape(walker.group, () => true, { ...pair, dz: .1 }), 11); });
+cell(8, (g) => { drawHorse(g, ST.walk, pair, false); person(g); rope(g, [308, 208], [345, 330], [420, 292]); });
+cell(9, (g) => { drawHorse(g, ST.stand, pair, false); person(g); rope(g, [306, 208], [306, 270], [318, 318]); line(g, 17, [350, 60], [400, 110]); line(g, 17, [400, 60], [350, 110]); });
+cell(10, (g) => { drawHorse(g, ST.trot, { ...pair, cz: -.3, view: 4.4 }, false); for (const r of [36, 78, 120]) { g.lineWidth = 24; g.beginPath(); g.arc(512, 40, r, Math.PI * .55, Math.PI * .95); g.stroke(); } });
+document.title = 'valmis';
+</script>

@@ -217,12 +217,19 @@ function pay(cost) {
 // ---------- Näppäimet ----------
 const keys = {};
 let jumpReq = -1e9;
+// Nappien kuvakkeet: assets/ikonit.webp (tools/ikonit.mjs). Järjestys: 0–3 askellajit, 4 hyppy
+const ICON = { up: 5, down: 6, near: 7, lead: 8, release: 9, call: 10 };
+function setIcon(button, index, label) {
+  if (button.getAttribute('aria-label') === label) return;
+  button.setAttribute('aria-label', label);
+  button.querySelector('.ic').style.setProperty('--i', index);
+}
 const GAIT_SEL = ['Kävely', 'Ravi', 'Laukka', 'Kiitolaukka'];
 let gaitSel = 1; // 0 kävely, 1 ravi, 2 laukka, 3 kiitolaukka
 function cycleGait() {
   gaitSel = (gaitSel + 1) % 4;
   const b = document.querySelector('#tGallop');
-  if (b) { b.textContent = GAIT_SEL[gaitSel]; b.style.background = gaitSel >= 2 ? '#f2b84bcc' : ''; }
+  if (b) { setIcon(b, gaitSel, 'Vauhti: ' + GAIT_SEL[gaitSel]); b.style.background = gaitSel >= 2 ? '#b8730ee0' : ''; }
   toast('Vauhti: ' + GAIT_SEL[gaitSel]);
 }
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
@@ -1413,7 +1420,9 @@ function toggleMount() {
 
 let mountMenuUntil = 0;
 function showMountMenu(open) {
-  $('#mmLead span').textContent = foot?.leading ? 'Irrota' : 'Taluta';
+  const lead = foot?.leading ? 'Irrota' : 'Taluta';
+  $('#mmLead span').textContent = lead;
+  setIcon($('#mmLead'), foot?.leading ? ICON.release : ICON.lead, lead);
   $('#mountMenu').hidden = !open;
   mountMenuUntil = performance.now() + 6000;
 }
@@ -1472,8 +1481,8 @@ function mountUp() {
 }
 
 function showMountButton() {
-  const text = !foot ? 'Alas' : foot.leading ? 'Ylös / Irrota' : horseAway() <= MOUNT_REACH ? 'Ylös / Taluta' : 'Kutsu', b = $('#tMount');
-  if (b.textContent !== text) b.textContent = text;
+  const [icon, label] = !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
+  setIcon($('#tMount'), ICON[icon], label);
   if (!$('#mountMenu').hidden && (!foot || menuBuild || horseAway() > MOUNT_REACH || performance.now() > mountMenuUntil)) showMountMenu(false);
 }
 
