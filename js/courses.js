@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { project } from './geo.js';
+import { raceRoute, makeRaceLine } from './race-line.mjs';
 import { RACE_PENALTY, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
 // re = nimi OSM:ssä. fb = arvioitu paikka (lat, lon), jos nimeä ei löydy. demoFb = paikka demoalueella (x, n metreinä).
@@ -243,11 +244,17 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     const m = col.mesh(); if (m) c.group.add(m);
     return c;
   }
+  const drawLine = (c) => {
+    c.route = raceRoute(c.start, c.items, c.finish, (x, n) => world.walkable(x, n, 1.3));
+    if (!c.fixed) { const p = c.route[Math.min(3, c.route.length - 1)]; c.start.h = Math.atan2(p.x - c.start.x, -(p.n - c.start.n)); }   // lähtö langan suuntaan
+    c.group.add(makeRaceLine(c.route, (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity)));
+  };
   for (const def of extraDefs) {
     try {
       const c = buildFixed(def);
       scene.add(c.group);
       c.fences = c.items.filter((o) => o.type === 'fence');
+      drawLine(c);
       list.push(c);
     } catch (e) { console.warn('Harjoitusrata ei rakentunut', def.id, e); }
   }
@@ -261,6 +268,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       if (c) {
         scene.add(c.group);
         c.fences = c.items.filter((o) => o.type === 'fence');
+      drawLine(c);
         list.push(c);
         if (!c.found) console.warn(`[rata] ${def.name}: paikkaa ei löytynyt OSM-nimillä, käytetään arviota`);
       }
