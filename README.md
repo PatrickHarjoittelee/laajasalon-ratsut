@@ -42,7 +42,7 @@ python3 -m http.server 8000
 | M / minikartan painallus | iso kartta: kaikki maamerkit, vedä, zoomaa, napauta paikkaa pikamatkaa varten |
 | L | päivä/oikea valo |
 | T > Varjot | varjot päälle/pois (oletuksena päällä vain tietokoneella) |
-| hiiri (vedä) / rulla | kamera |
+| hiiri (vedä) / rulla, + ja − | kamera ja zoom (kosketuslaitteella nipistys) |
 
 Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 

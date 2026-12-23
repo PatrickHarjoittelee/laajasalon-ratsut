@@ -140,11 +140,27 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const T = 0.5;                                                  // seinän paksuus
   // Katto omana kappaleenaan: se häipyy, kun pelaaja on sisällä
   const roofs = [];
+  // Seinä omana kappaleenaan: se häipyy, kun se jäisi kameran ja ratsastajan väliin. axis = 'x' tai 'n', at = paikallinen paikka
+  let sides = [];
+  const fadeTo = (o, hide, dt) => {
+    const to = hide ? 1 : 0;
+    if (o.open === to) return;
+    o.open = to ? Math.min(1, o.open + dt * 4) : Math.max(0, o.open - dt * 4);
+    o.mesh.visible = o.open < 1; o.mesh.castShadow = o.open < 0.5;
+    o.mesh.material.transparent = o.open > 0; o.mesh.material.opacity = 1 - o.open;
+  };
+  const side = (axis, at, build) => {
+    const rest = C; C = collector(); build();
+    const mesh = C.mesh(); C = rest;
+    mesh.name = 'Seinä'; scene.add(mesh);
+    sides.push({ mesh, axis, at: axis === 'x' ? wx(at) : wn(at), open: 0 });
+  };
   const roof = (x0, n0, x1, n1, sign, build) => {
     const walls = C; C = collector(); build();
     const mesh = C.mesh(); C = walls;
     mesh.name = 'Katto'; scene.add(mesh);
-    roofs.push({ mesh, sign, x0: wx(x0), n0: wn(n0), x1: wx(x1), n1: wn(n1), inside: false, open: 0 });
+    roofs.push({ mesh, sign, x0: wx(x0), n0: wn(n0), x1: wx(x1), n1: wn(n1), inside: false, open: 0, sides });
+    sides = [];
   };
   // eye = kameran paikka maassa: katto on poissa myös silloin, kun se jäisi kameran ja hevosen väliin
   const updateRoofs = (dt, p, eye) => {
@@ -155,12 +171,12 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
         const x = p.x + (eye.x - p.x) * k / 8, n = p.n + (eye.n - p.n) * k / 8;
         r.inside = x > r.x0 - m && x < r.x1 + m && n > r.n0 - m && n < r.n1 + m;
       }
-      const to = r.inside ? 1 : 0;
-      if (r.open === to) continue;
-      r.open = to ? Math.min(1, r.open + dt * 3) : Math.max(0, r.open - dt * 3);
-      r.mesh.visible = r.open < 1; r.sign.visible = r.open < 0.5;
-      r.mesh.material.transparent = r.open > 0; r.mesh.material.opacity = 1 - r.open;
-      r.mesh.castShadow = r.open < 0.5;
+      fadeTo(r, r.inside, dt);
+      r.sign.visible = r.open < 0.5;
+      for (const w of r.sides) {
+        const a = p[w.axis] - w.at, b = eye[w.axis] - w.at;
+        fadeTo(w, r.inside && a * (b + Math.sign(b - a) * 0.8) < 0, dt);
+      }
     }
   };
   // seinä x-suunnassa aukolla [g0,g1] (ovi)
@@ -189,11 +205,13 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const SX0 = -42, SX1 = -10, SN0 = 8, SN1 = 22, SH = 3.5;
   const barn = '#8c2f25', trim = '#f1ece0', DX0 = -30, DX1 = -22;
   R(SX0, SN0, SX1, SN1, 0, 0.1, '#9a8f7e');                       // lattia
-  wallX(SX0, SX1, SN0, SH, barn, DX0, DX1);                       // etuseinä + iso ovi
-  wallX(SX0, SX1, SN1, SH, barn);                                 // takaseinä
-  R(SX0 - T / 2, SN0, SX0 + T / 2, SN1, 0, SH, barn, true);       // päätyseinät
-  R(SX1 - T / 2, SN0, SX1 + T / 2, SN1, 0, SH, barn, true);
-  R(DX0 - 0.25, SN0 - 0.35, DX0 + 0.25, SN0 + 0.35, 0, SH, trim); R(DX1 - 0.25, SN0 - 0.35, DX1 + 0.25, SN0 + 0.35, 0, SH, trim);  // oven pielet
+  side('n', SN1, () => wallX(SX0, SX1, SN1, SH, barn));           // takaseinä
+  side('x', SX0, () => R(SX0 - T / 2, SN0, SX0 + T / 2, SN1, 0, SH, barn, true));   // päätyseinät
+  side('x', SX1, () => R(SX1 - T / 2, SN0, SX1 + T / 2, SN1, 0, SH, barn, true));
+  side('n', SN0, () => {                                          // etuseinä + iso ovi
+    wallX(SX0, SX1, SN0, SH, barn, DX0, DX1);
+    R(DX0 - 0.25, SN0 - 0.35, DX0 + 0.25, SN0 + 0.35, 0, SH, trim); R(DX1 - 0.25, SN0 - 0.35, DX1 + 0.25, SN0 + 0.35, 0, SH, trim);  // oven pielet
+  });
   // pilttuut takaseinää vasten: n 16.5..22 (6 kpl)
   const stallN0 = 16.5, nStall = BOTS.length, sw = (SX1 - SX0 - 4) / nStall, stallX0 = SX0 + 2;
   R(stallX0, stallN0, stallX0 + sw * nStall, SN1, 0.1, 0.22, '#d9c27a');   // olkipeite
@@ -219,8 +237,8 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const HX0 = -4, HX1 = 40, HN0 = 2, HN1 = 24, HH = 5.2, hall = '#d8d2c4', HG0 = 14, HG1 = 22;
   world.addHoofZone?.(wx(HX0), wn(HN0), wx(HX1), wn(HN1), 'dirt');
   R(HX0, HN0, HX1, HN1, 0, 0.1, '#c2ad7d');                       // hiekkakenttä
-  wallX(HX0, HX1, HN0, HH, hall, HG0, HG1); wallX(HX0, HX1, HN1, HH, hall);
-  R(HX0 - T / 2, HN0, HX0 + T / 2, HN1, 0, HH, hall, true); R(HX1 - T / 2, HN0, HX1 + T / 2, HN1, 0, HH, hall, true);
+  side('n', HN0, () => wallX(HX0, HX1, HN0, HH, hall, HG0, HG1)); side('n', HN1, () => wallX(HX0, HX1, HN1, HH, hall));
+  side('x', HX0, () => R(HX0 - T / 2, HN0, HX0 + T / 2, HN1, 0, HH, hall, true)); side('x', HX1, () => R(HX1 - T / 2, HN0, HX1 + T / 2, HN1, 0, HH, hall, true));
   R(HX0, HN0 + 0.3, HG0, HN0 + 0.5, 0, 1.2, '#8d6232'); R(HG1, HN0 + 0.3, HX1, HN0 + 0.5, 0, 1.2, '#8d6232'); R(HX0, HN1 - 0.5, HX1, HN1 - 0.3, 0, 1.2, '#8d6232');  // reunalaudat
   const sign2 = makeLabel('Sisäkenttä'); sign2.scale.set(7, 1.5, 1); sign2.position.set(wx((HG0 + HG1) / 2), gy + HH + 1.3, -wn(HN0 - 0.6)); scene.add(sign2);
   roof(HX0, HN0, HX1, HN1, sign2, () => {
@@ -269,8 +287,6 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   return {
     bots, courseDefs, setAway, site,
     yard: doorYard,
-    // 0 = ulkona, 1 = sisällä katon alla (kamera nousee katsomaan seinien yli)
-    get indoors() { return Math.max(...roofs.map((r) => r.open)); },
     update(dt, player, eye = player) {
       updateRoofs(dt, player, eye);
       if (Math.hypot(player.x - site.cx, player.n - site.cn) > 260) return;
