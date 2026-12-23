@@ -150,7 +150,7 @@ let toastTimer = 0;
 function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.classList.add('show');
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 5000);
 }
 const modal = $('#modal'), card = $('#card');
 let menuBuild = null, menuLive = false;
