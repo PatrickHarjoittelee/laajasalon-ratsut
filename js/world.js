@@ -162,7 +162,6 @@ const KIND_COLOR = {
   allotments: '#8dc06f', brownfield: '#b3a98a', construction: '#b8a98c', pitch: '#c7b777', playground: '#d6c88a', beach: '#ead9a0',
 };
 const KIND_LAYER = { residential: 1, industrial: 1, commercial: 1, retail: 1, farmland: 1, allotments: 1, brownfield: 1, construction: 1, beach: 3, pitch: 4, playground: 4 };
-const PARK_KINDS = new Set(['park', 'garden', 'common', 'village_green', 'recreation_ground', 'nature_reserve', 'grass', 'meadow']);
 
 // Kattomuodot suorakulmaiselle rakennukselle: harja-, aumakatto, pyramidi ja pulpettikatto.
 // o: { shape, rh (kattokorkeus), across (harja poikittain), total (h on kokonaiskorkeus) }. Palauttaa { g, chim, wallH } tai null.
@@ -428,7 +427,6 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const reserve = data.reserve || [];
   const inReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx + 8 && Math.abs(n - r.cn) < r.hn + 8);
   for (const r of reserve) levelArea(r.cx, r.cn, r.hx, r.hn);
-  const parks = data.green.filter((g) => PARK_KINDS.has(g.kind));
 
   // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
   const roadGroups = new Map();
@@ -474,7 +472,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const tint = surface === 'asphalt' ? ({ main: '#c4c6ca', road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
     const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: surface, map: maps.get(surface) });
     if (m) {
-      m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; scene.add(m);
+      m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
       hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, surface, layer, m.position.y);
     }
   }
@@ -546,70 +544,11 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const merged = mergeGeometries(geos, false);
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, map: winTex, side: THREE.DoubleSide });
     const mesh = new THREE.Mesh(merged, mat);
+    mesh.name = 'Talot'; mesh.userData.tiles = 'view';
     mesh.position.y = 0.05;
     mesh.castShadow = true; mesh.receiveShadow = true;
     scene.add(mesh);
     geos.forEach((g) => g.dispose());
-  }
-
-  // ---- Puut ----
-  const rnd = mulberry32(12345);
-  const treePts = [];
-  const scatter = (poly, perM2, cap) => {
-    const a = Math.abs(area(poly));
-    let want = Math.min(cap, Math.floor(a / perM2));
-    let x0 = 1e9, n0 = 1e9, x1 = -1e9, n1 = -1e9;
-    for (const [x, n] of poly) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (n < n0) n0 = n; if (n > n1) n1 = n; }
-    for (let tries = 0; want > 0 && tries < want * 6; tries++) {
-      const x = x0 + rnd() * (x1 - x0), n = n0 + rnd() * (n1 - n0);
-      if (!pip(x, n, poly)) continue;
-      const c = cellOf(x, n);
-      if (c < 0 || blocked[c]) continue;
-      treePts.push([x, n]);
-      want--;
-    }
-  };
-  for (const w of data.wood) scatter(w, 90, 900);
-  for (const p of parks) scatter(p.pts, 700, 120);
-  const MAXT = 9000;
-  const trees = treePts.filter(() => true).slice(0, MAXT).filter(([x, n]) => onLand(x, n) && !inReserve(x, n));
-  if (trees.length) {
-    const trunkG = new THREE.CylinderGeometry(0.15, 0.22, 2, 5); trunkG.translate(0, 1, 0);
-    const crownG = new THREE.ConeGeometry(1.7, 5.5, 6); crownG.translate(0, 4.4, 0);
-    const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: '#6b4a32' }), trees.length);
-    const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshLambertMaterial({ color: '#ffffff' }), trees.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
-    trees.forEach(([x, n], i) => {
-      const k = 0.75 + rnd() * 0.8;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
-      s.set(k, k * (0.9 + rnd() * 0.4), k);
-      p.set(x, 0.05 + heightAt(x, n), -n);
-      m4.compose(p, q, s);
-      trunks.setMatrixAt(i, m4); crowns.setMatrixAt(i, m4);
-      c.setHSL(0.3 + rnd() * 0.06, 0.4 + rnd() * 0.15, 0.2 + rnd() * 0.1);
-      crowns.setColorAt(i, c);
-    });
-    trunks.castShadow = true; crowns.castShadow = true;
-    scene.add(trunks, crowns);
-  }
-
-  // Yksittäiset OSM-puut (katujen ja pihojen lehtipuut)
-  const nodeTrees = (data.trees || []).filter(([x, n]) => { const c = cellOf(x, n); return c >= 0 && !blocked[c] && onLand(x, n) && !inReserve(x, n); });
-  if (nodeTrees.length) {
-    const tG = new THREE.CylinderGeometry(0.14, 0.2, 2.6, 5); tG.translate(0, 1.3, 0);
-    const cG = new THREE.IcosahedronGeometry(2.1, 0); cG.translate(0, 4.4, 0);
-    const tr = new THREE.InstancedMesh(tG, new THREE.MeshLambertMaterial({ color: '#6b4a32' }), nodeTrees.length);
-    const cr = new THREE.InstancedMesh(cG, new THREE.MeshLambertMaterial({ color: '#ffffff' }), nodeTrees.length);
-    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(), col = new THREE.Color();
-    nodeTrees.forEach(([x, n], i) => {
-      const k = 0.8 + rnd() * 0.7;
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.28);
-      sc.set(k, k * (0.85 + rnd() * 0.4), k); ps.set(x, 0.05 + heightAt(x, n), -n);
-      m4.compose(ps, q, sc); tr.setMatrixAt(i, m4); cr.setMatrixAt(i, m4);
-      col.setHSL(0.24 + rnd() * 0.1, 0.45 + rnd() * 0.15, 0.27 + rnd() * 0.12); cr.setColorAt(i, col);
-    });
-    tr.castShadow = true; cr.castShadow = true;
-    scene.add(tr, cr);
   }
 
   // Katulamput
@@ -621,6 +560,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const heads = new THREE.InstancedMesh(hG, new THREE.MeshBasicMaterial({ color: '#ffe9a8' }), lamps.length);
     const m4 = new THREE.Matrix4();
     lamps.forEach(([x, n], i) => { m4.makeTranslation(x, 0.05 + heightAt(x, n), -n); poles.setMatrixAt(i, m4); heads.setMatrixAt(i, m4); });
+    poles.userData.tiles = heads.userData.tiles = 'near';
     scene.add(poles, heads);
   }
 
@@ -665,6 +605,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
         const g = 0.5 + rr() * 0.22; col.setRGB(g, g * (0.97 + rr() * 0.06), g * (0.93 + rr() * 0.08)); rm.setColorAt(i, col);
       });
       rm.castShadow = true; rm.receiveShadow = true;
+      rm.userData.tiles = 'near';
       scene.add(rm);
       // pienet kivet tukevat: estävät kulun vain suurimmat lohkareet
       for (const [x, n, k] of rocks) if (k > 2.2) { colliders.addCircle(x, n, k); const c = cellOf(x, n); if (c >= 0) blocked[c] = 1; }
@@ -720,5 +661,24 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
-  return { walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  // ---- Kasvien paikat (flora.js, grass.js) ----
+  const onRoad = (x, n) => hoofGround.heightAt(x, n) > -Infinity;
+  const flora = {
+    heightAt: (x, n) => heightAt(x, n) + 0.05,
+    // Vapaa maa: ei talossa, vedessä, tallialueella eikä tiellä (room = väli tien reunaan)
+    free: (x, n, room = 0) => {
+      const c = cellOf(x, n);
+      if (c < 0 || blocked[c] || !onLand(x, n) || isWaterPx(x, n) || inReserve(x, n) || onRoad(x, n)) return false;
+      return !(room > 0 && (onRoad(x + room, n) || onRoad(x - room, n) || onRoad(x, n + room) || onRoad(x, n - room)));
+    },
+    // Nurmen väri (0–255) tai null, jos kohdassa ei kasva ruohoa
+    grassAt: (x, n) => {
+      const i = Math.floor(TX(x)), j = Math.floor(TY(n));
+      if (i < 0 || j < 0 || i >= tw || j >= th) return null;
+      const k = (j * tw + i) * 4, r = pix[k], g = pix[k + 1], b = pix[k + 2];
+      if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || colliders.hits(x, n, 0.2)) return null;
+      return [r, g, b];
+    },
+  };
+  return { flora, walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

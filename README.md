@@ -21,6 +21,14 @@ python3 -m http.server 8000
 - Pelitila (hevonen, kolikot, koti, ystävät) tallentuu `localStorage`en. Mitään ei lähetetä palvelimelle.
 - Valo seuraa Helsingin oikeaa auringon asemaa (`L` = aina päivä).
 
+### Kasvit ja kuvan tarkkuus
+
+- Metsät ja pensaikot tulevat OpenStreetMapista, yksittäiset puut lajeineen ja kokoineen sekä pensas- ja kukkaistutukset kaupungin avoimesta datasta (`data/vihrea.json`, päivitys: `node tools/fetch-hel.mjs`). Pihojen ja puistojen harva puusto on arvioitu.
+- Puut ja pensaat eivät kasva teillä, taloissa, radoilla eikä kohteiden edessä. Kameran eteen jäävä puu häipyy.
+- Ruohotupsuja on vain hevosen ympärillä, ja ne häipyvät reunaa kohti.
+- Asetukset > Kuvan tarkkuus: Automaattinen, Kevyt, Normaali tai Tarkka (`js/detail.mjs`). Automaattinen keventää kuvaa, jos peli hidastuu.
+- Tiet, talot ja lamput piirretään ruutuina (`js/tiles.js`), joten näkymän ulkopuoliset osat eivät kuormita.
+
 ### Tiepinnat ja vesi
 
 - Tie käyttää asfalttia, soraa, maapohjaa tai kiveystä OpenStreetMapin `surface`-tiedon mukaan. Vanhoilla kartoilla polut näyttävät soralta ja muut tiet asfaltilta, kunnes pintatieto on mukana seuraavassa kartta-ajossa.
@@ -91,6 +99,7 @@ Kosketusohjaus: joystick, Laukka- ja E-painikkeet sekä valikko. Kameraa käänn
 ## Lähteet ja lisenssit
 
 - Karttadata © OpenStreetMapin tekijät (ODbL).
+- Puut ja istutukset: Helsingin kaupungin puurekisteri ja yleisten alueiden rekisteri, Helsingin kaupunki, CC BY 4.0 (muokattu pelin muotoon).
 - Three.js (MIT) on kopioitu kansioon `vendor/`.
 
 ## Valmiiksi haettu karttadata (suositus julkaisuun)

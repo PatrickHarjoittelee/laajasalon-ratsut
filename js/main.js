@@ -2,6 +2,10 @@
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { buildWorld } from './world.js';
+import { createFlora } from './flora.js';
+import { createGrass } from './grass.js';
+import { splitIntoTiles } from './tiles.js';
+import { DETAIL, LEVELS, defaultLevel, lowerLevel, createFrameWatch } from './detail.mjs';
 import { drawHeadingArrow } from './map-arrow.mjs';
 import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './horse.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
@@ -31,7 +35,7 @@ let S = {
   started: false, name: 'Salama', coat: COATS[0], look: DEFAULT_LOOK, coins: 12,
   stats: { food: 80, water: 80, clean: 70, energy: 100, mood: 70 },
   home: null, bonds: {}, shoes: [], dist: 0, alwaysDay: false,
-  found: [], best: {}, shadows: null, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
+  found: [], best: {}, shadows: null, detail: null, autoDetail: null, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* ei haittaa */ } };
@@ -59,7 +63,13 @@ const esc = (t) => String(t).replace(/[<>&"]/g, '');
 // ---------- Renderöinti ----------
 const canvas = $('#c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.25 : 1.75));
+// Tarkkuus: S.detail = käyttäjän valinta, null = automaattinen (autoDetail muistaa kevennetyn tason)
+if (!LEVELS.includes(S.detail)) S.detail = null;
+if (!LEVELS.includes(S.autoDetail)) S.autoDetail = null;
+const detailLevel = () => S.detail || S.autoDetail || defaultLevel(isTouch);
+const detail = () => DETAIL[detailLevel()];
+let flora = null, grass = null, tiles = null;
+renderer.setPixelRatio(Math.min(devicePixelRatio, detail().pixels));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -126,7 +136,7 @@ function updateLighting() {
   const top = SKY.nightT.clone().lerp(SKY.dayT, d).lerp(SKY.duskT, dusk * 0.3);
   skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.top.value.copy(top);
   scene.background = horizon;
-  scene.fog = new THREE.Fog(horizon, isTouch ? 180 : 250, isTouch ? 900 : 1400);
+  scene.fog = new THREE.Fog(horizon, ...detail().fog);
   const sd = new THREE.Vector3(Math.sin(st.az) * Math.cos(el), Math.sin(el), -Math.cos(st.az) * Math.cos(el));
   lightDir.copy(sd); lightDir.y = Math.max(lightDir.y, 0.3); lightDir.normalize();
   sunSprite.userData.dir = sd;
@@ -138,6 +148,18 @@ function updateLighting() {
   sun.intensity = 0.25 + 1.0 * d;
   const t = new Date().toLocaleTimeString('fi-FI', { timeZone: 'Europe/Helsinki', hour: '2-digit', minute: '2-digit' });
   $('#clock').textContent = S.alwaysDay ? 'Valo: aina päivä' : `Helsingin aika ${t} · aurinko ${Math.round(elDeg)}°`;
+}
+function applyDetail() {
+  renderer.setPixelRatio(Math.min(devicePixelRatio, detail().pixels)); resize();
+  updateLighting();
+  flora?.setDetail(detail()); grass?.setDetail(detail());
+}
+const slowFrames = createFrameWatch();
+function watchSpeed(dt) {
+  if (S.detail || detailLevel() === LEVELS[0] || !slowFrames(dt)) return;
+  S.autoDetail = lowerLevel(detailLevel());
+  applyDetail(); save();
+  toast(`Kuva kevennettiin, jotta peli pysyy sujuvana (${detail().title.toLowerCase()})`);
 }
 function applyShadows() {
   renderer.shadowMap.enabled = !!S.shadows;
@@ -607,6 +629,24 @@ function refreshQuestWorld(dt) {
   if (hud.textContent !== line) hud.textContent = line;
   hud.hidden = !line;
 }
+// Kaupungin puut ja istutukset; ilman tiedostoa kasvit tulevat pelkästä OSM-datasta
+async function loadCityGreen() {
+  try { const r = await fetch('./data/vihrea.json', { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
+}
+function plantWorld(city) {
+  const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
+  for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
+  for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
+    const path = [c.start, ...c.items, c.start].filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.n - a.n) / 4));
+      for (let k = 0; k <= steps; k++) clearings.push([a.x + (b.x - a.x) * k / steps, a.n + (b.n - a.n) * k / steps, 6]);
+    }
+  }
+  flora = createFlora(scene, data, city, world.flora, { clearings, detail: detail() });
+  grass = createGrass(scene, world.flora, detail());
+  tiles = splitIntoTiles(scene);
+}
 function placeHome() {
   if (homeGroup) { scene.remove(homeGroup.group, homeGroup.label, homeGroup.stable.group, homeGroup.stable.label); }
   pois.splice(0, pois.length, ...pois.filter((p) => p.type !== 'home' && p.type !== 'homestable'));
@@ -615,6 +655,7 @@ function placeHome() {
   const hg = makeHome();
   const home = addPoi('home', 'Koti', S.home.x, S.home.n, hg, { r: 12 });
   const sg = makeStable({ wall: '#3d6f8f' });
+  flora?.clear(S.home.x, S.home.n, 11); flora?.clear(S.home.sx, S.home.sn, 11);
   const st = addPoi('homestable', 'Kotitalli', S.home.sx, S.home.sn, sg, { r: 14 });
   st.label.element = null;
   homePoi = home;
@@ -1327,10 +1368,22 @@ function settingsNode() {
   return box;
 }
 
+function openDetailMenu() {
+  const pick = (level) => () => { S.detail = level; if (!level) S.autoDetail = null; applyDetail(); save(); openSettings(); };
+  openMenu(() => ({
+    title: 'Kuvan tarkkuus', sub: 'Kevyempi kuva toimii paremmin vanhoilla laitteilla',
+    items: [
+      { label: `${S.detail ? '' : '✓ '}Automaattinen`, note: 'Valitsee laitteen mukaan ja keventää, jos peli hidastuu', run: pick(null) },
+      ...LEVELS.map((level) => ({ label: `${S.detail === level ? '✓ ' : ''}${DETAIL[level].title}`, note: DETAIL[level].note, run: pick(level) })),
+      { label: '← Asetukset', run: openSettings },
+    ],
+  }));
+}
 function openSettings() {
   openMenu(() => ({
     title: 'Asetukset', sub: 'Äänet ja kuva', node: settingsNode(),
     items: [
+      { label: `🌳 Kuvan tarkkuus: ${S.detail ? detail().title.toLowerCase() : `automaattinen (${detail().title.toLowerCase()})`}`, note: 'Puut, pensaat, ruoho ja näkyvyys', run: openDetailMenu },
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
       ...(S.home ? [
@@ -1921,7 +1974,7 @@ function beginGame() {
 let last = performance.now(), saveT = 0, hudT = 0, netT = 5;
 function loop(now) {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  const frame = (now - last) / 1000, dt = Math.min(0.05, frame); last = now;
   if (started) {
     updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround());
     hudT += dt; saveT += dt;
@@ -1931,6 +1984,12 @@ function loop(now) {
     if (!updatePois.warned && !exhausted && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
+  if (flora) {
+    const at = started ? player : { x: camera.position.x, n: -camera.position.z };
+    flora.update(at, { x: camera.position.x, n: -camera.position.z }); grass.update(at, now / 1000);
+    tiles.update(at.x, at.n, detail().fog[1]);
+    if (started) watchSpeed(frame);
+  }
   renderer.render(scene, camera);
 }
 
@@ -1938,6 +1997,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {
+    const cityGreen = params.has('demo') ? null : loadCityGreen();
     data = await loadData(status, { forceDemo: params.has('demo') });
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
@@ -1947,11 +2007,14 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
+    status('Istutetaan puut ja pensaat…');
+    await new Promise((r) => setTimeout(r, 0));
+    plantWorld(await cityGreen);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get flora() { return flora; }, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);
