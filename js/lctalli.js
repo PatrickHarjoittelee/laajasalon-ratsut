@@ -220,7 +220,6 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const outCount = { outdoor: 0, indoor: 0 };
   for (const b of bots) {
     const sp = stallPos(b.i);
-    const plate = makeLabel(b.name); plate.scale.set(3.4, 0.74, 1); plate.position.set(wx(sp.lx), gy + 2.55, -wn(stallN0 - 0.3)); scene.add(plate);
     if (b.where === 'stall') {
       const h = botHorse(b, false); h.group.position.set(wx(sp.lx), gy + 0.2, -wn(sp.ln)); h.group.rotation.y = 0; h.animate(0, 0.016); scene.add(h.group);
       b.stall = h;
