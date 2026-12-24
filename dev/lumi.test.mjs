@@ -78,3 +78,34 @@ test('idle, special moves, bots, walking, and interrupted actions',()=>{
     w.dispose();
   }
 });
+
+test('saddle layers follow the barrel on both sides and use its skin weights',async()=>{
+  const {horseSurface}=await import('../js/lumi-model.js');
+  const {Color}=await import('three');
+  const look=decodeLook(7);
+  const surface=tacked=>horseSurface(BREEDS[7],look,'#80391e','#141414','#bb4422',tacked);
+  const bare=surface(false), saddled=surface(true);
+  const {position:p,color,skinWeight,skinIndex}=saddled.attributes;
+  const skin=bare.attributes.position;
+  const samples=[0,0];
+  const palette=['#105866','#bb4422','#dfa553'].map(s=>new Color(s));
+  for(let i=0;i<p.count;i++){
+    const v=new Vector3().fromBufferAttribute(p,i);
+    if(Math.abs(v.x)<.245 || v.y<1.28 || v.y>1.55 || Math.abs(v.z)>.4) continue;
+    if(!palette.some(c=>Math.abs(color.getX(i)-c.r)<1e-6 && Math.abs(color.getY(i)-c.g)<1e-6)) continue;
+    const r=Math.hypot(v.x,v.y-1.25);
+    for(let j=0;j<skin.count;j++){
+      if(skin.getZ(j)!==v.z || Math.sign(skin.getX(j))!==Math.sign(v.x)) continue;
+      const d=r-Math.hypot(skin.getX(j),skin.getY(j)-1.25);
+      if(skin.getY(j)<1.25 || Math.abs(skin.getX(j)-v.x*(1-d/r))>1e-6) continue;
+      assert.ok(d>.0029 && d<.0091,'flap must be within 9 mm of the base mesh');
+      for(const attr of [skinWeight,skinIndex]) {
+        const original=attr===skinWeight?bare.attributes.skinWeight:bare.attributes.skinIndex;
+        for(let k=0;k<4;k++) assert.equal(attr.getComponent(i,k),original.getComponent(j,k));
+      }
+      samples[Number(v.x>0)]++;break;
+    }
+  }
+  assert.ok(samples.every(n=>n>80),String(samples));
+  bare.dispose();saddled.dispose();
+});

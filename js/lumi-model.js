@@ -1,3 +1,4 @@
+import { fitSaddle } from './saddle.mjs';
 // Coordinates in metres, +z forward. One read-only source mesh for all saves.
 import * as T from 'three';
 import data from '../assets/lumi.mjs';
@@ -17,7 +18,7 @@ function unpack(source) {
   return { points, faces:new Uint16Array(bytes(source.indices).buffer),
     palette:source.palette.map(hex => new T.Color('#'+hex)) };
 }
-const horse = unpack(data.horse), rider = unpack(data.rider);
+const horse = fitSaddle(unpack(data.horse)), rider = unpack(data.rider);
 const white = new T.Color('#fff6de');
 const clamp = x => Math.max(0, Math.min(1,x));
 
