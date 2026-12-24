@@ -25,3 +25,8 @@ test('approach carries raised bridge height onto land gradually',()=>{
  const t=makeTrack([{x:0,n:0},{x:90,n:0}],(x)=>({y:x>=45?8:0,raised:x>=45,sea:x>=45}));
  assert.ok(t.samples.every((p,i)=>!i||Math.abs(p.y-t.samples[i-1].y)<=0.271));
 });
+test('track support samples the pavement beneath both rails, not only the centreline',()=>{
+ const world={heightAt:()=>1,isSea:()=>false,roadHeightAt:(x,n)=>x<-.45&&x>-.7&&Math.abs(n)<.6?1.38:-Infinity};
+ const surface=trackSurface(world,0,0,0,1);
+ assert.ok(surface.y>=1.5-1e-8);
+});

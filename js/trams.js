@@ -7,7 +7,7 @@ import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 const mat=(color)=>new THREE.MeshLambertMaterial({color, side:THREE.DoubleSide});
 const green=mat('#337a43'), cream=mat('#efc940'), white=mat('#f3f5ef'), windowMat=mat('#183b4b'), black=mat('#34393a'), roof=mat('#a3a7a5');
 const frontLight = new THREE.MeshBasicMaterial({color:'#fff8ca'}), tailLight = new THREE.MeshBasicMaterial({color:'#d43a26'});
-const bedMat=mat('#999895'), railMat=mat('#b9c3c6'), bridgeMat=mat('#a1a5a6');
+const bedMat=mat('#777977'), grooveMat=mat('#383c3d'), railMat=mat('#d6dfe2'), bridgeMat=mat('#a1a5a6');
 function box(w,h,l,m,x=0,y=0,z=0){
   const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,l),m); b.position.set(x,y,z); return b;
 }
@@ -65,7 +65,7 @@ export function createTrams(scene,world,enabled=true){
     const nodes=route.latLon.map(([lat,lon])=>project(lat,lon));
     return {...makeTrack(nodes,(...args)=>trackSurface(world,...args)),line:route.line,direction:route.direction};
   });
-  const bed=[],rails=[],bridge=[],bridgeSides=[],wire=[],poles=[],piers=[],seen=new Set(),poleCells=new Set(),pierCells=new Set(),cells=new Map();
+  const bed=[],grooves=[],rails=[],bridge=[],bridgeSides=[],wire=[],poles=[],piers=[],seen=new Set(),poleCells=new Set(),pierCells=new Set(),cells=new Map();
   // GTFS directional shapes share sections across lines 11 and 12; draw each segment once.
   const tag=p=>Math.round(p.x*4)+','+Math.round(p.n*4);
   for(const t of tracks)for(let i=1;i<t.samples.length;i++){
@@ -73,7 +73,12 @@ export function createTrams(scene,world,enabled=true){
     const id=[tag(a),tag(b)].sort().join(';');
     if(seen.has(id))continue;seen.add(id);
     ribbonInto(bed,a,b,0,2.55,-0.07);
-    for(const offset of [-0.5,0.5])ribbonInto(rails,a,b,offset,0.115);
+    for(const offset of [-0.5,0.5]){
+      // Dark rail flangeway, clean bright head above it. More legible at
+      // phone resolution than a thin grey band on grey asphalt.
+      ribbonInto(grooves,a,b,offset,0.25,-0.025);
+      ribbonInto(rails,a,b,offset,0.13,0.035);
+    }
     if(a.raised&&b.raised){
       ribbonInto(bridge,a,b,0,3.2,-0.21);
       for(const off of [-1.6,1.6]){
@@ -95,7 +100,7 @@ export function createTrams(scene,world,enabled=true){
     }
     for(const p of [a,b]){const k=Math.floor(p.x/8)+','+Math.floor(p.n/8);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(p);}
   }
-  surfaceMesh(scene,bed,bedMat,'Raitiotien pohja');surfaceMesh(scene,rails,railMat,'Raitiokiskot');surfaceMesh(scene,bridge,bridgeMat,'Raitiotiesilta');
+  surfaceMesh(scene,bed,bedMat,'Raitiotien pohja');surfaceMesh(scene,grooves,grooveMat,'Raitiokiskojen urat');surfaceMesh(scene,rails,railMat,'Raitiokiskot');surfaceMesh(scene,bridge,bridgeMat,'Raitiotiesilta');
   surfaceMesh(scene,bridgeSides,bridgeMat,'Raitiotiesillan reunat');
   surfaceMesh(scene,wire,black,'Raitiotien ajolangat');
   const matrix=new THREE.Matrix4(), position=new THREE.Vector3(), rotation=new THREE.Quaternion(), scale=new THREE.Vector3(), axis=new THREE.Vector3(0,1,0);
