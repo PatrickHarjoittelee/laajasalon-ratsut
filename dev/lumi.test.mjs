@@ -1,0 +1,80 @@
+import { registerHooks } from 'node:module';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier === 'three') return next(new URL('../vendor/three.module.js', import.meta.url).href, context);
+  if (specifier.startsWith('three/addons/')) {
+    return next(new URL('../vendor/addons/' + specifier.slice('three/addons/'.length), import.meta.url).href, context);
+  }
+  return next(specifier, context);
+}});
+const { createHorse, createWalker, BREEDS, encodeLook, decodeLook } = await import('../js/lumi.js');
+const { Vector3 } = await import('three');
+const { botHorse, BOTS } = await import('../js/lctalli.js');
+
+test('each stable ID round-trips and binds an independent horse and rider',()=>{
+  assert.equal(BREEDS.length,8);
+  const sizes=new Set();
+  for (const [breed,B] of BREEDS.entries()) {
+    const appearance={breed,face:2,socks:2,mane:3,pat:2,body:3};
+    const look=encodeLook(appearance);
+    assert.deepEqual(decodeLook(look),appearance);
+    for(const body of ['girl','boy']) {
+      const h=createHorse({look,riderLook:{body}});
+      assert.equal(h.breed,B.name);
+      const mesh=h.group.getObjectByProperty('isSkinnedMesh',true);
+      assert.equal(mesh.skeleton.bones.length,18);
+      sizes.add(mesh.parent.scale.toArray().join(','));
+      const rider=h.group.getObjectByName('Ratsastaja'), reins=h.group.getObjectByName('Ohjakset');
+      assert.ok(rider && reins);
+      for(const on of [false,true]) {
+        h.setRider(on);
+        assert.equal(rider.visible,on);assert.equal(reins.visible,on);
+        assert.equal(h.group.getObjectByName('Rider').children.find(o=>o.isMesh).visible,on);
+        assert.equal(mesh.visible,true);
+      }
+      h.group.position.set(11,2,37);h.group.rotation.y=1.2;
+      for(const [speed,air,vy,clip] of [[0,0,0,'Lepo'],[2,0,0,'Kaynti'],[6,0,0,'Ravi'],[12,0,0,'Laukka'],[18,0,0,'Kiitolaukka'],[13,1,7,'Estehyppy'],[13,1,0,'Estehyppy'],[13,1,-7,'Estehyppy']]) {
+        for(let i=0;i<14;i++) h.animate(speed,1/60,air,vy,()=>.035);
+        assert.equal(h.action,clip);
+        h.group.updateMatrixWorld(true);
+        assert.ok(h.leadRing(new Vector3()).toArray().every(Number.isFinite));
+        if(air) assert.ok(Math.abs(h.group.getObjectByName('Body').position.y-1.36)<.005);
+        for(let i=0;i<mesh.geometry.attributes.position.count;i+=83)
+          assert.ok(mesh.getVertexPosition(i,new Vector3()).toArray().every(Number.isFinite));
+        const p=reins.geometry.attributes.position;
+        for(const [i,sign] of [-1,1].entries()) {
+          const hand=rider.localToWorld(new Vector3(sign*.126*(body==='boy'?1.12:1),1.918,.257));
+          const bit=h.group.getObjectByName('Head').localToWorld(new Vector3(sign*.107,-.264,.4));
+          for(const [k,target] of [[i*p.count/2,hand],[(i+1)*p.count/2-4,bit]]) {
+            const center=new Vector3();
+            for(let j=0;j<4;j++)center.add(new Vector3().fromBufferAttribute(p,k+j));
+            assert.ok(reins.localToWorld(center.multiplyScalar(.25)).distanceTo(target)<1e-5);
+          }
+        }
+      }
+      h.dispose();
+    }
+  }
+  assert.equal(sizes.size,8);
+});
+test('idle, special moves, bots, walking, and interrupted actions',()=>{
+  const h=botHorse(BOTS[0],false);
+  assert.equal(h.group.getObjectByName('Ratsastaja'),undefined);
+  for(let i=0;i<560;i++)h.animate(0,1/60);
+  assert.equal(h.action,'Laidunnus');
+  for(const name of ['Pystyyn','Ravistelu','Laidunnus']) {
+    h.play(name);h.animate(0,.05);assert.equal(h.action,name);
+    h.animate(2,.05);assert.equal(h.action,'Kaynti');
+  }
+  h.dispose();
+  for(const body of ['girl','boy']) {
+    const w=createWalker({riderLook:{body}});
+    for(const pose of [null,'sit','cook','eat']) {
+      w.animate(1,.1,true,pose);
+      assert.ok(w.leadHand(new Vector3()).toArray().every(Number.isFinite));
+    }
+    w.dispose();
+  }
+});

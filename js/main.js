@@ -10,7 +10,7 @@ import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
 import { DETAIL, LEVELS, defaultLevel, lowerLevel, createFrameWatch } from './detail.mjs';
 import { drawHeadingArrow } from './map-arrow.mjs';
-import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './horse.js';
+import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './lumi.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
@@ -867,7 +867,7 @@ function spawnFriends(poi) {
   toast(`${friends.map((f) => f.name).join(', ')} odottaa kioskilla 👋`);
 }
 function clearFriends() {
-  for (const f of friends) { scene.remove(f.horse.group, f.label); if (lc) lc.setAway(f.name, false); }
+  for (const f of friends) { scene.remove(f.horse.group, f.label); f.horse.dispose(); if (lc) lc.setAway(f.name, false); }
   friends = [];
 }
 
@@ -1004,7 +1004,7 @@ function nearestPoi(x, n) {
   for (const p of pois) { const d = Math.hypot(p.x - x, p.n - n); if (d < bd) { bd = d; best = p; } }
   return best;
 }
-function dropRemote(c, r) { scene.remove(r.horse.group, r.label); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
+function dropRemote(c, r) { scene.remove(r.horse.group, r.label); r.horse.dispose(); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
 function showBubble(r, text) {
   if (r.bubble) scene.remove(r.bubble);
   const b = makeLabel(text, { accent: '#35d0ff' }); b.scale.set(10, 2.2, 1);
@@ -1263,7 +1263,7 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '') {
     rt.texture.colorSpace = THREE.SRGBColorSpace;
     prev = { sc, cam, rt, buf: new Uint8Array(W * Hh * 4), horse: null };
   }
-  if (prev.horse) { prev.sc.remove(prev.horse.group); prev.horse.group.traverse((o) => { o.geometry?.dispose(); }); }
+  if (prev.horse) { prev.sc.remove(prev.horse.group); prev.horse.dispose(); }
   prev.horse = createHorse({ coat, look, withRider: !!riderLook, riderLook });
   if (riderLook) {
     const focus = prev.horse.riderFocus;
@@ -1570,6 +1570,12 @@ function openMainMenu() {
         { label: '📍 Hae kotiosoite', run: () => addressMenu() },
       ] : []),
       { label: '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
+      ...(!foot && !player.swim && !courses?.active && horse ? [
+        { label: '🐎 Nouse takajaloille', run: () => {
+          if (player.y>0 || Math.abs(player.v)>=.4) return toast('Pysähdy ensin');
+          closeMenu();horse.play('Pystyyn');
+        } },
+      ] : []),
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
       ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
     ],
@@ -1625,7 +1631,7 @@ function rebuildHorse() {
   clearQuestCharm();
   if (horse) {
     scene.remove(horse.group);
-    horse.group.traverse((o) => o.geometry?.dispose());
+    horse.dispose();
   }
   horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider });
   scene.add(horse.group);

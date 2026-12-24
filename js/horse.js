@@ -42,6 +42,10 @@ export const BREEDS = [
     scale: 0.90, bw: 0.87, bh: 0.93, bl: 1.76, H: 0.79, lw: 0.205, nL: 0.80, nw: 0.46, nA: 0.58,
     hw: 0.32, hh: 0.39, hl: 0.69, hA: 0.42, mw: 0.14, ml: 1.0, tw: 0.19, tl: 0.8, tA: -0.30,
     feather: 0, fore: 0.6, ear: 0.10, riderK: .95, maneStyle: 'upright', example: { coat: '#b9783a', mane: 2, face: 0, socks: 0, body: 3, pat: 0 } },
+  { name: 'Puoliverinen', info: 'Urheilullinen ratsu, jolla on tasapainoinen rakenne ja joustava askel',
+    scale: 1, bw: .78, bh: .86, bl: 1.84, H: .94, lw: .18, nL: .93, nw: .4, nA: .54,
+    hw: .3, hh: .37, hl: .7, hA: .4, mw: .13, ml: .92, tw: .2, tl: .93, tA: -.33,
+    feather: 0, fore: .94, ear: .11, riderK: 1, example: { coat: '#80391e', mane: 1, face: 1, socks: 1, body: 0, pat: 0 } },
 ];
 export const FACE_NAMES = ['Ei merkkiä', 'Tähti', 'Raita', 'Leveä raita'];
 export const SOCK_NAMES = ['Ei sukkia', 'Takasukat', 'Neljä sukkaa'];
@@ -69,7 +73,7 @@ const WHITE = '#f4f1ea';
 
 // ---------- Sulavat muodot: osat kerätään ja yhdistetään yhdeksi meshiksi per liikkuva ryhmä ----------
 const matV = new THREE.MeshLambertMaterial({ vertexColors: true });
-function parts() {
+export function parts() {
   const list = [];
   const add = (g, color, o = {}) => {
     const pos = g.attributes.position, n = pos.count, col = new Float32Array(n * 3);
@@ -208,77 +212,7 @@ function riderUpper(R, riderLook, colors, rider) {
   R.G(new THREE.TubeGeometry(smile, 10, .0045, 5, false), lip);
   R.E(.024,.005,.006,skinShade.clone().lerp(new THREE.Color('#bc796f'),.30),0,2.754,faceZ(0,2.754),nb);
 
-  if (riderLook) {
-    const hair = colors.hairColor;
-    const length = ({ crop:.065, short:.125, medium:.27, long:.41, extra:.57 })[riderLook.hairLength] || .125;
-    const style = riderLook.hairStyle;
-    const solid = { belly: false };
-    const close = ['buzz','undercut','swept'].includes(style);
-    const hanging = style === 'bob' ? Math.min(length,.24) : length;
-    // Helmets remain part of the riding outfit. Nape, side locks and hairline
-    // are intentionally visible below the brim on both body types.
-    const shortLength = style==='buzz' ? .055 : .10;
-    R.E(.18, close ? shortLength : hanging*.65, .072, hair, 0, 2.84-(close ? .035 : hanging*.46), -.139, solid);
-    if(style==='tied' || style==='braid' || style==='bun' || style==='pigtails') {
-      const locks = style==='pigtails' ? [-1,1] : [0];
-      for(const sign of locks) {
-        const x=sign*.15, z=sign ? -.105 : -.17;
-        if(style==='bun') {
-          R.E(.085,.075,.075,hair,x,2.83,z-.045,solid);
-          R.E(.059,.047,.03,hair,x,2.84,z-.095,solid);
-        } else if(style==='braid') {
-          const count=Math.max(3,Math.round(length/.048));
-          for(let j=0;j<count;j++) R.E(.043-j/count*.017,.035,.038-j/count*.014,hair, (j%2 ? -.017:.017),2.835-j*.046,z-.035,solid);
-          R.E(.026,.015,.025,'#cc9f7c',0,2.835-count*.046,z-.034,solid);
-        } else {
-          R.E(.055,.027,.05,'#c99075',x,2.824,z,solid);
-          R.G(hairLock([[x,2.83,z],[x+sign*.06,2.78,z-.08],[x+sign*.09,2.83-length*.72,z-.12],[x+sign*.04,2.81-length,z-.1]],.088),hair);
-        }
-      }
-    } else for(const sign of [-1,1]) {
-      const len=close ? shortLength : hanging;
-      R.E(close ? .035 : .055,len*.66,.084,hair,sign*.165,2.86-len*.42,-.017,solid);
-      if(style==='wavy' || style==='curly') {
-        const count=Math.max(2,Math.round(len/.075));
-        for(let i=0;i<count;i++) {
-          const t=i/count;
-          R.E(style==='curly' ? .061 : .054,.052,.061,hair,sign*(.169+Math.sin(i*2.9)*.026),2.85-t*len,.018,solid);
-        }
-        if(style==='curly') for(let i=0;i<5;i++) {
-          R.E(.037,.042,.036,hair,(i-2)*.054,2.941+Math.sin(i*2)*.012,.186,solid);
-        }
-      }
-      if(style==='bob') R.E(.054,.045,.086,hair,sign*.154,2.86-len*.68,.003,solid);
-      if(style==='undercut') {
-        // Close side fade ends higher than the swept cut, leaving the ears clear.
-        R.E(.027,.039,.036,new THREE.Color(hair).lerp(skinShade,.17),sign*.177,2.905,.066,solid);
-      }
-      if(style==='buzz') R.E(.021,.036,.034,hair,sign*.178,2.902,.064,solid);
-      if(style==='swept') {
-        // The asymmetrical side fringe extends beneath the helmet brim.
-        const end=sign===1 ? 2.877 : 2.912;
-        R.G(hairLock([[sign*.126,2.956,.158],[sign*.158,2.928,.194],[sign*.174,2.913,.151],[sign*.17,end,.127]],.056),hair);
-      }
-    }
-    if (style === 'fringe' || style === 'swept' || style === 'undercut') {
-      const count=style==='fringe'?5:4;
-      for(let i=0;i<count;i++) {
-        const x=(i-(count-1)/2)*.054, y=2.946-i*.012;
-        R.G(hairLock([[x,2.978,.169],[x+.037,2.952,.217],[x+.035,y,.224],[x+.024,y-.024,.199]],style==='fringe' ? .038 : .031),hair);
-      }
-    }
-    if (['clear','sun'].includes(riderLook.glasses)) {
-      const dark = riderLook.glasses === 'sun';
-      for (const sign of [-1, 1]) {
-        const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
-        frame.scale(1.13, 0.78, 1);
-        R.G(frame, colors.glasses, sign * 0.073, 2.876, 0.231);
-        R.X(0.016, 0.016, 0.12, colors.glasses, sign * 0.146, 2.88, 0.159);
-        if (dark) R.E(0.066, 0.043, 0.011, '#32273b', sign * 0.073, 2.876, 0.231, solid);
-      }
-      R.X(0.032, 0.015, 0.016, colors.glasses, 0, 2.887, 0.239);
-    }
-  }
+  riderAccessories(R, riderLook, colors, skinShade);
   const hel = new THREE.SphereGeometry(0.23, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2);
   const helmet = colors?.helmet ?? '#222831';
   R.G(hel, helmet, 0, 2.925, 0.03);
@@ -297,15 +231,16 @@ function riderUpper(R, riderLook, colors, rider) {
 }
 
 // Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
-export function createWalker({ riderLook = null, riderColor = null, rider = '#3b6ea5' } = {}) {
+export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5' } = {}) {
   const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   const group = new THREE.Group(), body = new THREE.Group();
   group.name = 'Ratsastaja jalan';
   group.add(body);
   const FEET = 1.06;                       // istuvan mallin korkeus, johon seisovan jalkapohjat tulevat
   const T = parts();
-  const { shirt, skin, sw, nb, pants, shirtPattern, pantsPattern } = riderUpper(T, riderLook, colors, rider);
-  const torso = T.mesh(); torso.position.y = -FEET; body.add(torso);
+  const upper = torsoModel || riderUpper(T, riderLook, colors, rider);
+  const { shirt, skin, sw, nb, pants, shirtPattern, pantsPattern } = upper;
+  const torso = torsoModel ? torsoModel.mesh : T.mesh(); torso.position.y = -FEET; body.add(torso);
   const boot = colors?.boots ?? '#3a2a20', sole = new THREE.Color(boot).multiplyScalar(.69);
   const swing = (x, y, z, build) => {
     const g = new THREE.Group(), P = parts();
@@ -320,7 +255,8 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
     P.E(.087, .025, .159, sole, 0, KNEE - .863, .06, nb);
     g.add(P.mesh()); g.position.y = -KNEE; leg.add(g); return g;
   });
-  const arms = [-1, 1].map((sign) => swing(sign * .33 * sw, 2.52, .03, (P) => {
+  const arms = [-1, 1].map((sign) => swing(sign * (torsoModel ? .23 : .33) * sw, 2.52, .03, (P) => {
+    if (torsoModel) garment(P,.094,.1,.095,shirt,0,-.015,0,shirtPattern,nb);
     garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
     garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
     P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
@@ -839,3 +775,77 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   };
 }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+export function riderAccessories(R, riderLook, colors, skinShade) {
+  if (riderLook) {
+    const hair = colors.hairColor;
+    const length = ({ crop:.065, short:.125, medium:.27, long:.41, extra:.57 })[riderLook.hairLength] || .125;
+    const style = riderLook.hairStyle;
+    const solid = { belly: false };
+    const close = ['buzz','undercut','swept'].includes(style);
+    const hanging = style === 'bob' ? Math.min(length,.24) : length;
+    // Helmets remain part of the riding outfit. Nape, side locks and hairline
+    // are intentionally visible below the brim on both body types.
+    const shortLength = style==='buzz' ? .055 : .10;
+    R.E(.18, close ? shortLength : hanging*.65, .072, hair, 0, 2.84-(close ? .035 : hanging*.46), -.139, solid);
+    if(style==='tied' || style==='braid' || style==='bun' || style==='pigtails') {
+      const locks = style==='pigtails' ? [-1,1] : [0];
+      for(const sign of locks) {
+        const x=sign*.15, z=sign ? -.105 : -.17;
+        if(style==='bun') {
+          R.E(.085,.075,.075,hair,x,2.83,z-.045,solid);
+          R.E(.059,.047,.03,hair,x,2.84,z-.095,solid);
+        } else if(style==='braid') {
+          const count=Math.max(3,Math.round(length/.048));
+          for(let j=0;j<count;j++) R.E(.043-j/count*.017,.035,.038-j/count*.014,hair, (j%2 ? -.017:.017),2.835-j*.046,z-.035,solid);
+          R.E(.026,.015,.025,'#cc9f7c',0,2.835-count*.046,z-.034,solid);
+        } else {
+          R.E(.055,.027,.05,'#c99075',x,2.824,z,solid);
+          R.G(hairLock([[x,2.83,z],[x+sign*.06,2.78,z-.08],[x+sign*.09,2.83-length*.72,z-.12],[x+sign*.04,2.81-length,z-.1]],.088),hair);
+        }
+      }
+    } else for(const sign of [-1,1]) {
+      const len=close ? shortLength : hanging;
+      R.E(close ? .035 : .055,len*.66,.084,hair,sign*.165,2.86-len*.42,-.017,solid);
+      if(style==='wavy' || style==='curly') {
+        const count=Math.max(2,Math.round(len/.075));
+        for(let i=0;i<count;i++) {
+          const t=i/count;
+          R.E(style==='curly' ? .061 : .054,.052,.061,hair,sign*(.169+Math.sin(i*2.9)*.026),2.85-t*len,.018,solid);
+        }
+        if(style==='curly') for(let i=0;i<5;i++) {
+          R.E(.037,.042,.036,hair,(i-2)*.054,2.941+Math.sin(i*2)*.012,.186,solid);
+        }
+      }
+      if(style==='bob') R.E(.054,.045,.086,hair,sign*.154,2.86-len*.68,.003,solid);
+      if(style==='undercut') {
+        // Close side fade ends higher than the swept cut, leaving the ears clear.
+        R.E(.027,.039,.036,new THREE.Color(hair).lerp(skinShade,.17),sign*.177,2.905,.066,solid);
+      }
+      if(style==='buzz') R.E(.021,.036,.034,hair,sign*.178,2.902,.064,solid);
+      if(style==='swept') {
+        // The asymmetrical side fringe extends beneath the helmet brim.
+        const end=sign===1 ? 2.877 : 2.912;
+        R.G(hairLock([[sign*.126,2.956,.158],[sign*.158,2.928,.194],[sign*.174,2.913,.151],[sign*.17,end,.127]],.056),hair);
+      }
+    }
+    if (style === 'fringe' || style === 'swept' || style === 'undercut') {
+      const count=style==='fringe'?5:4;
+      for(let i=0;i<count;i++) {
+        const x=(i-(count-1)/2)*.054, y=2.946-i*.012;
+        R.G(hairLock([[x,2.978,.169],[x+.037,2.952,.217],[x+.035,y,.224],[x+.024,y-.024,.199]],style==='fringe' ? .038 : .031),hair);
+      }
+    }
+    if (['clear','sun'].includes(riderLook.glasses)) {
+      const dark = riderLook.glasses === 'sun';
+      for (const sign of [-1, 1]) {
+        const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
+        frame.scale(1.13, 0.78, 1);
+        R.G(frame, colors.glasses, sign * 0.073, 2.876, 0.231);
+        R.X(0.016, 0.016, 0.12, colors.glasses, sign * 0.146, 2.88, 0.159);
+        if (dark) R.E(0.066, 0.043, 0.011, '#32273b', sign * 0.073, 2.876, 0.231, solid);
+      }
+      R.X(0.032, 0.015, 0.016, colors.glasses, 0, 2.887, 0.239);
+    }
+  }
+}
