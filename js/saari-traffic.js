@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SAARI_PILOT, saariTrafficRoutes, trafficPose, trafficClock } from './saari-traffic-paths.mjs';
 
 // Small original low-poly models, merged by actor material to keep the pilot
-// cheap on touch devices. None are added to the world's collision structure.
+// cheap on touch devices. Moving contacts are resolved in traffic-contact.mjs.
 function builder(material) {
   const pieces=[];
   function add(g,color,x=0,y=0,z=0,rx=0,ry=0,rz=0){
@@ -17,6 +17,7 @@ function builder(material) {
   return {
     box:(w,h,l,c,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>add(new THREE.BoxGeometry(w,h,l),c,x,y,z,rx,ry,rz),
     ell:(w,h,l,c,x=0,y=0,z=0,rx=0,ry=0,rz=0)=>{const g=new THREE.SphereGeometry(1,10,7);g.scale(w,h,l);add(g,c,x,y,z,rx,ry,rz);},
+    ring:(r,t,c)=>add(new THREE.TorusGeometry(r,t,6,24),c,0,0,0,0,Math.PI/2),
     cylinder:(r,h,c,x,y,z,rx=0,ry=0,rz=0)=>add(new THREE.CylinderGeometry(r,r,h,12),c,x,y,z,rx,ry,rz),
     mesh(){const g=mergeGeometries(pieces,false);pieces.forEach(g=>g.dispose());return new THREE.Mesh(g,material);}
   };
@@ -62,10 +63,89 @@ function makeCar(color) {
   }
   g.name='Saaren auto';g.visible=false;
   return {group:g,material:mat,height:.31,animate(dt,speed,pitch,roll){
-    for(const w of wheels)w.rotation.x-=speed*dt/.29;
+    for(const w of wheels)w.rotation.x+=speed*dt/.29;
     body.rotation.x=pitch;body.rotation.z=roll;
   }};
 }
+function makeBus(dir) {
+  const mat=material(), g=new THREE.Group(), body=new THREE.Group(), P=builder(mat);
+  const blue=dir>0?'#1373ac':'#166887', glass='#193648', trim='#f6f1df';
+  P.box(2.42,2.52,10.4,trim,0,1.66,0);
+  P.box(2.45,.82,10.44,blue,0,.79,0);
+  P.box(2.34,.14,10.2,blue,0,2.95,0);
+  P.box(1.7,.18,3.8,'#c7cfd1',0,3.09,-1.7);
+  for(const s of [-1,1]){
+    P.box(2.21,1.21,.06,glass,0,2.02,5.22*s);
+    P.box(2.18,.26,.07,'#20272b',0,2.76,5.22*s);
+    for(let i=0;i<8;i++)P.box(.052,1.09,1.09,glass,s*1.214,1.96,4.2-i*1.2);
+    for(const z of [-5.24,5.24])P.box(.38,.16,.06,z>0?'#fff5b4':'#e84032',s*.83,.78,z);
+    P.box(.15,.36,.25,'#25323c',s*1.33,2.24,4.85);
+  }
+  for(const z of [4.24,-.58]) for(const side of [-.26,.26])
+    P.box(.07,2.03,.48,glass,-1.226,1.48,z+side);
+  // Amber route number 8 on the destination panel.
+  for(const y of [2.67,2.76,2.85])P.box(.17,.025,.02,'#ffb335',0,y,5.27);
+  for(const x of [-.08,.08])P.box(.025,.20,.02,'#ffb335',x,2.76,5.27);
+  for(const x of [-1.12,1.12])for(const z of [-3.23,3.23]){
+    P.cylinder(.48,.28,'#222932',x,.48,z,0,0,Math.PI/2);
+    P.cylinder(.267,.30,'#adb5b8',x,.48,z,0,0,Math.PI/2);
+  }
+  body.add(P.mesh());g.add(body);g.name='Saaren bussi';g.visible=false;
+  return {kind:'bus',group:g,material:mat,animate(dt,speed,pitch,roll){
+    body.rotation.x=pitch;body.rotation.z=roll;
+  }};
+}
+
+function makeCyclist(dir) {
+  const mat=material(),g=new THREE.Group(), P=builder(mat);
+  const jacket=dir>0?'#ec6831':'#7e59ba',frame='#13aeaa',skin='#c98e68',dark='#232a3d';
+  function bar(a,b,r,color,x=0){
+    const y=b[0]-a[0],z=b[1]-a[1];
+    P.cylinder(r,Math.hypot(y,z),color,x,(a[0]+b[0])/2,(a[1]+b[1])/2,Math.atan2(z,y));
+  }
+  const rear=[.335,-.55],fork=[.895,.39],seat=[.94,-.17],crank=[.36,0];
+  for(const [a,b] of [[rear,seat],[rear,crank],[crank,seat],[seat,fork],[crank,fork],[fork,[.335,.55]],[fork,[1.06,.46]]])bar(a,b,.026,frame);
+  P.box(.16,.055,.24,dark,0,.946,-.17);
+  P.box(.55,.038,.045,dark,0,1.06,.46);
+  P.ell(.16,.115,.16,dark,0,1.03,-.15);
+  P.ell(.18,.29,.135,jacket,0,1.257,0,.52);
+  P.ell(.125,.14,.123,skin,0,1.59,.195);
+  P.ell(.145,.097,.16,'#f8cb3d',0,1.675,.19);
+  P.box(.232,.044,.032,dark,0,1.59,.30);
+  for(const s of [-1,1]){
+    bar([1.414,.108],[1.21,.21],.057,jacket,s*.165);
+    bar([1.21,.21],[1.06,.46],.046,skin,s*.165);
+  }
+  g.add(P.mesh());g.name='Saaren pyöräilijä';g.visible=false;
+  const wheels=[-.55,.55].map(z=>{
+    const wheel=new THREE.Group(),w=builder(mat);
+    w.ring(.31,.025,dark);
+    for(let i=0;i<6;i++)w.box(.011,.62,.011,'#a8b7c2',0,0,0,i*Math.PI/6);
+    wheel.add(w.mesh());wheel.position.set(0,.335,z);g.add(wheel);return wheel;
+  });
+  const legs=[-1,1].map(s=>{
+    const limb=()=>{const p=builder(mat);p.cylinder(.063,1,dark,0,0,0);const m=p.mesh();g.add(m);return m;};
+    const shoe=builder(mat);shoe.ell(.06,.046,.115,'#edf2ea',0,0,0);
+    const foot=shoe.mesh();g.add(foot);
+    return {s,upper:limb(),lower:limb(),foot};
+  });
+  function segment(m,x,y,z,Y,Z){
+    m.position.set(x,(y+Y)/2,(z+Z)/2);m.rotation.x=Math.atan2(Z-z,Y-y);m.scale.y=Math.hypot(Y-y,Z-z);
+  }
+  let phase=0;
+  return {kind:'bike',group:g,material:mat,animate(dt,speed){
+    phase+=dt*speed*1.4;
+    for(const w of wheels)w.rotation.x+=dt*speed/.335;
+    for(const {s,upper,lower,foot} of legs){
+      const x=s*.112,y=.41+s*.145*Math.cos(phase),z=s*.145*Math.sin(phase);
+      const dy=y-1.03,dz=z+.15,d=Math.hypot(dy,dz),k=Math.sqrt(Math.max(0,.415**2-d*d/4))/d;
+      const ky=(1.03+y)/2+dz*k,kz=(z-.15)/2-dy*k;
+      segment(upper,x,1.03,-.15,ky,kz);segment(lower,x,ky,kz,y,z);
+      foot.position.set(x,y,z+.03);
+    }
+  }};
+}
+
 function makePed(i) {
   const mat=material(), g=new THREE.Group(), body=new THREE.Group();g.add(body);
   const shirts=['#c85b46','#2c6687','#8d6a9c','#57855d','#d5aa45','#444d60'];
@@ -123,7 +203,7 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
   const routes=saariTrafficRoutes(data,world), actors=[];
   function add(route,dir,side,speed,offset,actor,car=false) {
     if(!route)return;
-    const o={route,dir,side,speed,offset,...actor,car};
+    const o={route,dir,side,speed,offset,kind:car?'car':'pedestrian',...actor,car};
     scene.add(o.group);actors.push(o);
   }
   if(routes.road) {
@@ -131,8 +211,12 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
     const cycle=routes.road.length/speed+4;
     for(const dir of [-1,1])for(let i=0;i<(lite?1:2);i++)
       add(routes.road,dir,1.55,speed,cycle*(i/2+(dir===1?.26:.12)),makeCar(['#9b3b38','#d2d7dd','#395d83','#63774c'][(dir===1?2:0)+i]),true);
+    // A quarter-cycle gap keeps buses separated from cars on both lanes.
+    for(const dir of [-1,1])
+      add(routes.road,dir,1.55,speed,cycle*(dir===1?.51:.37),makeBus(dir));
   }
   if(routes.foot) {
+    for(const dir of [-1,1]) add(routes.foot,dir,.79,4.4,(routes.foot.length/4.4+4)*(dir===1?.41:.76),makeCyclist(dir));
     const speed=1.35,cycle=routes.foot.length/speed+4;
     for(const dir of [-1,1])for(let i=0;i<(lite?2:3);i++)
       add(routes.foot,dir,.37,speed,cycle*(i/(lite?2:3)+(dir===1?.22:.08)),makePed((dir===1?3:0)+i));
@@ -148,9 +232,9 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
       const t=trafficClock(a.route.length,time,a.speed,a.offset), p=trafficPose(a.route,t.travel,a.dir,a.side);
       const h=poseHeight(world,p);
       let pitch=0,roll=0,ok=h!==null;
-      if(ok&&a.car){
+      if(ok&&(a.car||a.kind==='bus')){
         // Keep both axles and outside wheels on drawn road support.
-        const axle=1.22,half=.8,y=[];
+        const bus=a.kind==='bus',axle=bus?3.23:1.22,half=bus?1.12:.8,y=[];
         for(const z of [-axle,axle])for(const x of [-half,half])
           y.push(poseHeight(world,{x:p.x+p.dx*z+p.dn*x,n:p.n+p.dn*z-p.dx*x}));
         ok=y.every(v=>v!==null);

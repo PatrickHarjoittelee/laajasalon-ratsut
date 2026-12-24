@@ -72,7 +72,8 @@ test('actual actors move, use supported roads only, cull away from Saari and rem
   };
   const scene=new Scene(), traffic=createSaariTraffic(scene,world,data);
   assert.equal(traffic.actors.filter(a=>a.car).length,4);
-  assert.equal(traffic.actors.filter(a=>!a.car).length,6);
+  for(const kind of ['bus','bike'])assert.equal(traffic.actors.filter(a=>a.kind===kind).length,2);
+  assert.equal(traffic.actors.filter(a=>a.kind==='pedestrian').length,6);
   traffic.update(.05,{x:36,n:1116});
   const visible=traffic.actors.filter(a=>a.group.visible);
   assert(visible.some(a=>a.car)&&visible.some(a=>!a.car));
@@ -89,7 +90,7 @@ test('actual actors move, use supported roads only, cull away from Saari and rem
   traffic.update(.05,{x:500,n:1116});
   assert(traffic.actors.every(a=>!a.group.visible));
   const lite=createSaariTraffic(new Scene(),world,data,{lite:true});
-  assert.equal(lite.actors.length,6);
+  assert.equal(lite.actors.length,10);
   const demo=createSaariTraffic(new Scene(),world,{demo:true,roads:data.roads});
   assert.equal(demo.actors.length,0);
   const unsupported=createSaariTraffic(new Scene(),{...world,roadHeightAt:()=>-Infinity},data);

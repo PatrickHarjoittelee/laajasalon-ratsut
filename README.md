@@ -104,8 +104,15 @@ Paikallinen testipalvelin: `node dev/mock-api.js` (osoite `http://localhost:8790
 
 Kosketusohjaus: joystick, Laukka- ja E-painikkeet sekä valikko. Kameraa käännetään vetämällä näytöstä. Pikselitiheys ja näkyvyysetäisyys on kevennetty kosketuslaitteilla.
 
-### Saaren elävä koepätkä
-Kauppakeskus Saaren itäpuolen noin 125 metrin oikeilla tie- ja kävelytieosuuksilla kulkee pelillisiä autoja ja käveleviä ihmisiä. Autoilla on omat ajosuunnan mukaiset kaistat, jalankulkijat kulkevat erillisellä jalkakäytävällä. Liikenne seuraa piirrettyä tienpintaa, näkyy vain lähellä koepätkää ja on mobiilissa kevennetty. Kyseessä ei ole oikea liikennetieto eikä liikenteeseen voi törmätä. Pelialueen muut tiet ja hevosen fysiikka eivät muutu.
+### Liikenne ja hevosen hoito
+
+Kauppakeskus Saaren itäpuolella kulkee autoja ja busseja noin 125 metrin tieosuudella. Viereisellä väylällä liikkuu jalankulkijoita ja pyöräilijöitä. Raitiovaunut kulkevat omilla reiteillään.
+
+- Jos hevonen osuu jalankulkijaan tai pyöräilijään, menetät 100 pelirahaa osumaa kohti. Saldo voi laskea nollaan.
+- Väistä bussia ja raitiovaunua. Henkilöauton voit pelissä ylittää hyppäämällä tai laskeutua sen katolle ja hypätä uudelleen.
+- Törmäys bussiin, raitiovaunuun tai autoon ilman hyppyä tyhjentää hevosen kaikki viisi mittaria. Ratsastaja siirtyy automaattisesti taluttamaan hevosta.
+- Seuraa minikartan keltaista viivaa kioskille, kauppaan tai tallille. Taluta hevonen perille asti ja paina E, niin saat maksutta täydet voimat. Nouse takaisin ratsaille tavalliseen tapaan. Jos köysi irtoaa, palaa hevosen luo ja valitse Taluta.
+- Lepo, pikamatka ja sivun lataaminen uudelleen eivät ohita hoitotarvetta.
 
 ## Lähteet ja lisenssit
 
