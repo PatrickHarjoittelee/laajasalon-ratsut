@@ -17,7 +17,7 @@ test('every drawn rail is above the real road/terrain including near Saari; tili
  const data=appendWest(read('laajasalo.json'),west), e=read('elevation.json'), bytes=readFileSync(new URL('../data/elevation.bin',import.meta.url));
  data.elev=extendElevation({...e,vals:new Int16Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))},west);
  data.built=read('rakennettu.json');data.reserve=[planLcTalli(data)];
- data.fences=read('fences.json').fences;
+ data.fences=read('fences.json').fences;data.marine=read('marinas.json');
  const scene=new THREE.Scene(),world=buildWorld(scene,data,{lite:true});
  const trams=createTrams(scene,world,true);
  assert.equal(trams.tracks.length,4);assert.equal(trams.vehicles.length,4);
