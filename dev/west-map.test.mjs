@@ -47,6 +47,27 @@ test('expanded real world builds, finds playable land and preserves collision ge
   const {x,n}=project(lat,lon);assert.ok(world.onLand(x,n));const free=world.findFree(x,n,120,.5);
   assert.ok(free&&world.walkable(free.x,free.n,.5));assert.ok(world.heightAt(free.x,free.n)>=0.05);
  }
+ // All actual window/door bands remain above the terrain. Test every
+ // façade triangle's vertices and centre in the rendered geometry, which
+ // includes the mesh's existing 5 cm vertical offset.
+ const {OPENINGS}=await import('../js/built.mjs');
+ const houses=scene.children.find(o=>o.name==='Talot');
+ assert.ok(houses);
+ const hp=houses.geometry.attributes.position, hf=houses.geometry.attributes.facade;
+ let facadeFaces=0,minClearance=Infinity;
+ for(let i=0;i<hp.count;i+=3) {
+   if(hf.getX(i)%OPENINGS.length===0)continue;
+   facadeFaces++;
+   let x=0,n=0,y=0;
+   for(let j=i;j<i+3;j++){
+     const px=hp.getX(j),pn=-hp.getZ(j),py=hp.getY(j)+houses.position.y;
+     minClearance=Math.min(minClearance,py-world.heightAt(px,pn));
+     x+=px/3;n+=pn/3;y+=py/3;
+   }
+   minClearance=Math.min(minClearance,y-world.heightAt(x,n));
+ }
+ assert.ok(facadeFaces>20000);
+ assert.ok(minClearance>.20,'window/door band buried by terrain: '+minClearance);
  const sea=project(60.1737,24.973);assert.ok(world.isSea(sea.x,sea.n));assert.ok(!world.walkable(sea.x,sea.n));
  const saari=project(60.1793,25.0514);assert.ok(world.findFree(saari.x,saari.n));
  // On the combined actual map, find a connected lane from end to end of

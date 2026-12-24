@@ -1,5 +1,6 @@
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
+import { foundationProfile, foundationDatum } from './building-foundations.mjs';
 import { buildNamedBridges, bridgeInterior } from './bridges.js';
 import { buildMapFences } from './map-fences-render.js';
 import { buildMarinas } from './marinas.js';
@@ -368,16 +369,17 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
   }
   let terrainGeo = null;
-  const heightAt = (x, n) => {
-    if (!E) return 0;
+  const sampleTerrain = (values, x, n) => {
     const fx = (x - W.minX) / T, fy = (n - W.minN) / T;
     let i = Math.floor(fx), j = Math.floor(fy);
     i = Math.max(0, Math.min(NX - 2, i)); j = Math.max(0, Math.min(NZ - 2, j));
     const ax = Math.max(0, Math.min(1, fx - i)), ay = Math.max(0, Math.min(1, fy - j)), k = j * NX + i;
     // Sama kolmiojako kuin maastoverkossa (a,b,c / b,d,c), jotta tiet, hevonen ja maa ovat täsmälleen samalla pinnalla
-    if (ax + ay <= 1) return TH[k] + ax * (TH[k + 1] - TH[k]) + ay * (TH[k + NX] - TH[k]);
-    return TH[k + NX + 1] + (1 - ax) * (TH[k + NX] - TH[k + NX + 1]) + (1 - ay) * (TH[k + 1] - TH[k + NX + 1]);
+    if (ax + ay <= 1) return values[k] + ax * (values[k + 1] - values[k]) + ay * (values[k + NX] - values[k]);
+    return values[k + NX + 1] + (1 - ax) * (values[k + NX] - values[k + NX + 1]) + (1 - ay) * (values[k + 1] - values[k + NX + 1]);
   };
+  const heightAt = (x,n) => E ? sampleTerrain(TH,x,n) : 0;
+  const drawnHeightAt = (x,n) => sampleTerrain(meshY,x,n);
   {
     const pos = new Float32Array(NX * NZ * 3), uv = new Float32Array(NX * NZ * 2), idx = new Uint32Array((NX - 1) * (NZ - 1) * 6);
     for (let j = 0; j < NZ; j++) {
@@ -551,10 +553,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
       if (pts.length < 3) continue;
       const sa = area(pts), ccw = sa > 0, ar = Math.abs(sa);
-      // maasto: talo istuu alimpaan kulmaan, kivijalka jatkuu alas rinteen yli
-      let gmin = 1e9, gmax = -1e9;
-      for (const [x, n] of pts) { const g = heightAt(x, n); if (g < gmin) gmin = g; if (g > gmax) gmax = g; }
-      const style = westStyle(b, houseStyle(b, known.get(b), ar), gmin);
+      // Rakennus seuraa pohjan todellista korkeinta maastokohtaa, myös
+      // pitkien seinien välissä. Kivijalka sulkee rinteen eikä peitä ikkunoita.
+      const profile = foundationProfile(pts, heightAt, {minX:W.minX,minN:W.minN,step:T}, drawnHeightAt);
+      // Towers have fixed surveyed top elevations, while standard buildings
+      // retain their storeys above the split-level foundation.
+      const style = westStyle(b, houseStyle(b, known.get(b), ar), profile.high + .05);
       const wallC = new THREE.Color((style.west ? style.color : b.wc || style.color)).multiplyScalar(0.94 + 0.12 * hashId(b.id));
       // katto ensin: kattomuoto voi muuttaa seinän korkeutta (OSM:n height = kokonaiskorkeus)
       const roofColor = style.west ? style.roofColor : b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
@@ -562,18 +566,23 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const top = rg ? rg.wallH : style.h;
       const y0 = b.mh && top - b.mh > 2 ? b.mh : 0;
       const floors = Math.max(1, Math.min(style.floors, Math.round((top - y0) / 2.2)));
-      const base = y0 ? y0 : gmax - gmin > 1.2 ? 0.25 : gmax - gmin + 0.25;      // lattia kivijalan päällä
+      const datum = foundationDatum(profile, y0);
+      const base = y0 || .25;      // julkisivun alin rivi on maan yläpuolella
       const lengths = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
       const longest = Math.max(...lengths), doors = lengths.filter((l) => l >= 2.4);
       const front = lengths.indexOf(style.type === 'autotalli' && ar < 45 && doors.length ? Math.min(...doors) : longest);
-      const rowH = (top - base) / floors, G = (y) => y + gmin;
+      const rowH = (top - base) / floors, G = (y) => y + datum;
       const width = style.type === 'kauppa' || style.type === 'halli' ? 4 : 3.2;
       const entries = [];
       for (let i = 0; i < pts.length; i++) {
         const p = pts[i], q = pts[(i + 1) % pts.length], len = lengths[i];
         if (len < 0.3) continue;
         const dx = (q[0] - p[0]) / len, dn = (q[1] - p[1]) / len, nx = ccw ? dn : -dn, nz = ccw ? dx : -dx;
-        quad(p, q, G(y0 ? y0 : -0.3), G(base), nx, nz, 1, 1, PLINTH, blank);
+        // The entire skirt reaches below the exact minimum ground height
+        // along this edge, so the terrain clips its visible lower edge.
+        // This is a continuous slope-fitted foundation without adding
+        // hundreds of thousands of hidden triangles or filling underpasses.
+        if (!y0) quad(p,q,profile.edges[i].reduce((low,v)=>Math.min(low,v.bottom),Infinity),G(base),nx,nz,1,1,PLINTH,blank);
         const count = Math.max(1, Math.round(len / width)), at = (k) => [p[0] + dx * len * k / count, p[1] + dn * len * k / count];
         const cells = len < 1.7 ? { ground: ['umpi'], upper: ['umpi'] } : westWallCells(style,count,{ front: i === front }) || wallCells(style, count, { front: i === front, long: len > longest * 0.6, seed: b.id + i });
         for (const [row, lo, hi, rows] of [[cells.ground, base, base + rowH, 1], [cells.upper, base + rowH, top, floors - 1]]) {
@@ -602,7 +611,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
         cg.rotateX(-Math.PI / 2);
         parts.push(paint(plain(cg), roofColor));
       }
-      for (const g of parts) { g.translate(0, gmin, 0); geos.push(g); }
+      for (const g of parts) { g.translate(0, datum, 0); geos.push(g); }
     } catch { /* ohitetaan */ }
   }
   if (quads.pos.length) {
