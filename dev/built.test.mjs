@@ -24,7 +24,7 @@ test('tie vaihtaa pintaa oikeassa kohdassa eikä katkea, lyhyet aukot täyttyvä
 test('kaupungin pinta voittaa, tuntematon metsäpolku on maata ja jokaisella pinnalla on kuvio ja ääni', () => {
   assert.equal(roadSurface({ kind: 'path', surface: 'dust', city: true }), 'dust');
   assert.equal(roadSurface({ kind: 'path', wild: true }), 'dirt');
-  assert.equal(roadStyle('main', 'asphalt'), 'lane'); assert.equal(roadStyle('path', 'asphalt'), 'walk'); assert.equal(roadStyle('road', 'asphalt'), 'asphalt');
+  assert.equal(roadStyle('main', 'asphalt'), 'lane'); assert.equal(roadStyle('path', 'asphalt'), 'walk'); assert.equal(roadStyle('road', 'asphalt'), 'street'); assert.equal(roadStyle('minor', 'asphalt'), 'asphalt');
   for (const s of Object.keys(HOOF_SOUND)) for (const kind of ['main', 'path']) assert.ok(TILE_LENGTH[roadStyle(kind, s)], s);
 });
 test('valtaosa pelin taloista löytyy kaupungin rekisteristä, ja kaikki tyypit ovat edustettuina', () => {

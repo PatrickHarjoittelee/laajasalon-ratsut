@@ -83,14 +83,14 @@ export function planLcTalli(data) {
           if (hit(waters, x, n)) conflict += 12;
           if (roadHit(x, n)) conflict += 1;
           const h = eAt(x, n);
-          if (E && h < 0.6) conflict += 15;                 // meri tai aivan rantaviiva
+          if (E && h < 1.5) conflict += 15;                 // meri tai aivan rantaviiva
           if (h < hmin) hmin = h; if (h > hmax) hmax = h;
         }
       }
-      const score = conflict + (hmax - hmin) * 1.5 + r * 0.04;
+      const score = conflict + (hmax - hmin) * 0.3 + r * 0.04;          // tontti tasoitetaan, joten loiva rinne kelpaa
       if (!best || score < best.score) best = { cx, cn, score };
     }
-    if (best && best.score < 1 + r * 0.04) break;
+    if (best && best.score < 2 + r * 0.04) break;
   }
   return { cx: best.cx, cn: best.cn, hx: FOOT.hx, hn: FOOT.hn, tag: 'lc' };
 }

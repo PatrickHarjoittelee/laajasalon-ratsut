@@ -4,6 +4,7 @@ import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
+import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions } from './road-shape.mjs';
 import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
 import { GRID, SURFACES, decodeGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
 import { facadeLayer, facadeMaterial } from './facades.js';
@@ -63,9 +64,10 @@ function fillMesh(polys, color, y, layer) {
   return mesh;
 }
 
-function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
+// skirts: siltojen reunapalkit kerätään tähän
+function ribbonMesh(lines, color, y, layer, gh = null, surface = null, skirts = null) {
   const pos = [], idx = [], uv = surface ? [] : null;
-  for (let { pts, w } of lines) {
+  for (let { pts, w, deck } of lines) {
     if (pts.length < 2) continue;
     if (gh) { // tihennetään, jotta tie seuraa maastoa
       const dense = [pts[0]];
@@ -77,7 +79,7 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
     }
     const base = pos.length / 3;
     const hw = w / 2;
-    let distance = 0;
+    let distance = 0, last = null;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
@@ -87,7 +89,14 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null) {
       const nx = -dn, nn = dx;
       // Reunat seuraavat maastoa erikseen: tie ei jää vaakasuoraksi rinteessä ilmaan tai maan alle, ja hevonen kulkee tien pinnalla
       const x1 = p[0] + nx * hw, n1 = p[1] + nn * hw, x2 = p[0] - nx * hw, n2 = p[1] - nn * hw;
-      const y1 = gh ? gh(x1, n1) + 0.04 : 0, y2 = gh ? gh(x2, n2) + 0.04 : 0;
+      const g1 = gh ? gh(x1, n1) : 0, g2 = gh ? gh(x2, n2) : 0, dy = deck ? deckAt(deck, p[0], p[1]) : -Infinity;
+      const y1 = gh ? Math.max(g1, dy) + 0.04 : 0, y2 = gh ? Math.max(g2, dy) + 0.04 : 0;
+      const side = skirts && dy > Math.min(g1, g2) + 0.3 ? [[x1, y1, -n1], [x2, y2, -n2]] : null;
+      if (side && last) for (const s of [0, 1]) {
+        const [ax, ay, az] = last[s], [bx, by, bz] = side[s], t = y + 0.02, u = y - 0.75;
+        skirts.push(ax, ay + t, az, bx, by + t, bz, bx, by + u, bz, ax, ay + t, az, bx, by + u, bz, ax, ay + u, az);
+      }
+      last = side;
       pos.push(x1, y1, -n1, x2, y2, -n2);
       if (uv) {
         if (i) distance += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]);
@@ -255,13 +264,17 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   for (const w of data.water) markPoly(w);
 
   // ---- Maa ja meri ----
+  // Rantaviivan renkaista puuttuu manner, jonka viiva jatkuu kartan ulkopuolelle. Kaupungin korkeusmallista leivottu maa-alue täydentää sen.
   const hasLand = data.land.length > 0;
+  const landCells = hasLand && data.elev?.land ? decodeGrid(data.elev.land) : null;
+  const paintLand = (ctx, fill) => { if (!landCells) return; ctx.fillStyle = fill; for (let j = 0; j < GRID.h; j++) for (let i = 0; i < GRID.w;) { let k = i; while (k < GRID.w && landCells[j * GRID.w + k]) k++; if (k > i) ctx.fillRect(i, j, k - i, 1); i = k + 1; } };
   const landBoxes = data.land.map((r) => {
     let x0 = 1e9, n0 = 1e9, x1 = -1e9, n1 = -1e9;
     for (const [x, n] of r) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (n < n0) n0 = n; if (n > n1) n1 = n; }
     return { r, x0, n0, x1, n1 };
   });
   const inLandArea = (x, n) => {
+    if (landCells) { const i = Math.floor((x - W.minX) / GRID.step), j = Math.floor((W.maxN - n) / GRID.step); if (i >= 0 && j >= 0 && i < GRID.w && j < GRID.h && landCells[j * GRID.w + i]) return true; }
     if (!hasLand) return true;
     for (const b of landBoxes) if (x >= b.x0 && x <= b.x1 && n >= b.n0 && n <= b.n1 && pip(x, n, b.r)) return true;
     return false;
@@ -276,6 +289,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const tpoly = (pts, fill) => { tx.beginPath(); pts.forEach(([x, n], i) => (i ? tx.lineTo(TX(x), TY(n)) : tx.moveTo(TX(x), TY(n)))); tx.closePath(); tx.fillStyle = fill; tx.fill(); };
   tx.fillStyle = '#3f86b0'; tx.fillRect(0, 0, tw, th);
   if (hasLand) data.land.forEach((r) => tpoly(r, '#8fb872')); else { tx.fillStyle = '#8fb872'; tx.fillRect(0, 0, tw, th); }
+  paintLand(tx, '#8fb872');
   const greens = data.green.filter((g) => KIND_COLOR[g.kind]).sort((a, b) => (KIND_LAYER[a.kind] ?? 2) - (KIND_LAYER[b.kind] ?? 2));
   for (const g of greens) tpoly(g.pts, KIND_COLOR[g.kind]);
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
@@ -311,7 +325,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 4;
   groundTex.wrapS = groundTex.wrapT = THREE.ClampToEdgeWrapping;
 
-  // ---- Korkeusmalli ja maastomesh (20 m ruudukko) ----
+  // ---- Korkeusmalli ja maastomesh ----
   const E = data.elev;
   const eAt = (x, n) => {
     if (!E) return 0;
@@ -321,7 +335,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const ax = Math.max(0, Math.min(1, fx - i)), ay = Math.max(0, Math.min(1, fy - j)), k = j * E.w + i, v = E.vals;
     return ((v[k] * (1 - ax) + v[k + 1] * ax) * (1 - ay) + (v[k + E.w] * (1 - ax) + v[k + E.w + 1] * ax) * ay) * E.unit;
   };
-  const T = 25;
+  const T = 12.5;
   const NX = Math.ceil((tw * TS) / T) + 1, NZ = Math.ceil((th * TS) / T) + 1;
   const TH = new Float32Array(NX * NZ);     // pelin maanpinta (>= 0.05)
   const meshY = new Float32Array(NX * NZ);  // piirrettävä pinta (meri uppoaa)
@@ -392,6 +406,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     };
     const terrain = new THREE.Mesh(tg, tmat);
     terrain.receiveShadow = true;
+    terrain.name = 'Maasto'; terrain.userData.tiles = 'view';
     scene.add(terrain);
     terrainGeo = tg;
   }
@@ -429,6 +444,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const fieldAt = (x, n) => (fields ? HOOF_SOUND[SURFACES[fields[Math.floor(TY(n)) * GRID.w + Math.floor(TX(x))]]] : null);
   const hoofGround = makeHoofGround((x, n) => fieldAt(x, n) || (beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass'));
   // LC - Tallin alueelta jätetään tiet ja polut pois (talli ja kentät ovat niiden päällä)
+  const decks = bridgeDecks(data.roads, heightAt, (x, n) => x > W.minX && x < W.maxX && n > W.minN && n < W.maxN && isWaterPx(x, n));
+  const crossing = nearIndex(junctions(data.roads.filter((r) => r.kind !== 'path')));
+  const skirts = [];
   const insideReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx && Math.abs(n - r.cn) < r.hn);
   const roadPieces = (road) => {
     if (!reserve.length) return [road];
@@ -453,14 +471,16 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const layer = road.kind === 'path' ? grids.foot : grids.drive;
     return splitBySurface(road, (x, n) => usable(surfaceAt(layer, x, n)));
   };
-  for (const road of data.roads.flatMap(roadPieces).flatMap(surfaced)) {
+  const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, crossing) : [road]);
+  const pieces = data.roads.map((r) => (decks.has(r) ? { ...r, deck: decks.get(r) } : r)).flatMap(roadPieces).flatMap(surfaced).flatMap(lined);
+  for (const road of pieces) {
     const surface = roadSurface(road);
-    const key = road.kind + ':' + surface;
-    if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, lines: [] });
+    const key = road.kind + ':' + surface + (road.plain ? ':risteys' : '');
+    if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, plain: road.plain, lines: [] });
     roadGroups.get(key).lines.push(road);
   }
-  for (const { surface, kind, lines } of roadGroups.values()) {
-    const style = roadStyle(kind, surface);
+  for (const { surface, kind, plain, lines } of roadGroups.values()) {
+    const style = plain ? surface : roadStyle(kind, surface);
     if (!maps.has(style)) {
       const w = lite ? 128 : 256, h = w * 2;
       const texture = new THREE.DataTexture(roadTile(style, w, h), w, h);
@@ -475,11 +495,16 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
     const [y, layer] = ({ minor: [0.08, 6], road: [0.09, 7], main: [0.1, 8], path: [0.12, 9] })[kind] || [0.08, 6];
     const tint = surface === 'asphalt' ? ({ road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
-    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: style, map: maps.get(style) });
+    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: style, map: maps.get(style) }, skirts);
     if (m) {
       m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
       hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer, m.position.y);
     }
+  }
+
+  if (skirts.length) {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(skirts, 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, lam('#a7a49b')); m.name = 'Sillat'; m.castShadow = true; scene.add(m);
   }
 
   // ---- Rakennukset: tyyppi, julkisivu, kerrokset ja ikä kaupungin rekisteristä (built.mjs), kuviot facades.js ----
@@ -634,7 +659,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // Vesi, jossa voi uida: sama maski, jolla vedenpinta piirretään. Siltojen kohdalla ollaan sillalla, ylängön lammet jäävät esteiksi.
   const hillPonds = data.water.filter((w) => Math.max(...w.map(([x, n]) => heightAt(x, n))) > 2);
   const isPond = (x, n) => hillPonds.some((w) => pip(x, n, w));
-  const inWater = (x, n) => isWaterPx(x, n) && hoofGround.heightAt(x, n) === -Infinity;
+  const inWater = (x, n, limit) => isWaterPx(x, n) && hoofGround.heightAt(x, n, limit) === -Infinity;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     for (const f of fine) if (!(r < f[4]) && x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
@@ -665,6 +690,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const poly = (pts, fill) => { cx.beginPath(); pts.forEach(([x, n], i) => (i ? cx.lineTo(X(x), Y(n)) : cx.moveTo(X(x), Y(n)))); cx.closePath(); cx.fillStyle = fill; cx.fill(); };
   cx.fillStyle = '#3f86b0'; cx.fillRect(0, 0, mc.width, mc.height);
   if (hasLand) data.land.forEach((r) => poly(r, '#8fb872')); else { cx.fillStyle = '#8fb872'; cx.fillRect(0, 0, mc.width, mc.height); }
+  cx.save(); cx.scale(GRID.step / MINI_S, GRID.step / MINI_S); paintLand(cx, '#8fb872'); cx.restore();
   data.green.forEach((g) => poly(g.pts, KIND_COLOR[g.kind] || '#a9d38a'));
   data.wood.forEach((w) => poly(w, '#5f9a5a'));
   data.water.forEach((w) => poly(w, '#3f86b0'));

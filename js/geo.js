@@ -354,10 +354,10 @@ export async function loadData(setStatus, { forceDemo = false } = {}) {
 // Korkeusmalli (data/elevation.bin, tools/bake-elevation.py): 10 m ruudukko, desimetrejä. Puuttuessa maasto on tasainen.
 export async function loadElevation() {
   try {
-    const m = await (await fetch('data/elevation.json')).json();
-    const buf = await (await fetch('data/elevation.bin')).arrayBuffer();
+    const m = await (await fetch('data/elevation.json', { cache: 'no-cache' })).json();
+    const buf = await (await fetch('data/elevation.bin', { cache: 'no-cache' })).arrayBuffer();
     const vals = new Int16Array(buf);
     if (vals.length !== m.w * m.h) return null;
-    return { minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, vals };
+    return { minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, land: m.land, vals };
   } catch { return null; }
 }

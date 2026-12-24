@@ -18,10 +18,10 @@ export function roadSurface(road) {
 }
 // Mille alustalle kavio kuulostaa
 export const HOOF_SOUND = Object.freeze({ asphalt: 'asphalt', red: 'asphalt', pavers: 'pavers', sett: 'pavers', wood: 'pavers', gravel: 'gravel', dust: 'gravel', dirt: 'dirt', sand: 'dirt', bark: 'dirt' });
-// Kuviointi: pääkadulla keskiviiva, kävelytien asfaltti vaaleampi ja sileämpi kuin ajoradan
-export const roadStyle = (kind, surface) => (surface === 'asphalt' && kind === 'main' ? 'lane' : surface === 'asphalt' && kind === 'path' ? 'walk' : surface);
+// Kuviointi: teillä ja kaduilla kaistaviivat (ei pihateillä eikä risteyksissä), kävelytien asfaltti vaaleampi ja sileämpi kuin ajoradan
+export const roadStyle = (kind, surface) => (surface === 'asphalt' && kind === 'main' ? 'lane' : surface === 'asphalt' && kind === 'road' ? 'street' : surface === 'asphalt' && kind === 'path' ? 'walk' : surface);
 
-export const TILE_LENGTH = Object.freeze({ asphalt: 9, lane: 12, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
+export const TILE_LENGTH = Object.freeze({ asphalt: 9, lane: 12, street: 9, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -35,7 +35,7 @@ const rand = (x, y, seed = 0) => {
 
 export function roadTile(surface, width, height) {
   const bytes = new Uint8ClampedArray(width * height * 4);
-  const base = { asphalt: [112, 115, 116], lane: [106, 110, 113], walk: [134, 136, 135], red: [158, 92, 76], gravel: [158, 146, 126], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
+  const base = { asphalt: [112, 115, 116], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [158, 146, 126], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
   if (!base) throw new RangeError('Unknown road surface');
   for (let j = 0; j < height; j++) {
     const v = (j + 0.5) / height;
@@ -62,9 +62,9 @@ export function roadTile(surface, width, height) {
       } else if (surface === 'wood') {                    // laituri tai pitkospuu: poikittaiset lankut
         const plank = Math.floor(v * 20), y = fract(v * 20);
         val = (rand(plank, 3, 12) - 0.5) * 26 + Math.sin(u * 40 + plank * 5) * 4 + fine * 5 - (1 - smooth(0.02, 0.1, Math.min(y, 1 - y))) * 46;
-      } else if (surface === 'lane') {
+      } else if (surface === 'lane' || surface === 'street') {
         val = fine * 8 + coarse * 3;
-        if (Math.abs(u - 0.5) < 0.011 && v > 0.3 && v < 0.62) val += 128;       // keskiviivan katko
+        if (Math.abs(u - 0.5) < (surface === 'lane' ? 0.011 : 0.013) && v > 0.3 && v < 0.62) val += 128;       // keskiviivan katko
         if (Math.abs(edge - 0.05) < 0.007) val += 105;                          // reunaviiva
       } else if (surface === 'walk' || surface === 'red') {
         val = fine * 6 + coarse * 4 + (1 - smooth(0.02, 0.05, edge)) * 30;
