@@ -10,7 +10,7 @@ registerHooks({resolve(s,c,next){
   if(s.startsWith('three/addons/')) return next(new URL('../vendor/addons/'+s.slice(13),import.meta.url).href,c);
   return next(s,c);
 }});
-const { createHorse, createWalker } = await import('../js/horse.js');
+const { createHorse, createWalker } = await import('../js/lumi.js');
 const defaults=normalizeWardrobe(null,null).look;
 const options=key=>RIDER_CATALOG.find(g=>g.key===key).options;
 function fingerprint(group) {

@@ -14,7 +14,7 @@ const { createHorse, BREEDS, encodeLook, decodeLook } = await import('../js/hors
 test('existing breed IDs remain stable and all breeds fit the saved and multiplayer look encoding', () => {
   assert.deepEqual(BREEDS.map(b => b.name), [
     'Suomenhevonen', 'Shetlanninponi', 'Islanninhevonen',
-    'Arabianhevonen', 'Englannintäysiverinen', 'Friisiläinen', 'Vuonohevonen',
+    'Arabianhevonen', 'Englannintäysiverinen', 'Friisiläinen', 'Vuonohevonen', 'Puoliverinen',
   ]);
   assert.ok(BREEDS.length <= 8);
   for (const [breed, b] of BREEDS.entries()) {

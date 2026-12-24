@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip } from './geo.js';
-import { createHorse, encodeLook } from './horse.js';
+import { createHorse, encodeLook } from './lumi.js';
 
 // Bottien nimet ja värit: paita / housut
 export const BOTS = [
@@ -291,6 +291,7 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
       updateRoofs(dt, player, eye);
       if (Math.hypot(player.x - site.cx, player.n - site.cn) > 260) return;
       for (const b of bots) {
+        if (b.stall?.group.visible) b.stall.animate(0,dt);
         const r = b.rider; if (!r) continue;
         const L = r.lap, w = (r.v / L.r) * r.dir;
         r.a += w * dt;
