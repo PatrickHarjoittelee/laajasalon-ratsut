@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { buildWorld } from './world.js';
+import { createTrams } from './trams.js';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
@@ -11,6 +12,9 @@ import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
+import { alepaSpots, dogParkSpots, isAlepa } from './local-landmarks.mjs';
+import { makeAlepaSign } from './landmark-models.js';
+import { kioskWaterOption } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
 import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
@@ -69,7 +73,7 @@ if (!LEVELS.includes(S.detail)) S.detail = null;
 if (!LEVELS.includes(S.autoDetail)) S.autoDetail = null;
 const detailLevel = () => S.detail || S.autoDetail || defaultLevel(isTouch);
 const detail = () => DETAIL[detailLevel()];
-let flora = null, grass = null, tiles = null;
+let flora = null, grass = null, tiles = null, trams = null;
 renderer.setPixelRatio(Math.min(devicePixelRatio, detail().pixels));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -367,7 +371,7 @@ function addPoi(type, name, x, n, group, extra = {}) {
   scene.add(group);
   const emoji = extra.emoji || (type === 'stable' || type === 'homestable' ? '🐴' : type === 'home' ? '🏠' : '🍦');
   const label = makeLabel(emoji + ' ' + name);
-  label.position.set(x, gh(x, n) + (type === 'home' ? 12 : type === 'landmark' ? 33 : 9), -n);
+  label.position.set(x, gh(x, n) + (type === 'home' ? 12 : extra.cat === 'dog_park' ? 5 : type === 'landmark' ? 33 : 9), -n);
   scene.add(label);
   const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true };
   pois.push(p);
@@ -406,7 +410,7 @@ function placePois() {
 
   // Kioskit, kaupat ja pizzeriat (oikeat OSM-paikat ensin)
   const prio = ['kiosk', 'pizza', 'ice_cream', 'convenience', 'fast_food', 'cafe', 'supermarket', 'restaurant'];
-  const sorted = [...data.kiosks].sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
+  const sorted = [...data.kiosks].filter(k => data.demo || !isAlepa(k)).sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
   const osmKiosks = spots(sorted.map((s) => ({ ...s, name: s.name || (FOOD[s.kind] || FOOD.kiosk)[1], tag: 'kiosk' })), 60).slice(0, 12);
   const kiosks = [...osmKiosks];
   for (const [name, la, lo] of [['Rantakioski', 60.1745, 25.0525], ['Puistokioski', 60.1655, 25.0565], ['Satamakioski', 60.1615, 25.0425]]) {
@@ -417,6 +421,24 @@ function placePois() {
   for (const k of kiosks) {
     const [emoji, , color] = FOOD[k.kind] || FOOD.kiosk;
     addPoi('kiosk', k.name, k.x, k.n, makeKiosk(color), { r: 11, emoji, key: k.key });
+  }
+
+  // Actual stores get their own signs, rather than a generic kiosk model.
+  for (const k of alepaSpots(data)) {
+    const f = world.findFree(k.x, k.n, 28, 2.5);
+    if (!f) continue;
+    addPoi('kiosk', k.name, f.x, f.n, makeAlepaSign(), {
+      r: 11, emoji: '🛒', color: '#ffd72a', cat: 'alepa',
+      key: `kiosk|${k.sourceName}|${Math.round(k.x / 25)},${Math.round(k.n / 25)}`,
+    });
+  }
+  // Park labels use real location points; enclosure geometry is rendered by the city fence layer.
+  for (const park of dogParkSpots(data)) {
+    const f = world.findFree(park.x, park.n, 24, 2.5);
+    if (f) addPoi('landmark', park.name, f.x, f.n, new THREE.Group(), {
+      r: 14, emoji: '🐕', color: '#a3cf86', cat: 'dog_park',
+      key: `lm|dog_park|${park.osm[0]}`,
+    });
   }
 
   // Prefer the mapped Saari; keep it playable even without fresh OSM data.
@@ -849,6 +871,7 @@ function snackItems() {
       if (!pay(3)) return;
       addStat('mood', 14); toast('Maistuu! 🍦'); save(); refreshHud();
     } },
+    kioskWaterOption({addStat, toast, save, refreshHud}),
     { label: 'Osta porkkana 🥕', note: 'Syötä heti: hevosen ruoka +12 ja mieliala +6', cost: 4, run: () => {
       if (!pay(4)) return;
       addStat('food', 12); addStat('mood', 6); toast('Hevonen rouskuttaa porkkanaa 🥕'); save(); refreshHud();
@@ -1770,8 +1793,8 @@ function updatePlayer(dt) {
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
   // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
-  const free = (x, n) => world.rideable(x, n, BODY_R);
-  if (!free(player.x, player.n)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
+  const free = (x, n) => world.rideable(x, n, BODY_R, { y: player.y, speed: Math.abs(player.v), from: [player.x, player.n] });
+  if (!world.rideableTerrain(player.x, player.n, BODY_R)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
   const step = slideStep(free, player.x, player.n, nx - player.x, nn - player.n);
   if (step) {
     player.dist += Math.hypot(step.x - player.x, step.n - player.n);
@@ -1954,7 +1977,7 @@ function drawBig() {
     if (forceLabel || showAll) wantLabel(p.name, sx, sy, p.type === 'kiosk' ? 4 : p.type === 'landmark' ? 3 : 2, 13);
   };
   // Kioskit ensin (alle), sitten tallit ja maamerkit päälle
-  for (const p of pois) if (p.type === 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, false); }
+  for (const p of pois) if (p.type === 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, p.cat === 'alepa'); }
   for (const p of pois) if (p.type !== 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, true); }
   // Kaverit
   for (const r of remote.values()) {
@@ -2090,6 +2113,7 @@ function loop(now) {
     if (!updatePois.warned && !exhausted && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
+  trams?.update(dt, started ? player : {x: camera.position.x, n: -camera.position.z});
   if (flora) {
     const at = started ? player : { x: camera.position.x, n: -camera.position.z };
     flora.update(at, { x: camera.position.x, n: -camera.position.z }); grass.update(at, now / 1000);
@@ -2103,14 +2127,17 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {
-    const [cityGreen, cityBuilt] = params.has('demo') ? [null, null] : [loadCity('vihrea'), loadCity('rakennettu')];
+    const [cityGreen, cityBuilt, cityFences] = params.has('demo') ? [null, null, null] : [loadCity('vihrea'), loadCity('rakennettu'), loadCity('fences')];
     data = await loadData(status, { forceDemo: params.has('demo') });
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
     data.built = await cityBuilt;                  // talojen tyypit ja teiden pinnat
+    const mappedFences = await cityFences;
+    data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
     world = buildWorld(scene, data, { lite: isTouch });
+    trams = createTrams(scene, world, !data.demo);
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
@@ -2121,7 +2148,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

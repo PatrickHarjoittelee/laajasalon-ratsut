@@ -85,3 +85,35 @@ export function nearIndex(points, cell = 20) {
     return false;
   };
 }
+
+// Pyöristetään vain vapaat mutkat, ei yhteisiä karttasolmuja tai teiden päitä.
+// Lyhyt tangentiaalinen Bézier-kaari leikkaa korkeintaan noin metrin alkuperäisestä keskilinjasta.
+export function sharedRoadNodes(roads) {
+  const count = new Map();
+  for (const r of roads) for (const p of r.pts) count.set(key(p), (count.get(key(p)) || 0) + 1);
+  return p => (count.get(key(p)) || 0) > 1;
+}
+export function roundRoadBends(pts, width, protectedNode = () => false, valid = () => true) {
+  if (pts.length < 3) return pts;
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) {
+    const a = pts[i - 1], b = pts[i], c = pts[i + 1], la = gap(a, b), lc = gap(b, c);
+    if (la < 1 || lc < 1 || protectedNode(b)) { out.push(b); continue; }
+    const u = [(b[0] - a[0]) / la, (b[1] - a[1]) / la], v = [(c[0] - b[0]) / lc, (c[1] - b[1]) / lc];
+    const turn = Math.acos(Math.max(-1, Math.min(1, u[0] * v[0] + u[1] * v[1])));
+    // Ohita lähes suorat ja U-käännökset; älä liikuta naapurisolmuja.
+    if (turn < 0.13 || turn > 2.45) { out.push(b); continue; }
+    const trim = Math.min(la * 0.4, lc * 0.4, width * 1.2, 5.5, 4 / Math.max(0.01, Math.sin(turn)));
+    if (trim < 0.45) { out.push(b); continue; }
+    const p = [b[0] - u[0] * trim, b[1] - u[1] * trim], q = [b[0] + v[0] * trim, b[1] + v[1] * trim];
+    const arc = [p], steps = Math.max(4, Math.ceil(2 * trim / 0.55));
+    for (let k = 1; k < steps; k++) {
+      const t = k / steps, s = 1 - t;
+      arc.push([s*s*p[0] + 2*s*t*b[0] + t*t*q[0], s*s*p[1] + 2*s*t*b[1] + t*t*q[1]]);
+    }
+    arc.push(q);
+    if (arc.every(([x, n]) => valid(x, n))) out.push(...arc); else out.push(b);
+  }
+  out.push(pts.at(-1));
+  return out;
+}

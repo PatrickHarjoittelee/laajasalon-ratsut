@@ -82,6 +82,7 @@ const scenes = {
     const meta = JSON.parse(readFileSync(new URL('../data/elevation.json', import.meta.url), 'utf8'));
     const buffer = readFileSync(new URL('../data/elevation.bin', import.meta.url));
     data.elev = { ...meta, vals: new Int16Array(buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)) };
+    data.fences = JSON.parse(readFileSync(new URL('../data/fences.json', import.meta.url), 'utf8')).fences;
     return data;
   },
 };
