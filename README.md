@@ -70,7 +70,7 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Pikamatka** maksaa 3 kolikkoa.
 - **Kilparadat:** maahan piirretty punainen lanka ja nuolet näyttävät reitin.
 - **Kolikot** tulevat ratsastamisesta ja 24 kultaisesta hevosenkengästä.
-- **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
+- **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, silmien väri, kasvonpiirteet, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Kampaukset ja kuosit (esimerkiksi raidat, ruudut, vinoruudut ja sivupaneelit) ovat valittavissa kummallekin hahmolle. Kasvojen ja hiusten valinnoissa esikatselu tarkentuu hahmoon; ratsastuskypärä pysyy käytössä pelissä. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
 - **Kauppakeskus Saari:** etsi kartalta tai valitse valikosta pikamatka Saareen. Avaa ratsastusliike painamalla E. Sovita tuotteita ilmaiseksi ja osta ne pelissä ansaituilla kolikoilla. Ulkonäkö ja ostokset säilyvät tässä selaimessa.
 
 ## Tehtävät ja kolikot

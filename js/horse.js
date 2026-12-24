@@ -2,8 +2,10 @@
 // Askellajit: kävely, ravi ja laukka, joilla on omat jalkojen vaiheet, keinunta ja ratsastajan asento.
 import * as THREE from 'three';
 import { riderColors } from './rider.mjs';
+import { garmentAccent } from './rider-patterns.mjs';
 import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, headSection, faceMarkWeight } from './horse-head.mjs';
 import { createReins } from './horse-reins.mjs';
+import { barrelShade, neckShade, legShade } from './horse-coat.mjs';
 
 export const gaitOf = (speed) => {
   const sp = Math.abs(speed);
@@ -71,13 +73,17 @@ function parts() {
   const list = [];
   const add = (g, color, o = {}) => {
     const pos = g.attributes.position, n = pos.count, col = new Float32Array(n * 3);
-    const c = new THREE.Color(color), t = new THREE.Color();
+    const c = new THREE.Color(color), t = new THREE.Color(), glint = new THREE.Color('#a49a8e');
     let y0 = Infinity, y1 = -Infinity;
     if (o.belly) for (let i = 0; i < n; i++) { const y = pos.getY(i); if (y < y0) y0 = y; if (y > y1) y1 = y; }
     for (let i = 0; i < n; i++) {
-      const k = o.belly ? 1.07 - 0.15 * ((pos.getY(i) - y0) / (y1 - y0 || 1)) : 1; // vatsa vaaleampi, selkä tummempi
+      const k = o.shade ? o.shade(pos.getX(i) + (o.x || 0), pos.getY(i) + (o.y || 0), pos.getZ(i) + (o.z || 0)) : o.belly ? 1.07 - 0.15 * ((pos.getY(i) - y0) / (y1 - y0 || 1)) : 1; // vatsa vaaleampi, selkä tummempi
       if (o.paint) o.paint(t, i);
-      else t.copy(c).multiplyScalar(k);
+      else {
+        t.copy(c).multiplyScalar(k);
+        // Preserve the character of dark coats without turning highlights gray.
+        if (o.shade && k > 1) t.lerp(glint, (k - 1) * .045);
+      }
       col[i * 3] = t.r; col[i * 3 + 1] = t.g; col[i * 3 + 2] = t.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
@@ -117,50 +123,151 @@ function hairLock(points, radius) {
   return g;
 }
 
+// Two lightweight GPU morph directions per animated hair mesh. Roots are fixed;
+// tips lag behind motion. No per-frame vertex allocation or extra draw calls.
+function hairMotion(mesh, weight, sideways, trailing, vertical = 0) {
+  const g = mesh.geometry, p = g.getAttribute('position');
+  const sway = new Float32Array(p.count * 3), flow = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const w = Math.max(0, Math.min(1, weight(x,y,z)));
+    sway[i*3] = sideways * w;
+    sway[i*3+2] = .15 * sideways * w * Math.sign(x);
+    flow[i*3+1] = vertical * w;
+    flow[i*3+2] = trailing * w;
+  }
+  g.morphAttributes.position = [new THREE.BufferAttribute(sway,3), new THREE.BufferAttribute(flow,3)];
+  g.morphTargetsRelative = true;
+  mesh.updateMorphTargets();
+  g.computeBoundingSphere();
+  return mesh;
+}
+function hairShade(color, i) {
+  // Adjacent strands have restrained natural variation (also on dark manes).
+  const c = new THREE.Color(color);
+  return c.lerp(new THREE.Color('#b5aaa0'), [0,.025,.055,.012,.035][i%5]);
+}
+
+// Preserve original plain garment meshes; patterned garments use finer
+// tessellation and UV-driven vertex colors in the same merged rider geometry.
+function garmentPaint(shape, color, pattern) {
+  if (!pattern || pattern === 'plain') return {};
+  const uv = shape.getAttribute('uv');
+  const base = new THREE.Color(color);
+  const light = base.r * .2126 + base.g * .7152 + base.b * .0722 < .42;
+  const accent = new THREE.Color(light ? '#f5eadc' : '#30445a');
+  return { paint(target, i) {
+    target.copy(base).lerp(accent, garmentAccent(pattern, uv.getX(i), uv.getY(i)));
+  }};
+}
+function garment(P, rx, ry, rz, color, x, y, z, pattern, options = {}) {
+  if (!pattern || pattern === 'plain') return P.E(rx, ry, rz, color, x, y, z, options);
+  const shape = new THREE.SphereGeometry(1, 32, 24);
+  shape.scale(rx, ry, rz);
+  P.G(shape, color, x, y, z, { ...options, ...garmentPaint(shape, color, pattern) });
+}
+
 // Pää, hiukset, kypärä ja vartalo: sama hahmo satulassa ja jalan
 function riderUpper(R, riderLook, colors, rider) {
   const shirt = colors?.shirt ?? rider;
   const skin = colors?.skin ?? '#f0c9a0';
   const shoulders = riderLook?.body === 'boy' ? 0.52 : 0.46;
   const sw = shoulders / 0.46, nb = { belly: false }, pants = colors?.pants ?? '#d9d2c3';
+  const shirtPattern = riderLook?.shirtPattern ?? 'plain', pantsPattern = riderLook?.pantsPattern ?? 'plain';
   // Lantion takareuna jää reisien tasolle. Reidet alkavat läheltä toisiaan,
   // mutta polvet ja saappaat pysyvät hevosen kyljillä.
-  R.E(0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, nb);                     // lantio
-  R.E(0.285 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, { ...nb, rx: 0.08 });       // vartalo
-  R.E(0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, nb);                     // hartialinja
+  garment(R, 0.205 * sw, 0.175, 0.165, pants, 0, 1.94, 0.075, pantsPattern, nb);                     // lantio
+  garment(R, 0.285 * sw, 0.38, 0.2, shirt, 0, 2.3, 0.03, shirtPattern, { ...nb, rx: 0.08 });       // vartalo
+  garment(R, 0.355 * sw, 0.14, 0.185, shirt, 0, 2.53, 0.03, shirtPattern, nb);                     // hartialinja
   R.E(0.075, 0.1, 0.075, skin, 0, 2.68, 0.04, nb);                             // kaula
   R.E(0.2, 0.2, 0.2, skin, 0, 2.85, 0.03, { belly: false });
-  R.E(.033, .035, .034, skin, 0, 2.817, .227, nb); // nenä
-  const smile = new THREE.CatmullRomCurve3([[-.036, 2.772], [-.020, 2.763], [0, 2.76], [.020, 2.763], [.036, 2.772]]
-    .map(([x, y]) => new THREE.Vector3(x, y, .032 + Math.sqrt(.04 - x*x - (y-2.85)**2))));
-  R.G(new THREE.TubeGeometry(smile, 8, .0045, 5, false), new THREE.Color(skin).lerp(new THREE.Color('#633936'), .62));
+  const feature = riderLook?.faceDetail || 'natural';
+  const skinShade = new THREE.Color(skin);
+  const lip = skinShade.clone().lerp(new THREE.Color('#633936'), .58);
+  const brow = new THREE.Color(colors?.hairColor ?? '#563427').multiplyScalar(.67);
+  const faceZ = (x, y) => .032 + Math.sqrt(Math.max(0, .04 - x*x - (y-2.85)**2));
+  R.E(.026, .045, .023, skin, 0, 2.834, .218, nb); // nenänselkä
+  R.E(.032, .027, .031, skin, 0, 2.813, .239, nb); // nenänpää
+  for (const sign of [-1,1]) {
+    const x = sign*.070, ey = 2.872, ez = faceZ(x,ey);
+    R.E(.028, .019, .011, '#fff8ed', x, ey, ez, nb);
+    R.E(.013, .016, .009, colors?.eyeColor ?? '#6d4931', x, ey, ez+.009, nb);
+    R.E(.007, .010, .006, '#18161a', x, ey, ez+.016, nb);
+    R.S(.0039, '#fffdf9', x-.004, ey+.007, ez+.021);
+    R.E(.036, .008, .006, brow, x, 2.909, faceZ(x,2.909), { ...nb, rz: sign * (riderLook?.body==='boy' ? -.08 : -.14) });
+    R.E(.028,.031,.025,skin,sign*.185,2.85,.062,nb);
+    R.E(.014,.019,.016,skinShade.clone().lerp(new THREE.Color('#a95d52'),.28),sign*.204,2.848,.075,nb);
+    if(feature==='freckles') for(const [fx,fy] of [[.055,2.826],[.082,2.831],[.109,2.818],[.092,2.806]]) {
+      R.S(.004, skinShade.clone().lerp(new THREE.Color('#70402d'),.52), sign*fx,fy,faceZ(fx,fy)+.002);
+    }
+    if(feature==='rosy') R.E(.032,.016,.006,skinShade.clone().lerp(new THREE.Color('#c66b65'),.30),sign*.112,2.821,faceZ(.112,2.821),nb);
+  }
+  const smileK = feature === 'smile' ? 1.5 : .6;
+  const smile = new THREE.CatmullRomCurve3([[-.041, 2.772], [-.020, 2.772-.009*smileK], [0, 2.772-.012*smileK], [.020, 2.772-.009*smileK], [.041, 2.772]]
+    .map(([x, y]) => new THREE.Vector3(x, y, faceZ(x,y)+.001)));
+  R.G(new THREE.TubeGeometry(smile, 10, .0045, 5, false), lip);
+  R.E(.024,.005,.006,skinShade.clone().lerp(new THREE.Color('#bc796f'),.30),0,2.754,faceZ(0,2.754),nb);
 
   if (riderLook) {
     const hair = colors.hairColor;
-    const length = riderLook.hairLength === 'long' ? 0.41 : riderLook.hairLength === 'medium' ? 0.27 : 0.125;
+    const length = ({ crop:.065, short:.125, medium:.27, long:.41, extra:.57 })[riderLook.hairLength] || .125;
     const style = riderLook.hairStyle;
     const solid = { belly: false };
-    if (style === 'tied') {
-      R.E(0.085, length * 0.58, 0.09, hair, 0, 2.82 - length * 0.28, -0.19, { ...solid, rx: -0.35 });
-    } else {
-      R.E(0.18, length * 0.65, 0.07, hair, 0, 2.84 - length * 0.46, -0.14, solid);
-      for (const sign of [-1, 1]) {
-        R.E(0.055, length * 0.65, 0.086, hair, sign * 0.164, 2.86 - length * 0.46, -0.016, solid);
-        if (style === 'wavy') {
-          for (let i = 0; i < (length > 0.2 ? 3 : 2); i++) {
-            R.E(0.065, 0.067, 0.068, hair, sign * (0.168 + (i % 2) * 0.024), 2.84 - i * length * 0.37, 0.004, solid);
-          }
+    const close = ['buzz','undercut','swept'].includes(style);
+    const hanging = style === 'bob' ? Math.min(length,.24) : length;
+    // Helmets remain part of the riding outfit. Nape, side locks and hairline
+    // are intentionally visible below the brim on both body types.
+    const shortLength = style==='buzz' ? .055 : .10;
+    R.E(.18, close ? shortLength : hanging*.65, .072, hair, 0, 2.84-(close ? .035 : hanging*.46), -.139, solid);
+    if(style==='tied' || style==='braid' || style==='bun' || style==='pigtails') {
+      const locks = style==='pigtails' ? [-1,1] : [0];
+      for(const sign of locks) {
+        const x=sign*.15, z=sign ? -.105 : -.17;
+        if(style==='bun') {
+          R.E(.085,.075,.075,hair,x,2.83,z-.045,solid);
+          R.E(.059,.047,.03,hair,x,2.84,z-.095,solid);
+        } else if(style==='braid') {
+          const count=Math.max(3,Math.round(length/.048));
+          for(let j=0;j<count;j++) R.E(.043-j/count*.017,.035,.038-j/count*.014,hair, (j%2 ? -.017:.017),2.835-j*.046,z-.035,solid);
+          R.E(.026,.015,.025,'#cc9f7c',0,2.835-count*.046,z-.034,solid);
+        } else {
+          R.E(.055,.027,.05,'#c99075',x,2.824,z,solid);
+          R.G(hairLock([[x,2.83,z],[x+sign*.06,2.78,z-.08],[x+sign*.09,2.83-length*.72,z-.12],[x+sign*.04,2.81-length,z-.1]],.088),hair);
         }
       }
+    } else for(const sign of [-1,1]) {
+      const len=close ? shortLength : hanging;
+      R.E(close ? .035 : .055,len*.66,.084,hair,sign*.165,2.86-len*.42,-.017,solid);
+      if(style==='wavy' || style==='curly') {
+        const count=Math.max(2,Math.round(len/.075));
+        for(let i=0;i<count;i++) {
+          const t=i/count;
+          R.E(style==='curly' ? .061 : .054,.052,.061,hair,sign*(.169+Math.sin(i*2.9)*.026),2.85-t*len,.018,solid);
+        }
+        if(style==='curly') for(let i=0;i<5;i++) {
+          R.E(.037,.042,.036,hair,(i-2)*.054,2.941+Math.sin(i*2)*.012,.186,solid);
+        }
+      }
+      if(style==='bob') R.E(.054,.045,.086,hair,sign*.154,2.86-len*.68,.003,solid);
+      if(style==='undercut') {
+        // Close side fade ends higher than the swept cut, leaving the ears clear.
+        R.E(.027,.039,.036,new THREE.Color(hair).lerp(skinShade,.17),sign*.177,2.905,.066,solid);
+      }
+      if(style==='buzz') R.E(.021,.036,.034,hair,sign*.178,2.902,.064,solid);
+      if(style==='swept') {
+        // The asymmetrical side fringe extends beneath the helmet brim.
+        const end=sign===1 ? 2.877 : 2.912;
+        R.G(hairLock([[sign*.126,2.956,.158],[sign*.158,2.928,.194],[sign*.174,2.913,.151],[sign*.17,end,.127]],.056),hair);
+      }
     }
-    if (style === 'fringe') {
-      for (let i = -1; i < 2; i++) R.E(0.052, 0.055, 0.028, hair, i * 0.068, 2.94 - i * 0.011, 0.194, { ...solid, rz: -0.36 });
+    if (style === 'fringe' || style === 'swept' || style === 'undercut') {
+      const count=style==='fringe'?5:4;
+      for(let i=0;i<count;i++) {
+        const x=(i-(count-1)/2)*.054, y=2.946-i*.012;
+        R.G(hairLock([[x,2.978,.169],[x+.037,2.952,.217],[x+.035,y,.224],[x+.024,y-.024,.199]],style==='fringe' ? .038 : .031),hair);
+      }
     }
-    for (const sign of [-1, 1]) {
-      R.E(0.016, 0.021, 0.012, '#302320', sign * 0.069, 2.87, 0.216, solid);
-      R.E(0.028, 0.031, 0.025, skin, sign * 0.185, 2.85, 0.062, solid);
-    }
-    if (riderLook.glasses !== 'none') {
+    if (['clear','sun'].includes(riderLook.glasses)) {
       const dark = riderLook.glasses === 'sun';
       for (const sign of [-1, 1]) {
         const frame = new THREE.TorusGeometry(0.059, 0.008, 6, 14);
@@ -176,17 +283,17 @@ function riderUpper(R, riderLook, colors, rider) {
   const helmet = colors?.helmet ?? '#222831';
   R.G(hel, helmet, 0, 2.925, 0.03);
   if (riderLook) R.E(0.181, 0.023, 0.104, helmet, 0, 2.929, 0.202, { belly: false });
-  const limb = (upper, lower, width, depth, overlap, color) => {
+  const limb = (upper, lower, width, depth, overlap, color, pattern = 'plain') => {
     const axis = upper.clone().sub(lower);
     const center = upper.clone().lerp(lower, 0.5);
-    const shape = new THREE.SphereGeometry(1, 12, 9);
+    const shape = pattern === 'plain' ? new THREE.SphereGeometry(1, 12, 9) : new THREE.SphereGeometry(1, 32, 24);
     shape.scale(width, axis.length() / 2 + overlap, depth);
     shape.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
       new THREE.Vector3(0, 1, 0), axis.normalize(),
     ));
-    R.G(shape, color, center.x, center.y, center.z);
+    R.G(shape, color, center.x, center.y, center.z, garmentPaint(shape, color, pattern));
   };
-  return { shirt, skin, sw, nb, pants, limb };
+  return { shirt, skin, sw, nb, pants, limb, shirtPattern, pantsPattern };
 }
 
 // Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
@@ -197,7 +304,7 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
   group.add(body);
   const FEET = 1.06;                       // istuvan mallin korkeus, johon seisovan jalkapohjat tulevat
   const T = parts();
-  const { shirt, skin, sw, nb, pants } = riderUpper(T, riderLook, colors, rider);
+  const { shirt, skin, sw, nb, pants, shirtPattern, pantsPattern } = riderUpper(T, riderLook, colors, rider);
   const torso = T.mesh(); torso.position.y = -FEET; body.add(torso);
   const boot = colors?.boots ?? '#3a2a20', sole = new THREE.Color(boot).multiplyScalar(.69);
   const swing = (x, y, z, build) => {
@@ -205,7 +312,7 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
     build(P); g.add(P.mesh()); g.position.set(x, y - FEET, z); body.add(g); return g;
   };
   const KNEE = .4;
-  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => { P.E(.125, .28, .13, pants, 0, -.2, 0, nb); }));
+  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => { garment(P,.125,.28,.13,pants,0,-.2,0,pantsPattern,nb); }));
   const shins = legs.map((leg) => {
     const g = new THREE.Group(), P = parts();
     P.E(.1, .3, .105, boot, 0, KNEE - .55, 0, nb);
@@ -214,8 +321,8 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
     g.add(P.mesh()); g.position.y = -KNEE; leg.add(g); return g;
   });
   const arms = [-1, 1].map((sign) => swing(sign * .33 * sw, 2.52, .03, (P) => {
-    P.E(.078, .19, .08, shirt, sign * .02, -.15, 0, nb);
-    P.E(.066, .17, .068, shirt, sign * .035, -.38, .03, nb);
+    garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
+    garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
     P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
   }));
   let phase = 0, mix = 0, sit = 0, act = 0, time = 0;
@@ -269,9 +376,10 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
 
   // ---- Vartalo (yksi yhdistetty mesh) ----
   const P = parts();
-  P.E(rx, ry, rz, coat, 0, bodyCY, 0);                                    // tynnyri
-  P.E(rx * 0.95, ry * 1.04, bl * 0.3, coat, 0, bodyCY + 0.04, bl * 0.27); // rinta ja lavat
-  P.E(rx * 1.02, ry * 0.98, bl * 0.3, coat, 0, bodyCY + 0.03, -bl * 0.27); // lapa ja takapuoli
+  const coatShade = { shade: (x, y, z) => barrelShade(x/rx, (y-bodyCY)/ry, z/rz) };
+  P.E(rx, ry, rz, coat, 0, bodyCY, 0, coatShade);                                    // tynnyri
+  P.E(rx * 0.95, ry * 1.04, bl * 0.3, coat, 0, bodyCY + 0.04, bl * 0.27, coatShade); // rinta ja lavat
+  P.E(rx * 1.02, ry * 0.98, bl * 0.3, coat, 0, bodyCY + 0.03, -bl * 0.27, coatShade); // lapa ja takapuoli
   const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   P.E(rx * 0.95, 0.07, 0.34, colors?.saddle ?? saddle, 0, topY + 0.02, 0.05, { belly: false });
   P.E(rx * 1.02, ry * 0.5, 0.3, '#d8d2c4', 0, bodyCY + ry * 0.45, 0.05, { belly: false });
@@ -305,8 +413,10 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   neckG.position.copy(nb);
   neckG.rotation.x = B.nA;
   const Nk = parts();
-  Nk.N(B.nw * 0.4, B.nw * 0.66, B.nL, coat);
-  Nk.E(B.nw * 0.62, B.nw * 0.66, B.nw * 0.66, coat, 0, 0.02, 0);
+  const neckTone = { shade: (x,y,z) => neckShade(x/B.nw, y/B.nL, z/B.nw) };
+  Nk.N(B.nw * 0.4, B.nw * 0.66, B.nL, coat, 0, 0, 0, neckTone);
+  Nk.E(B.nw * 0.62, B.nw * 0.66, B.nw * 0.66, coat, 0, 0.02, 0, neckTone);
+  const hair = parts(), animatedHair = [];
   // Harjan runko seuraa kaulaa; vain rotukohtainen siluetti vaihtuu.
   const tufts = B.maneStyle === 'upright' ? 12 : 6;
   for (let i = 0; i < tufts; i++) {
@@ -314,15 +424,14 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const crest = -(B.nw * (0.58 - 0.2 * t)), y = t * B.nL + 0.03;
     if (B.maneStyle === 'upright') {
       const rise = .095 + .06 * Math.sin(Math.PI * t);
-      Nk.E(.081, .070, rise, maneC, 0, y, crest - .040, { belly: false });
-      Nk.E(.025, .071, rise + .021, '#221c1a', 0, y, crest - .046, { belly: false });
+      hair.E(.081, .070, rise, maneC, 0, y, crest - .040, { belly: false });
+      hair.E(.025, .071, rise + .021, '#221c1a', 0, y, crest - .046, { belly: false });
     } else {
-      Nk.E(B.mw * .55, (B.nL / tufts) * .8 * B.ml, .07 + B.mw * .55, maneC, 0, y, crest, { belly: false, rx: .35 });
+      hair.E(B.mw * .55, (B.nL / tufts) * .8 * B.ml, .07 + B.mw * .55, hairShade(maneC,i), 0, y, crest, { belly: false, rx: .35 });
     }
   }
   if (B.maneStyle === 'flowing') {
     // Mobiilia varten: suortuvat yhdistetään omaksi yhdeksi kaulaan sidotuksi meshiksi.
-    const hair = parts();
     const shades = [maneC, new THREE.Color(maneC).lerp(new THREE.Color('#a9a09a'), .08)];
     for (const side of [-1, 1]) {
       for (let i = 0; i < (side < 0 ? 9 : 6); i++) {
@@ -334,10 +443,25 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
         shades[i % 5 === 2 ? 1 : 0]);
       }
     }
-    const mesh = hair.mesh();
-    mesh.name = 'Pitkä harja';
-    neckG.add(mesh);
+  } else if (B.maneStyle !== 'upright') {
+    // Tavallinen harja laskeutuu hieman kaulan sivulle; poneilla pidemmät suortuvat.
+    for (let i = 0; i < 10; i++) {
+      const t = .12 + i*.082, y = t*B.nL, z = -B.nw*(.62-.20*t);
+      const side = i%4===0 ? -1 : 1, x = B.nw*(.5-.14*t);
+      const length = (.12+B.mw*.85)*B.ml, width = B.mw*.55;
+      hair.G(hairLock([[side*.018,y,z],[side*x*.8,y+.035,z-.08],
+        [side*(x+.035),y-length*.58,z-.04],[side*(x+.02),y-length,z+.025]],width),
+        hairShade(maneC,i));
+    }
   }
+  const maneMesh = hair.mesh();
+  maneMesh.name = B.maneStyle === 'flowing' ? 'Pitkä harja' : 'Harja';
+  const upright = B.maneStyle === 'upright';
+  animatedHair.push(hairMotion(maneMesh,
+    (x,y,z) => upright ? THREE.MathUtils.smoothstep(-z, B.nw*.55, B.nw*.8+.12) : THREE.MathUtils.smoothstep(Math.abs(x),.035,B.nw*.52+.07),
+    upright ? .025 : B.maneStyle==='flowing' ? .065 : .043,
+    upright ? -.015 : -.065, upright ? 0 : .045));
+  neckG.add(maneMesh);
   const neck = Nk.mesh();
   neckG.add(neck);
   body.add(neckG);
@@ -384,6 +508,9 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const muzzle = THREE.MathUtils.smoothstep(z, .27, .61);
     color.copy(baseFace).lerp(muzzleC, muzzle).multiplyScalar(1 - .06 * (1 - Math.cos(t)) / 2);
     color.lerp(whiteMark, faceMarkWeight(L.face, z, t));
+    const cheek = Math.exp(-(((z+.24)/.20)**2+((Math.cos(t)+.38)/.46)**2));
+    const jaw = Math.exp(-(((z+.08)/.17)**2+((Math.cos(t)+.57)/.25)**2));
+    color.multiplyScalar(1 + .10*cheek -.09*jaw);
   } });
 
   const surface = (z, t) => new THREE.Vector3(...headPoint(B, z, t));
@@ -450,15 +577,34 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   }
   Hd.E(.042 + .026 * B.fore, .08 + .052 * B.fore, .055 + .025 * B.fore, maneC, 0, hh * .47, -hl * .18, { belly: false, rx: .62 }); // otsatukka
   head.add(Hd.mesh());
+  const forelock = parts();
+  for (let i=0;i<4;i++) {
+    const x=(i-1.5)*hw*.115, y=hh*.44, z=-hl*.21, len=(.035+.035*B.fore);
+    forelock.G(hairLock([[x,y,z],[x*1.1,y+.035,z+.022],
+      [x*1.2,y+.010,z+len*.68],[x*1.30,y-.018,z+len]],.024+.007*B.fore),hairShade(maneC,i));
+  }
+  const fringe = forelock.mesh(); fringe.name = 'Otsatukka';
+  animatedHair.push(hairMotion(fringe,(x,y,z) => THREE.MathUtils.smoothstep(z,-hl*.21+.025,-hl*.21+.09),.018,-.012,.015));
+  head.add(fringe);
   neckG.add(head);
 
   // ---- Häntä (pivot: hännän tyvi) ----
   const tailG = new THREE.Group();
   tailG.position.set(0, bodyCY + 0.1 * (bh / 0.85), -bl * 0.52);
   const Tl = parts();
-  Tl.E(B.tw * 0.5, B.tl * 0.52, B.tw * 0.45, maneC, 0, -B.tl * 0.46, -0.03, { belly: false });
-  Tl.E(B.tw * 0.38, B.tl * 0.3, B.tw * 0.35, maneC, 0.04, -B.tl * 0.82, -0.05, { belly: false });
-  tailG.add(Tl.mesh());
+  const tailLength = Math.min(B.tl, bodyCY - .12);
+  for (let i = 0; i < 11; i++) {
+    const a = i * Math.PI * 2 / 11, x = Math.cos(a), z = Math.sin(a);
+    const tip = tailLength * (.82 + .18*Math.sin(i*2.7)**2);
+    Tl.G(hairLock([[x*B.tw*.11,0,-.02+z*.016],
+      [x*B.tw*.35,-tip*.23,-.12+z*B.tw*.22],
+      [x*B.tw*.47,-tip*.68,-.16+z*B.tw*.27],
+      [x*B.tw*.30,-tip,-.22+z*B.tw*.26]],B.tw*.37), hairShade(maneC,i));
+  }
+  const tail = Tl.mesh(); tail.name = 'Häntä';
+  hairMotion(tail, (x,y,z) => THREE.MathUtils.smoothstep(-y,.025,tailLength*.8), .15, -.17, .08);
+  tailG.add(tail);
+  tailG.name = 'Hännän tyvi';
   body.add(tailG);
   const tailBase = 0.2 + (-0.35 - B.tA);
 
@@ -473,9 +619,10 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     const reach = hipY - HOOF_CLEARANCE;
     const [U, M, S = M] = (front ? FRONT_LENGTHS : HIND_LENGTHS).map(v => v * reach);
     const A = parts();
-    A.L(lw * (front ? .75 : .89), lw * .46, U, coat);
+    const legTone = { shade: (x,y,z) => legShade(x/lw, (y+U)/(U+H*.43), z/(front?lw:bl*.174), !front) };
+    A.L(lw * (front ? .75 : .89), lw * .46, U, coat, 0, 0, 0, legTone);
     if (front) {
-      A.E(lw * .93, H * .22, lw * .94, coat, 0, H * .012, .008);
+      A.E(lw * .93, H * .22, lw * .94, coat, 0, H * .012, .008, legTone);
     } else {
       // Yksi leveä lihasmuoto lautasilta takapolveen: yläreuna kaartuu
       // rungon sisään, alaosa kapenee niveltä kohti. Pivot ei muutu.
@@ -492,7 +639,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
         );
       }
       muscle.computeVertexNormals();
-      A.G(muscle, coat, 0, 0, 0, { belly: true });
+      A.G(muscle, coat, 0, 0, 0, legTone);
     }
     A.S(lw * .41, L.pat === 2 ? dark : coat, 0, -U, 0);
     pivot.add(A.mesh());
@@ -569,19 +716,19 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     base.scale.setScalar(rk);
     base.position.set(0, topY + 0.06 - 1.78 * rk, 0);
     const R = parts();
-    const { shirt, skin, sw, nb, pants, limb } = riderUpper(R, riderLook, colors, rider);
+    const { shirt, skin, sw, nb, pants, limb, shirtPattern, pantsPattern } = riderUpper(R, riderLook, colors, rider);
     for (const sign of [-1, 1]) {
       // Olkapää alkaa hartialinjan sisältä ja kyynärpää on yhteinen.
       const shoulder = new THREE.Vector3(sign * 0.29 * sw, 2.515, 0.056);
       const elbow = new THREE.Vector3(sign * 0.326 * sw, 2.28, 0.215);
       const hand = new THREE.Vector3(sign * 0.35 * sw, 2.14, 0.46);
-      limb(shoulder, elbow, 0.078, 0.079, 0.065, shirt);
-      limb(elbow, hand, 0.066, 0.068, 0.045, shirt);
+      limb(shoulder, elbow, 0.078, 0.079, 0.065, shirt, shirtPattern);
+      limb(elbow, hand, 0.066, 0.068, 0.045, shirt, shirtPattern);
       handPoints.push(hand.clone().add(new THREE.Vector3(0, -.014, .016)));
       R.E(0.06, 0.06, 0.06, skin, hand.x, hand.y, hand.z, nb);                   // käsi
       const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
       const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
-      limb(hip, knee, 0.13, 0.135, 0.065, pants);
+      limb(hip, knee, 0.13, 0.135, 0.065, pants, pantsPattern);
       const boot = colors?.boots ?? '#3a2a20';
       const sole = new THREE.Color(boot).multiplyScalar(.69);
       R.E(.10, .30, .10, boot, sign * .40, 1.46, .30, { ...nb, rx: .12 }); // varsi
@@ -610,7 +757,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     }
   }
 
-  let phase = 0;
+  let phase = 0, hairClock = 0, wind = 0, hairSway = 0, hairTrail = 0, tailSway = 0;
   const w = { walk: 0, trot: 1, canter: 0, gallop: 0 };
   let wa = 0, strideMix = 0; // pehmeät siirtymät liikkeeseen ja ilmaan
   return {
@@ -665,7 +812,22 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       // Kaula, harja, häntä ja ratsastajan asento
       neckG.rotation.x = B.nA + 0.3 * gw;
       head.rotation.x = B.hA - B.nA - 0.02 * gw;
-      tailG.rotation.x = tailBase + 0.55 * gw + 0.1 * tw + (idle ? 0 : Math.sin(phase * 0.5) * 0.05);
+      // Harjan ja hännän tyvi seuraa kehoa, latvat hulmuavat viiveellä.
+      const ease = 1 - Math.exp(-Math.max(0,dt)*5.5);
+      hairClock += Math.max(0,dt);
+      wind += (Math.min(1, sp / 16) - wind) * ease;
+      const swayGoal = .10*Math.sin(hairClock*1.6) + wind*.75*Math.sin(phase*.68-hairClock*.4);
+      hairSway += (swayGoal-hairSway)*ease;
+      hairTrail += (wind*(.78+.22*Math.sin(phase-.9))-hairTrail)*ease;
+      tailSway += ((.16*Math.sin(hairClock*1.18)+wind*.47*Math.sin(phase*.48-.8))-tailSway)*ease;
+      for (const mesh of animatedHair) {
+        mesh.morphTargetInfluences[0] = hairSway;
+        mesh.morphTargetInfluences[1] = hairTrail;
+      }
+      tail.morphTargetInfluences[0] = tailSway;
+      tail.morphTargetInfluences[1] = hairTrail;
+      tailG.rotation.x = Math.max(.06,tailBase + .55 * gw + .1 * tw + .055*wind*Math.sin(phase*.5));
+      tailG.rotation.z = .11*tailSway;
       if (riderG) {
         riderG.rotation.x = 0.28 * gw + 0.04 * tw;
         riderG.position.y = -0.05 * gw;

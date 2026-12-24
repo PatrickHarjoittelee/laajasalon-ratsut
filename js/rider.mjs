@@ -11,14 +11,25 @@ export const RIDER_CATALOG = Object.freeze([
   ['hairColor', 'Hiusten väri', [
     option('brown', 'Ruskea', 0, '#563427'), option('blond', 'Vaalea', 0, '#dfb66a'),
     option('black', 'Musta', 0, '#241d20'), option('auburn', 'Kupari', 0, '#ac512d'),
-    option('violet', 'Violetti', 10, '#8a4cba'), option('pink', 'Pinkki', 10, '#dc608d'),
+    option('lightbrown', 'Vaaleanruskea', 0, '#9d6b42'), option('ashblond', 'Tuhkanvaalea', 0, '#c6b59a'),
+    option('silver', 'Hopeanharmaa', 8, '#b8bec7'), option('violet', 'Violetti', 10, '#8a4cba'), option('pink', 'Pinkki', 10, '#dc608d'),
   ]],
   ['hairLength', 'Hiusten pituus', [
-    option('short', 'Lyhyt'), option('medium', 'Puolipitkä'), option('long', 'Pitkä'),
+    option('short', 'Lyhyt'), option('medium', 'Puolipitkä'), option('long', 'Pitkä'), option('crop', 'Hyvin lyhyt'), option('extra', 'Erittäin pitkä'),
   ]],
   ['hairStyle', 'Hiusten leikkaus ja kampaus', [
     option('straight', 'Suorat'), option('wavy', 'Laineet'), option('fringe', 'Otsatukka', 8),
-    option('tied', 'Sidottu', 8),
+    option('tied', 'Sidottu', 8), option('buzz', 'Siili'), option('swept', 'Sivulle kammattu'),
+    option('undercut', 'Sivuilta lyhyt'), option('curly', 'Kiharat'), option('bob', 'Polkkatukka'),
+    option('braid', 'Letti', 8), option('pigtails', 'Saparoilla', 8), option('bun', 'Nuttura', 8),
+  ]],
+  ['eyeColor', 'Silmien väri', [
+    option('brown', 'Ruskeat', 0, '#6d4931'), option('blue', 'Siniset', 0, '#447898'),
+    option('green', 'Vihreät', 0, '#687e48'), option('gray', 'Harmaat', 0, '#8999a6'),
+    option('hazel', 'Pähkinänruskeat', 0, '#98814c'),
+  ]],
+  ['faceDetail', 'Kasvonpiirteet', [
+    option('natural', 'Luonnolliset'), option('freckles', 'Pisamia'), option('smile', 'Hymy'), option('rosy', 'Punakat posket'),
   ]],
   ['glasses', 'Lasit', [
     option('none', 'Ei laseja'), option('clear', 'Silmälasit', 6, '#2b3240'),
@@ -27,11 +38,24 @@ export const RIDER_CATALOG = Object.freeze([
   ['shirt', 'Paita', [
     option('blue', 'Sininen peruspaita', 0, '#3b6ea5'), option('red', 'Vadelmapaita', 10, '#c34b62'),
     option('mint', 'Minttupaita', 12, '#489a7e'), option('purple', 'Violetti kisapaita', 16, '#7951a0'),
+    option('cream', 'Kermanvalkoinen', 8, '#ecdfc8'), option('forest', 'Metsänvihreä', 10, '#386a4c'),
+    option('black', 'Musta kisapaita', 12, '#2b303b'), option('turquoise', 'Turkoosi', 12, '#319caa'),
+    option('orange', 'Aprikoosi', 12, '#e89052'), option('navy', 'Tummansininen', 10, '#304567'),
+  ]],
+  ['shirtPattern', 'Paidan kuosi', [
+    option('plain', 'Yksivärinen'), option('stripes', 'Merihenkiset raidat', 7), option('checks', 'Ruutukuosi', 9),
+    option('diamonds', 'Vinoruutu', 10), option('sport', 'Urheiluraidat', 8), option('dots', 'Pilkkukuosi', 9),
   ]],
   ['pants', 'Housut', [
     option('sand', 'Hiekanväriset ratsastushousut', 0, '#e8e2d6'),
     option('navy', 'Tummansiniset ratsastushousut', 9, '#243b65'),
     option('wine', 'Viininpunaiset kisahousut', 14, '#7c3854'),
+    option('black', 'Mustat ratsastushousut', 10, '#272d37'), option('gray', 'Harmaat ratsastushousut', 9, '#8d9198'),
+    option('olive', 'Oliivinvihreät', 12, '#6a754c'), option('cream', 'Vaaleat kisahousut', 12, '#f2ede1'),
+  ]],
+  ['pantsPattern', 'Housujen kuosi', [
+    option('plain', 'Yksivärinen'), option('panels', 'Sivupaneelit', 7),
+    option('checks', 'Ruutukuosi', 10), option('sport', 'Urheiluraidat', 8),
   ]],
   ['helmet', 'Kypärä', [
     option('black', 'Musta kypärä', 0, '#222831'), option('rose', 'Ruusunpunainen kypärä', 12, '#bd587d'),

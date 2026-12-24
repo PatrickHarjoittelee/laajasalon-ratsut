@@ -1219,7 +1219,7 @@ function addressMenu(back = openMainMenu) {
 
 // ---------- Hevosen muokkaus: rotu, merkit, värit + esikatselu ----------
 let prev = null;
-function renderPreview(cv, coat, look, riderLook = null) {
+function renderPreview(cv, coat, look, riderLook = null, inspect = '') {
   const W = 320, Hh = 200;
   if (!prev) {
     const sc = new THREE.Scene();
@@ -1237,8 +1237,17 @@ function renderPreview(cv, coat, look, riderLook = null) {
   prev.horse = createHorse({ coat, look, withRider: !!riderLook, riderLook });
   if (riderLook) {
     const focus = prev.horse.riderFocus;
-    prev.cam.position.set(3.35, focus + 0.15, 2.85);
-    prev.cam.lookAt(0, focus - 0.42, 0.16);
+    const hairPreview = ['hairColor', 'hairLength', 'hairStyle'].includes(inspect);
+    const facePreview = ['skin', 'eyeColor', 'faceDetail', 'glasses', 'helmet'].includes(inspect);
+    const rear = hairPreview && ['tied','braid','pigtails','bun'].includes(riderLook.hairStyle);
+    if (hairPreview || facePreview) {
+      // The small face and hair details are legible in the wardrobe preview.
+      prev.cam.position.set(hairPreview ? 1.45 : .8, focus + .18, rear ? -1.18 : 1.66);
+      prev.cam.lookAt(0, focus - (hairPreview ? .12 : .035), .04);
+    } else {
+      prev.cam.position.set(3.35, focus + 0.15, 2.85);
+      prev.cam.lookAt(0, focus - 0.42, 0.16);
+    }
   } else {
     prev.cam.position.set(-5.4, 2.4, 5.2);
     prev.cam.lookAt(0, 1.35, 0.3);
@@ -1367,7 +1376,7 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
   buy.hidden = true;
   node.append(cv, label, items, status);
   if (shop) node.append(buy);
-  const draw = () => renderPreview(cv, onboarding?.st.coat || S.coat, onboarding?.look ?? S.look, view);
+  const draw = () => renderPreview(cv, onboarding?.st.coat || S.coat, onboarding?.look ?? S.look, view, group.key);
 
   const updateSelection = () => {
     for (const btn of items.children) {
@@ -1420,7 +1429,8 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
   select.onchange = () => {
     group = groups.find((g) => g.key === select.value);
     selected = null;
-    if (shop) { Object.assign(view, S.rider); draw(); }
+    if (shop) Object.assign(view, S.rider);
+    draw();
     populate();
   };
   buy.onclick = () => {
