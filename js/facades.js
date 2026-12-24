@@ -24,6 +24,7 @@ function pane(box, x, y, w, h, bars = 1) {               // karmi, lasi, heijast
 }
 const DRAW = {
   umpi() {},
+  lasiseina(box) { pane(box, 5, 6, 118, 116, 3); box(4, 63, 120, 2, '#c2cbd1'); box(0, 0, 128, 4, '#aeb8bf'); },
   ikkuna(box) { pane(box, 40, 30, 48, 60, 2); box(40, 56, 48, 3, FRAME); box(32, 94, 64, 5, '#cfcfca'); },
   levea(box) { pane(box, 16, 32, 96, 56, 3); box(10, 92, 108, 5, '#cfcfca'); },
   pieni(box) { pane(box, 46, 34, 36, 26, 1); },

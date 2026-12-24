@@ -1,7 +1,7 @@
 // Helsingin kaupungin yleisten alueiden rekisteri, CC BY 4.0.
 // Aitojen sijainti ja materiaaliluokka; korkeudet ovat pelin mallinnusarvioita.
 import { writeFile } from 'node:fs/promises';
-import { BBOX, project } from '../js/geo.js';
+import { OLD_BBOX as BBOX, project } from '../js/geo.js';
 const endpoint = 'https://kartta.hel.fi/ws/geoserver/avoindata/wfs';
 const q = new URLSearchParams({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:'avoindata:YLRE_Katu_ja_viherosat_eiliikenne_viiva',srsName:'EPSG:4326',outputFormat:'application/json',bbox:`${BBOX.s},${BBOX.w},${BBOX.n},${BBOX.e},urn:ogc:def:crs:EPSG:4326`});
 const r = await fetch(endpoint + '?' + q, {signal:AbortSignal.timeout(90000)});

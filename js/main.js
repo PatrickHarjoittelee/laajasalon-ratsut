@@ -1,6 +1,7 @@
 // Laajasalon Ratsut — pelin pääsilmukka, hoito, kioskit, kaverit ja käyttöliittymä.
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
+import { westLandmarkLabels } from './west-landmarks.mjs';
 import { buildWorld } from './world.js';
 import { createTrams } from './trams.js';
 import { createSaariTraffic } from './saari-traffic.js';
@@ -25,6 +26,9 @@ import { isExhausted } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
+import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
+
+let zooVisit = null;
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
@@ -769,7 +773,7 @@ function toOwnStall() {
 function homeSpot(x, n, maxR) {
   for (let r = 0; r <= Math.min(maxR, 40); r += 4) for (let k = 0, m = r ? Math.round(r * 1.6) : 1; k < m; k++) {
     const px = x + Math.cos((k / m) * 6.283) * r, pn = n + Math.sin((k / m) * 6.283) * r;
-    if (!world.walkable(px, pn, 8)) continue;
+    if (!world.onLand(px, pn) || !world.walkable(px, pn, 8)) continue;
     let hi = -Infinity, lo = Infinity, road = false;
     for (let dx = -6; dx <= 6; dx += 2) for (let dn = -8; dn <= 6; dn += 2) { const y = gh(px + dx, pn + dn); hi = Math.max(hi, y); lo = Math.min(lo, y); road ||= world.roadHeightAt(px + dx, pn + dn) > -Infinity; }
     if (!road && hi - lo < 1.3) return { x: px, n: pn };
@@ -786,6 +790,9 @@ function setHomeAt(x, n) {
     if (sf && Math.hypot(sf.x - f.x, sf.n - f.n) > 17) break; else sf = null;
   }
   if (!sf) { placeHome(); toast('Kotitallille ei löytynyt tilaa tästä'); return false; }
+  if (zooVisit && (zooVisit.contains(f.x, f.n) || zooVisit.contains(sf.x, sf.n))) {
+    placeHome(); toast('Kotia ei voi rakentaa eläintarhan pelialueelle.'); return false;
+  }
   S.home = { x: f.x, n: f.n, sx: sf.x, sn: sf.n };
   placeHome(); stepOutside(player); if (foot) stepOutside(foot); save();
   toast('Koti ja kotitalli asetettu 🏠');
@@ -798,9 +805,10 @@ function placeShoes() {
   let seed = 99;
   const r = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   let tries = 0;
+  const oldMinX = project(60.145, 25.010).x; // vanhojen 24 kengän tunnisteet ja arvonta säilyvät kartan laajentuessa
   while (shoes.length < 24 && tries++ < 600) {
-    const x = WORLD.minX + 40 + r() * (WORLD.maxX - WORLD.minX - 80), n = WORLD.minN + 40 + r() * (WORLD.maxN - WORLD.minN - 80);
-    if (!world.walkable(x, n, 3)) continue;
+    const x = oldMinX + 40 + r() * (WORLD.maxX - oldMinX - 80), n = WORLD.minN + 40 + r() * (WORLD.maxN - WORLD.minN - 80);
+    if (!world.onLand(x, n) || !world.walkable(x, n, 3)) continue;
     const id = shoes.length;
     const g = makeHorseshoe(); toWorld(g, x, n); scene.add(g);
     if (S.shoes.includes(id)) g.visible = false;
@@ -1149,8 +1157,27 @@ function connectMenu() {
 }
 
 // ---------- Valikot ----------
+function zooGateAction() {
+  if (!zooVisit || player.swim || zooVisit.hasAccess(S)) return null;
+  if (!zooVisit.boothNear(player)) return zooVisit.boundaryNear(player)
+    ? { label: 'Korkeasaari · lippu portilta', run: () => toast('Osta pelilippu Korkeasaaren karttamerkiltä.') } : null;
+  if (!foot) return { label: 'Korkeasaari · nouse satulasta ostaaksesi lipun', run: () => toast('Nouse satulasta (R tai satulapainike).') };
+  return { label: 'Korkeasaari · liput', run: () => openMenu(() => ({
+    title: 'Korkeasaaren portti', sub: `Pelilippu ${ZOO_TICKET_PRICE} pelieuroa · saldo ${Math.floor(S.coins)} pelieuroa`,
+    items: [
+      { label: `Osta lippu · ${ZOO_TICKET_PRICE} pelieuroa`, run: () => {
+        if (!foot || !zooVisit?.boothNear(player)) return;
+        if (buyZooTicket(S) === 'short') { toast('Ei tarpeeksi pelieuroja Korkeasaaren lippuun.'); return; }
+        save(); closeMenu(); refreshHud(); toast('Korkeasaaren pelilippu on voimassa!');
+      } },
+      { label: 'Peruuta', run: () => closeMenu() },
+    ],
+  })) };
+}
+
 function interact() {
   if (menuBuild) return;
+  const zoo = zooGateAction(); if (zoo) return zoo.run();
   const home = homeAction();
   if (home) return home.run?.();
   const task = questInteraction();
@@ -1172,11 +1199,13 @@ function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
   // Kotona perille tullaan oven eteen, kasvot taloon päin
   const front = !homestead ? null : x === S.home.x && n === S.home.n ? homestead.houseFront : x === S.home.sx && n === S.home.sn ? homestead.barnFront : null;
   const f = exact ? { x, n } : front ? world.findFree(front.x, front.n, 40, 1.2) || front : world.findFree(x + 12, n + 6, 40, 1.5) || { x, n };
-  player.x = f.x; player.n = f.n; player.v = 0;
-  player.h = facing(f.x, f.n, x, n) + (front ? 0 : Math.PI);
+  const destination = zooVisit?.travelDestination(f, S) || f;
+  const gateRedirect = destination !== f;
+  player.x = destination.x; player.n = destination.n; player.v = 0;
+  player.h = gateRedirect ? 0 : facing(f.x, f.n, x, n) + (front ? 0 : Math.PI);
   camOffYaw = 0;
   closeMenu();
-  toast('Perillä: ' + label + (cost ? ` · −${cost} 🪙` : ''));
+  toast('Perillä: ' + (gateRedirect ? 'Korkeasaaren portti' : label) + (cost ? ` · −${cost} 🪙` : ''));
   save();
   return true;
 }
@@ -1189,7 +1218,7 @@ function travelMenu() {
       ...(S.home ? [{ label: '🏠 Koti', cost: TRAVEL_COST, run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', cost: TRAVEL_COST, run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
       ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
       ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
-      ...pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop) })),
+      ...pois.filter((p) => ['kiosk', 'landmark', 'zoo-gate'].includes(p.type)).map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop || p.type === 'zoo-gate') })),
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
   }));
@@ -1634,6 +1663,7 @@ function showMountMenu(open) {
 
 function mountFromGround() {
   if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH) return;
+  if (zooVisit && !zooVisit.allows(player, foot.x, foot.n, S)) return toast('Ratsasta tästä lipunmyynnin kautta.');
   mountUp();
   toast('Selkään!');
 }
@@ -1664,7 +1694,7 @@ function dismount() {
   // Alas vasemmalta; ahtaassa paikassa oikealta tai hevosen takaa
   const s = Math.sin(player.h), c = Math.cos(player.h);
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
-    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3));
+    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot) return toast('Tässä on liian ahdasta');
   foot = { figure: createWalker({ riderLook: S.rider }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0 };
   scene.add(foot.figure.group);
@@ -1733,8 +1763,10 @@ function updateOnFoot(dt, fwd, steer) {
     player.vy -= 18 * dt; player.y += player.vy * dt;
     if (player.y <= 0) { player.y = 0; player.vy = 0; }
   }
-  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35), player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
-  if (step) { player.x = step.x; player.n = step.n; } else player.v *= 0.3;
+  const from = { x: player.x, n: player.n };
+  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && (!zooVisit || zooVisit.allows(from, x, n, S)),
+    player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
+  if (step) { zooVisit?.moved(from, step); player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
   g.position.set(player.x, trackedGroundPose(world, player, 1).y + player.y, -player.n);
   g.rotation.y = player.h;
@@ -1804,10 +1836,14 @@ function updatePlayer(dt) {
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
   // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
-  const free = (x, n) => world.rideable(x, n, BODY_R, { y: player.y, speed: Math.abs(player.v), from: [player.x, player.n] });
+  const from = { x: player.x, n: player.n };
+  const zooSwimming = !!zooVisit && player.swim && world.isSea(player.x, player.n);
+  const free = (x, n) => world.rideable(x, n, BODY_R, { y: player.y, speed: Math.abs(player.v), from: [player.x, player.n] })
+    && (!zooVisit || zooVisit.allows(from, x, n, S, zooSwimming));
   if (!world.rideableTerrain(player.x, player.n, BODY_R)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
   const step = slideStep(free, player.x, player.n, nx - player.x, nn - player.n);
   if (step) {
+    zooVisit?.moved(from, step, zooSwimming);
     player.dist += Math.hypot(step.x - player.x, step.n - player.n);
     player.x = step.x; player.n = step.n; player.v *= 1 - (1 - step.along) * Math.min(1, dt * 3);
   } else player.v *= 0.3;
@@ -1874,7 +1910,7 @@ function updatePois(dt) {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  const task = questInteraction(), home = homeAction();
+  const task = questInteraction(), home = zooGateAction() || homeAction();
   if (home && !menuBuild) {
     el.innerHTML = (home.busy ? '' : '<kbd>E</kbd> ') + home.label;
     el.style.display = 'block';
@@ -1990,6 +2026,16 @@ function drawBig() {
   // Kioskit ensin (alle), sitten tallit ja maamerkit päälle
   for (const p of pois) if (p.type === 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, p.cat === 'alepa'); }
   for (const p of pois) if (p.type !== 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, true); }
+  // Rakennus- ja eläintarhanimet ovat karttatekstejä, eivät pikamatkakohteita.
+  for (const item of westLandmarkLabels(data)) {
+    if (item.overview === showAll) continue;
+    const [x,y] = toScr(item.x,item.n);
+    wantLabel(item.name,x,y,item.overview ? 1 : 3, 5);
+  }
+  if (showAll) for (const b of world.namedBridges?.bridges || []) {
+    const p=b.sections[Math.floor(b.sections.length/2)];
+    const [x,y]=toScr(p.center[0],p.center[1]);wantLabel(b.name,x,y,3,7);
+  }
   // Kaverit
   for (const r of remote.values()) {
     const [x, y] = toScr(r.x, r.n);
@@ -2067,12 +2113,12 @@ function bigTap(sx, sy) {
   for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
   if (!hits.length) return;
   hits.sort((u, v) => u.d - v.d);
-  const subOf = (q) => q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
+  const subOf = (q) => q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
   const open = (best) => openMenu(() => ({
     title: `${best.emoji || ''} ${best.name}`,
     sub: subOf(best),
     items: [
-      { label: '🧭 Pikamatka tänne', cost: TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop)) closeBigMap(); } },
+      { label: '🧭 Pikamatka tänne', cost: TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop || best.type === 'zoo-gate')) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
@@ -2104,7 +2150,8 @@ function beginGame() {
   else { const st = pois.find((p) => p.type === 'stable'); sx = st ? st.x : 0; sn = st ? st.n : 0; }
   const at = homestead?.barnFront || { x: sx + 8, n: sn };
   const f = world.findFree(at.x, at.n, 80, 2) || { x: sx, n: sn };
-  player.x = f.x; player.n = f.n; player.h = Math.PI;
+  const spawn = zooVisit?.travelDestination(f, S) || f;
+  player.x = spawn.x; player.n = spawn.n; player.h = Math.PI;
   camera.position.set(player.x, 6, -player.n + 10);
   ['#hud', '#mini', '#clock', '#help', '#gameSettings'].forEach((s) => { $(s).hidden = false; });
   refreshHud();
@@ -2152,6 +2199,9 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     trams = createTrams(scene, world, !data.demo);
     saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch});
     placePois(); placeShoes(); placeHome();
+    zooVisit = data.demo ? null : makeZooVisit(world);
+    if (zooVisit) addPoi('zoo-gate', 'Korkeasaaren portti', zooVisit.gate.x, zooVisit.gate.n,
+      makeBeacon('#d6a049'), { emoji: '🎟️', color: '#d6a049', key: 'zoo-gate', r: 16 });
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
     status('Istutetaan puut ja pensaat…');
@@ -2161,7 +2211,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get saariTraffic() { return saariTraffic; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

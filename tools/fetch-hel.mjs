@@ -4,8 +4,8 @@
 // Käyttö: node tools/fetch-hel.mjs      (välityspalvelimen takana: NODE_USE_ENV_PROXY=1 node tools/fetch-hel.mjs)
 // Aineistot: Helsingin kaupungin puurekisteri, rakennukset ja yleisten alueiden rekisteri, Helsingin kaupunki, CC BY 4.0
 import { writeFileSync } from 'node:fs';
-import { BBOX, project, area, pip } from '../js/geo.js';
-import { GRID, SURFACES, TYPES, encodeGrid } from '../js/built.mjs';
+import { OLD_BBOX as BBOX, project, area, pip } from '../js/geo.js';
+import { OLD_GRID as GRID, SURFACES, TYPES, encodeGrid } from '../js/built.mjs';
 
 const WFS = 'https://kartta.hel.fi/ws/geoserver/avoindata/wfs';
 async function layer(name, minimum) {

@@ -8,12 +8,14 @@ const {buildWorld}=await import('../js/world.js');
 const {createTrams}=await import('../js/trams.js');
 const {splitIntoTiles}=await import('../js/tiles.js');
 const {planLcTalli}=await import('../js/lctalli.js');
+const {readWestMap,appendWest,extendElevation}=await import('../js/west-map.mjs');
 // Same CPU scene builder as the playable real map; no browser/GPU required.
 globalThis.document={createElement:()=>({getContext:()=>new Proxy({}, {get:(_,k)=>k==='getImageData'?()=>({data:new Uint8ClampedArray(0)}):()=>{}})})};
 const read=f=>JSON.parse(readFileSync(new URL('../data/'+f,import.meta.url)));
-test('every drawn rail is above the real road/terrain including near Saari; tiling preserves it',()=>{
- const data=read('laajasalo.json'), e=read('elevation.json'), bytes=readFileSync(new URL('../data/elevation.bin',import.meta.url));
- data.elev={...e,vals:new Int16Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))};
+test('every drawn rail is above the real road/terrain including near Saari; tiling preserves it',async()=>{
+ const west=await readWestMap(f=>Promise.resolve(read('west/'+f)));
+ const data=appendWest(read('laajasalo.json'),west), e=read('elevation.json'), bytes=readFileSync(new URL('../data/elevation.bin',import.meta.url));
+ data.elev=extendElevation({...e,vals:new Int16Array(bytes.buffer.slice(bytes.byteOffset,bytes.byteOffset+bytes.byteLength))},west);
  data.built=read('rakennettu.json');data.reserve=[planLcTalli(data)];
  data.fences=read('fences.json').fences;
  const scene=new THREE.Scene(),world=buildWorld(scene,data,{lite:true});
