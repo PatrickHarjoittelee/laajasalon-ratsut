@@ -82,3 +82,16 @@ test('recovery survives a reload, needs a led horse and restores all stats for f
   assert.ok(Object.values(state.stats).every(v=>v===100));
   assert.equal(state.coins,0);assert.equal(state.recovery,undefined);
 });
+
+test('dog walker is one pedestrian contact, separate from ordinary traffic',()=>{
+  const detect=createContacts(), walker=actor('pedestrian'), regular=actor('pedestrian',group(5));
+  const dogs={actors:[walker]}, traffic={actors:[regular]};
+  assert.deepEqual(detect(horse,traffic,null,dogs).fines,['pedestrian']);
+  assert.deepEqual(detect(horse,traffic,null,dogs).fines,[]);
+  regular.group.position.x=0;
+  assert.deepEqual(detect(horse,traffic,null,dogs).fines,['pedestrian']);
+  walker.group.visible=false;
+  assert.deepEqual(detect(horse,traffic,null,dogs).fines,[]);
+  walker.group.visible=true;
+  assert.deepEqual(detect(horse,traffic,null,dogs).fines,['pedestrian']);
+});

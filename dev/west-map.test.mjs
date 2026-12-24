@@ -109,8 +109,24 @@ test('expanded real world builds, finds playable land and preserves collision ge
    if(world.isSea(x,n)){wetFaces++;assert.equal(world.inWater(x,n),false,'pier supports on-water movement');if(world.walkable(x,n,.35))wetWalkable++;}
  }
  assert.ok(wetFaces>5000&&wetWalkable>1000);
- assert.ok(world.marine.boats.length<=180);
+ assert.ok(world.marine.boats.length>100&&world.marine.boats.length<=520);
  for(const b of world.marine.boats){assert.ok(world.isSea(b.x,b.n));assert.equal(world.inWater(b.x,b.n),true);}
+ // The release uses the same scene builder for decorative boats. Their
+ // footprints must remain sea with no support underneath, including routes.
+ const {hullSamples,routeClear,routePose}=await import('../js/boat-scenery.js');
+ const free=(x,n)=>world.isSea(x,n)&&world.inWater(x,n);
+ for(const b of world.marine.boats)assert.ok(hullSamples(b).every(([x,n])=>free(x,n)));
+ assert.ok(world.marine.routes.length>=10&&world.marine.routes.length<=84);
+ for(const route of world.marine.routes)assert.ok(routeClear(route,free),'a cruising route crossed land or a deck');
+ const {route,group}=world.marine.actors[0];
+ world.marine.update(1,route,520);
+ assert.ok(group.visible);
+ assert.ok(world.marine.actors.filter(a=>a.group.visible).length<=6);
+ const before=group.position.clone();world.marine.update(1,route,520);
+ assert.ok(before.distanceTo(group.position)>0.1);
+ const now=routePose(route,2);
+ assert.ok(Math.hypot(group.position.x-now.x,group.position.z+now.n)<1e-6);
+ world.marine.update(0,{x:1e6,n:1e6},520);assert.ok(world.marine.actors.every(a=>!a.group.visible));
  const finke=world.namedBridges.bridges.find(b=>b.name==='Finkensilta');
  const middle=finke.sections[Math.floor(finke.sections.length/2)];
  assert.ok(world.isSea(...middle.center)&&!world.inWater(...middle.center),'Finkensilta deck crosses water, not solid ground');
