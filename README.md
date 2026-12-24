@@ -49,7 +49,7 @@ python3 -m http.server 8000
 | W A S D / nuolet | ratsasta |
 | X | kävely |
 | Shift | laukka (omat jalkojen liikkeet; ravi on oletus) |
-| E | talli / kioski / Saaren ratsastusliike |
+| E | talli / kioski / Saaren ratsastusliike / oman kodin ovi sisään ja ulos |
 | H | aseta koti ja kotitalli tähän |
 | R | selästä alas; maassa ylös, taluta, irrota tai kutsu hevonen |
 | T | valikko (pikamatka, kotiosoite, hevosen nimi/väri) |
@@ -64,7 +64,8 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Maamerkit:** koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
-- **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim).
+- **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim). Ovesta pääsee sisään E:llä: keittiö, ruokapöytä sekä sohva ja televisio. Hevonen odottaa pihalla.
+- **Kotitalli:** sisään voi ratsastaa tai taluttaa. Hevosella on oma karsina nimikyltteineen, ja tallin valikosta sen voi viedä sinne suoraan (`js/homestead.js`).
 - **Uupumus:** kun energia loppuu, hevonen ei suostu liikkumaan ratsastaja selässä. Laskeudu alas (R) ja anna sen levätä.
 - **Pikamatka** maksaa 3 kolikkoa.
 - **Kilparadat:** maahan piirretty punainen lanka ja nuolet näyttävät reitin.

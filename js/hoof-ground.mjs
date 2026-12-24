@@ -14,7 +14,8 @@ function triangleHeight(x, n, [ax, an, bx, bn, cx, cn, , , ay, by, cy, area]) {
 export function ridingSupport(world, x, n) {
   // The rider model already had fifty millimetres of clearance on terrain.
   // On raised roadway meshes use their actual top, not that underlying terrain.
-  return Math.max(world.heightAt(x, n) + .05, world.roadHeightAt(x, n) + .018);
+  // Oman kodin ja kotitallin lattiat ovat maan yläpuolella.
+  return Math.max(world.heightAt(x, n) + .05, world.roadHeightAt(x, n) + .018, world.floorAt?.(x, n) ?? -Infinity);
 }
 
 export function horseGroundPose(world, x, n, heading, scale) {
