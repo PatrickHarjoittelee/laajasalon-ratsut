@@ -4,6 +4,7 @@ import { foundationProfile, foundationDatum } from './building-foundations.mjs';
 import { buildNamedBridges, bridgeInterior } from './bridges.js';
 import { buildMapFences } from './map-fences-render.js';
 import { buildMarinas } from './marinas.js';
+import { saariMallPlan, buildSaariMall } from './saari-mall.js';
 import { westParkFences } from './west-service-data.mjs';
 import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
@@ -271,7 +272,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // The mapped pylon and bridge service room belong to the custom bridge structure.
   // The service room is at ground level underneath the east deck, not a blocking house.
   const mappedPylon = b => !data.demo && [1205899468,1197038742].includes(Number(b.id));
-  for (const b of data.buildings) { if (mappedPylon(b)) continue; markPoly(b.pts); if (!(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
+  const mallPlan = saariMallPlan(data);
+  for (const b of data.buildings) { if (mappedPylon(b)) continue; markPoly(b.pts); if (!mallPlan?.owns(b) && !(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
   for (const w of data.water) markPoly(w);
 
   // ---- Maa ja meri ----
@@ -547,7 +549,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   };
   const PLINTH = new THREE.Color('#8f8d88'), blank = facadeLayer('rappaus', 'umpi');
   for (const b of data.buildings) {
-    if (mappedPylon(b)) continue;
+    if (mappedPylon(b) || mallPlan?.owns(b)) continue;
     try {
       const pts = b.pts.slice();
       if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
@@ -738,6 +740,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const inWater = (x, n, limit) => isWaterPx(x, n) && hoofGround.heightAt(x, n, limit) === -Infinity;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
+    if (r >= .7 && mallPlan?.horseBlocked(x,n,r)) return false; // Saari is pedestrians only
     for (const f of fine) if (!(r < f[4]) && x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
     return !colliders.hits(x, n, r) && !namedBridges.blocked(x,n,r);
   };
@@ -752,7 +755,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       for (let k = 0; k < steps; k++) {
         const a = (k / steps) * Math.PI * 2 + r;
         const px = x + Math.cos(a) * r, pn = n + Math.sin(a) * r;
-        if (onLand(px,pn) && walkable(px, pn, clear)) return { x: px, n: pn };
+        if (onLand(px,pn) && !mallPlan?.contains(px,pn) && walkable(px, pn, clear)) return { x: px, n: pn };
       }
     }
     return null;
@@ -809,5 +812,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  return { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const result = { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const mallFoundation = mallPlan ? foundationProfile(mallPlan.outline, heightAt,
+    {minX:W.minX,minN:W.minN,step:T}, drawnHeightAt) : null;
+  result.saariMall = buildSaariMall(scene, result, mallPlan, {
+    block: poly => colliders.addPolygon(poly), foundationHigh: mallFoundation?.high,
+    foundationEdges: mallFoundation?.edges,
+  });
+  return result;
 }
