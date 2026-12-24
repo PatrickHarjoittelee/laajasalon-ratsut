@@ -96,9 +96,30 @@ function gableRoof(k, a, b, eave, ridge, color, wall, turn) {
 
 function picture(w, h, draw, lit = false) {
   const c = document.createElement('canvas'); c.width = 256; c.height = Math.round((256 * h) / w);
-  draw(c.getContext('2d'), c.width, c.height);
+  const x = c.getContext('2d');
+  draw(x, c.width, c.height, 0);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new (lit ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({ map: t }));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new (lit ? THREE.MeshBasicMaterial : THREE.MeshLambertMaterial)({ map: t }));
+  m.userData.redraw = (time) => { draw(x, c.width, c.height, time); t.needsUpdate = true; };
+  return m;
+}
+
+// Ruoat: valmistuvat hellalla, syödään ruokapöydässä
+export const DISHES = {
+  pancakes: { name: 'Pannukakut', emoji: '🥞', cost: 2, gives: { mood: 16 }, note: 'Hevosen mieliala +16' },
+  soup: { name: 'Porkkanakeitto', emoji: '🥕', cost: 2, gives: { food: 16, mood: 4 }, note: 'Hevonen saa loput porkkanat: ruoka +16, mieliala +4' },
+  porridge: { name: 'Kaurapuuro', emoji: '🥣', cost: 1, gives: { food: 9 }, note: 'Hevonen saa loput kaurat: ruoka +9' },
+};
+function dishMesh(id) {
+  const k = kit();
+  if (id === 'pancakes') {
+    for (let i = 0; i < 5; i++) k.cyl((i % 2) * 0.012, 0.025 + i * 0.03, 0, 0.115, 0.115, 0.026, i % 2 ? '#e9b866' : '#d99a48');
+    k.cyl(0, 0.17, 0, 0.07, 0.06, 0.012, '#c8433c'); k.ball(0.02, 0.19, 0, 0.03, '#d9483b');
+  } else {
+    k.cyl(0, 0.05, 0, 0.08, 0.14, 0.1, '#5b8a8f'); k.cyl(0, 0.098, 0, 0.125, 0.125, 0.012, id === 'soup' ? '#ea8a35' : '#ead9b4');
+    for (let i = 0; i < 4; i++) k.ball(Math.cos(i * 1.7) * 0.06, 0.108, Math.sin(i * 1.7) * 0.06, 0.018, id === 'soup' ? '#6faa4c' : '#7a3f7d');
+  }
+  return k.mesh('Ruoka');
 }
 
 // ---- Koti ----
@@ -167,12 +188,22 @@ function buildHouse() {
   k.cyl(-hx - 1.1, 3.4, hz + 0.6, 0.07, 0.05, 7.4, '#f4f4f0', 8); k.ball(-hx - 1.1, 7.15, hz + 0.6, 0.12, '#f2c14e');
   k.beam([-hx - 1.05, 6.6, hz + 0.6], [-hx + 1.3, 6.1, hz + 0.6], 0.03, 0.55, '#3b6ea5'); k.beam([-hx - 1.05, 6.6, hz + 0.62], [-hx + 1.3, 6.1, hz + 0.62], 0.05, 0.16, '#f6c445');
   const base = k.mesh('Koti'); group.add(base);
-  const tv = picture(1.76, 0.98, (c, w, h) => {
+  const tv = picture(1.76, 0.98, (c, w, h, time) => {
     const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#6fb7e6'); g.addColorStop(1, '#d9f0f7'); c.fillStyle = g; c.fillRect(0, 0, w, h);
     c.fillStyle = '#fff3b8'; c.beginPath(); c.arc(w * 0.8, h * 0.24, 15, 0, 7); c.fill(); c.fillStyle = '#5f9e4f'; c.beginPath(); c.ellipse(w * 0.25, h * 1.05, w * 0.6, h * 0.42, 0, 0, 7); c.fill(); c.fillStyle = '#82bd62'; c.beginPath(); c.ellipse(w * 0.8, h * 1.1, w * 0.6, h * 0.42, 0, 0, 7); c.fill();
-    c.font = '64px sans-serif'; c.textAlign = 'center'; c.fillText('🐎', w * 0.46, h * 0.76);
+    c.font = '64px sans-serif'; c.textAlign = 'center'; c.fillText('🐎', w * (0.46 - ((time * 0.16) % 1.5) + (time * 0.16 % 1.5 > 0.75 ? 1.5 : 0)), h * 0.76 - Math.abs(Math.sin(time * 7)) * 9);
   }, true);
   tv.position.set(sx, 1.1, -hz + 0.462); group.add(tv);
+  // höyry kattilan päällä ja valmiin ruoan paikka lautasella
+  const steam = Array.from({ length: 5 }, () => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false })); m.visible = false; group.add(m); return m; });
+  const dishes = Object.fromEntries(Object.keys(DISHES).map((id) => { const m = dishMesh(id); m.position.set(tx + 0.45, 0.81, tz + 0.33); m.visible = false; group.add(m); return [id, m]; }));
+  // Toimintapaikat: h = katseen suunta, y = istuimen korkeus
+  const spots = {
+    stove: { x: -2.85, z: -2.8, h: Math.PI },
+    sofa: [-0.57, 0.57].map((d) => ({ x: sx + d, z: sz - 0.18, h: Math.PI, y: 0.61 })),
+    chair: { x: tx + 0.45, z: tz + 0.78, h: Math.PI, y: 0.49 },
+    sofaArea: [sx, sz, 1.4, 0.55], tableArea: [tx, tz, 1.0, 1.1], pot: [-3.03, 1.15, kz - 0.14],
+  };
 
   // seinät: jokainen omana kappaleenaan, jotta kameran eteen jäävä häipyy
   const sides = [];
@@ -217,7 +248,7 @@ function buildHouse() {
 
   // seinät: ovi on aina kiinni kulkijalle, sisään ja ulos mennään E:llä
   block(0, -hz, hx * 2 + T, T); block(0, hz, hx * 2 + T, T); block(-hx, 0, T, hz * 2); block(hx, 0, T, hz * 2);
-  return { group, base, roof, sides, solid, door, porch: 1.8, width: 4.2 };
+  return { group, base, roof, sides, solid, door, tv, steam, dishes, spots, porch: 1.8, width: 4.2 };
 }
 
 // ---- Kotitalli ----
@@ -376,7 +407,9 @@ export function createHomestead(scene, world, home, horseName) {
     mesh.visible = o.open < 1; mesh.castShadow = o.open < 0.5;
     mesh.material.transparent = o.open > 0; mesh.material.opacity = 1 - o.open;
   };
-  let swing = 0;
+  let swing = 0, clock = 0, tvAt = 0;
+  const place = (s) => ({ ...s, x: home.x + s.x, n: home.n - s.z });
+  const off = ([x, z, w, d], px, pn) => Math.hypot(Math.max(0, Math.abs(px - home.x - x) - w), Math.max(0, Math.abs(home.n - pn - z) - d));
   const outside = { x: home.x, n: home.n - HOUSE.hz - 1.0, h: 0 }, inside = { x: home.x, n: home.n - HOUSE.hz + 1.0, h: Math.PI };
   const frontOf = (X, N, edge) => ({ x: X, n: N - edge.edge - edge.reach - 2.2, h: Math.PI });
   return {
@@ -385,6 +418,26 @@ export function createHomestead(scene, world, home, horseName) {
     houseFront: frontOf(home.x, home.n, H), barnFront: frontOf(home.sx, home.sn, A),
     // 'out' = sisällä, 'in' = oven edessä, null = muualla
     doorAt(x, n) { return inHouse(x, n) ? 'out' : n < home.n - HOUSE.hz && Math.hypot(x - outside.x, n - outside.n) < 3.6 ? 'in' : null; },
+    // Mitä kodin kalustetta kohdassa voi käyttää
+    spotAt(x, n, served) {
+      if (!inHouse(x, n)) return null;
+      const { stove, sofa, chair, sofaArea, tableArea } = house.spots, at = place(stove);
+      if (Math.hypot(x - at.x, n - at.n) < 1.2) return { kind: 'stove', ...at };
+      if (served && off(tableArea, x, n) < 0.8) return { kind: 'table', ...place(chair) };
+      if (off(sofaArea, x, n) < 0.7) return { kind: 'sofa', ...sofa.map(place).sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0] };
+      return null;
+    },
+    // kitchen: { dish, left } = kokataan, kun left > 0, muuten ruoka on pöydässä
+    showKitchen(dt, kitchen, watching) {
+      clock += dt;
+      const cooking = !!kitchen && kitchen.left > 0, [px, py, pz] = house.spots.pot;
+      house.steam.forEach((m, i) => {
+        const t = (clock * 0.7 + i / 5) % 1;
+        m.visible = cooking; m.position.set(px + Math.sin(i * 2 + clock * 2) * 0.05, py + t * 0.75, pz + 0.05); m.scale.setScalar(0.6 + t * 1.3); m.material.opacity = 0.55 * (1 - t);
+      });
+      for (const id in house.dishes) house.dishes[id].visible = !!kitchen && !cooking && kitchen.dish === id;
+      if (watching && clock - tvAt > 0.08) { tvAt = clock; house.tv.userData.redraw(clock); }
+    },
     swingDoor() { swing = 1.4; },
     // Katto ja kameran eteen jäävä seinä häipyvät, kun joku on sisällä
     update(dt, p, eye, name) {

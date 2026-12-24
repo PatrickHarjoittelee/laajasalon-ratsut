@@ -9,7 +9,7 @@ import { DETAIL, LEVELS, defaultLevel, lowerLevel, createFrameWatch } from './de
 import { drawHeadingArrow } from './map-arrow.mjs';
 import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './horse.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
-import { createHomestead } from './homestead.js';
+import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
 import { horseGroundPose, ridingSupport } from './hoof-ground.mjs';
@@ -670,11 +670,59 @@ function placeHome() {
 // Uusi talo ei saa jättää ratsastajaa tai hevosta seinien sisään
 function stepOutside(who) {
   const at = homestead.inHouse(who.x, who.n, 1.5) ? homestead.houseFront : homestead.inBarn(who.x, who.n, 1.5) ? homestead.barnFront : null;
+  if (at && who === player && foot) foot.seat = null;
   if (at) Object.assign(who, { ...at, ...(world.findFree(at.x, at.n, 30, 1.2) || {}), v: 0 });
 }
 
 // ---------- Oma koti ----------
 const homeDoor = () => (homestead ? homestead.doorAt(player.x, player.n) : null);
+const COOK_TIME = 5, EAT_TIME = 4;   // s
+let kitchen = null;                  // { dish, left }: left > 0 = kokataan, muuten ruoka odottaa pöydässä
+// Mitä E tekee kodin ovella ja sisällä: { label, run } tai null
+function homeAction() {
+  const door = homeDoor();
+  if (door === 'in') return { label: 'Mene kotiin sisälle', run: () => useHomeDoor('in') };
+  if (!door || !foot) return null;
+  if (foot.cooking) return { label: `Kokataan: ${DISHES[kitchen.dish].name} ${DISHES[kitchen.dish].emoji}`, busy: true };
+  if (foot.seat?.eat > 0) return { label: 'Syödään…', busy: true };
+  if (foot.seat) return { label: 'Nouse ylös', run: standUp };
+  const spot = homestead.spotAt(player.x, player.n, kitchen && kitchen.left <= 0);
+  if (spot?.kind === 'stove') return { label: 'Laita ruokaa', run: () => cookMenu(spot) };
+  if (spot?.kind === 'table') return { label: `Istu syömään ${DISHES[kitchen.dish].emoji}`, run: () => sitDown(spot, EAT_TIME) };
+  if (spot?.kind === 'sofa') return { label: 'Istu sohvalle', run: () => { sitDown(spot); toast('Televisiossa on heppaohjelma 📺 Hevonen lepää pihalla.'); } };
+  return { label: 'Mene ulos', run: () => useHomeDoor('out') };
+}
+function sitDown(spot, eat = 0) {
+  foot.seat = { y: spot.y, eat, back: { x: player.x, n: player.n } };
+  Object.assign(player, { x: spot.x, n: spot.n, h: spot.h, v: 0, y: 0, vy: 0 });
+  camOffYaw = 0; jumpReq = -1e9;
+}
+function standUp() { Object.assign(player, foot.seat.back, { v: 0 }); foot.seat = null; }
+function cookMenu(spot) {
+  if (kitchen) return toast(`${DISHES[kitchen.dish].name} odottaa jo pöydässä ${DISHES[kitchen.dish].emoji}`);
+  openMenu(() => ({
+    title: 'Hella', sub: 'Mitä laitetaan ruoaksi?',
+    items: Object.entries(DISHES).map(([id, d]) => ({ label: `${d.emoji} ${d.name}`, note: d.note, cost: d.cost, run: () => {
+      if (!foot || !pay(d.cost)) return;
+      kitchen = { dish: id, left: COOK_TIME }; foot.cooking = true;
+      Object.assign(player, { x: spot.x, n: spot.n, h: spot.h, v: 0, y: 0, vy: 0 });
+      camOffYaw = 0; closeMenu(); save(); refreshHud();
+    } })),
+  }));
+}
+function updateHome(dt) {
+  if (!homestead) return;
+  if (kitchen?.left > 0 && (kitchen.left -= dt) <= 0) {
+    if (foot) foot.cooking = false;
+    toast(`${DISHES[kitchen.dish].name} on valmis ${DISHES[kitchen.dish].emoji} Mene pöytään syömään.`);
+  }
+  if (foot?.seat?.eat > 0 && (foot.seat.eat -= dt) <= 0 && kitchen) {
+    const d = DISHES[kitchen.dish];
+    for (const k in d.gives) addStat(k, d.gives[k]);
+    kitchen = null; toast(`Nam, olipa hyvää! ${d.note} ${d.emoji}`); save(); refreshHud();
+  }
+  homestead.showKitchen(dt, kitchen, !!foot?.seat);
+}
 function useHomeDoor(door) {
   if (door === 'in' && !foot) { dismount(); if (!foot) return; }       // hevonen jää pihalle
   if (foot.leading) setLeading(false);
@@ -1077,8 +1125,8 @@ function connectMenu() {
 // ---------- Valikot ----------
 function interact() {
   if (menuBuild) return;
-  const door = homeDoor();
-  if (door) return useHomeDoor(door);
+  const home = homeAction();
+  if (home) return home.run?.();
   const task = questInteraction();
   if (task) return doQuestInteraction(task);
   if (!nearest) return;
@@ -1637,6 +1685,9 @@ function updateWaitingHorse(dt) {
 }
 
 function updateOnFoot(dt, fwd, steer) {
+  if (foot.seat && (fwd || performance.now() - jumpReq < 220)) { standUp(); jumpReq = -1e9; }
+  const still = !!foot.seat || foot.cooking;            // istuu tai kokkaa
+  if (still) { fwd = steer = 0; jumpReq = -1e9; }
   const target = fwd > 0 ? fwd * (gaitSel ? 4.4 : 1.8) : fwd * 1.3;
   player.v += (target - player.v) * Math.min(1, dt * 8);
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
@@ -1646,12 +1697,12 @@ function updateOnFoot(dt, fwd, steer) {
     player.vy -= 18 * dt; player.y += player.vy * dt;
     if (player.y <= 0) { player.y = 0; player.vy = 0; }
   }
-  const step = slideStep((x, n) => world.walkable(x, n, 0.35), player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
+  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35), player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
   if (step) { player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
   g.position.set(player.x, horseGroundPose(world, player.x, player.n, player.h, 1).y + player.y, -player.n);
   g.rotation.y = player.h;
-  foot.figure.animate(player.v, dt, foot.leading);
+  foot.figure.animate(player.v, dt, foot.leading, foot.cooking ? 'cook' : foot.seat ? (foot.seat.eat > 0 ? 'eat' : 'sit') : null, foot.seat?.y);
   updateWaitingHorse(dt);
   if (foot.leading) leadRope.update(0, foot.figure.leadHand(ropeHand), horse.leadRing(ropeRing));
   showMountButton();
@@ -1751,7 +1802,7 @@ function updatePlayer(dt) {
 }
 
 let camGround = 0;
-const camReach = () => (homeDoor() === 'out' ? Math.min(camDist, 7.5) : camDist);      // sisällä kotona kamera on lähempänä
+const camReach = () => (homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
 // Kameran normaali paikka maan tasossa hevosen takana
 const eyeOnGround = () => { const yaw = player.h + camOffYaw, r = camReach() * Math.cos(camPitch); return { x: player.x - Math.sin(yaw) * r, n: player.n + Math.cos(yaw) * r }; };
 function updateCamera(dt) {
@@ -1787,9 +1838,9 @@ function updatePois(dt) {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  const task = questInteraction(), door = homeDoor();
-  if (door && !menuBuild) {
-    el.innerHTML = `<kbd>E</kbd> ${door === 'in' ? 'Mene kotiin sisälle' : 'Mene ulos'}`;
+  const task = questInteraction(), home = homeAction();
+  if (home && !menuBuild) {
+    el.innerHTML = (home.busy ? '' : '<kbd>E</kbd> ') + home.label;
     el.style.display = 'block';
   } else if (task && !menuBuild) {
     const key = document.createElement('kbd'); key.textContent = 'E';
@@ -2029,7 +2080,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const frame = (now - last) / 1000, dt = Math.min(0.05, frame); last = now;
   if (started) {
-    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); homestead?.update(dt, player, eyeOnGround(), S.name);
+    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
     netT += dt; if (netT > 6) { netT = 0; netTick(); }
@@ -2068,7 +2119,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get flora() { return flora; }, get homestead() { return homestead; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

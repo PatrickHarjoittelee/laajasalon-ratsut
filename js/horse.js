@@ -204,23 +204,27 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
     const g = new THREE.Group(), P = parts();
     build(P); g.add(P.mesh()); g.position.set(x, y - FEET, z); body.add(g); return g;
   };
-  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => {
-    P.E(.125, .28, .13, pants, 0, -.2, 0, nb);
-    P.E(.1, .3, .105, boot, 0, -.55, 0, nb);
-    P.E(.087, .069, .159, boot, 0, -.81, .06, nb);
-    P.E(.087, .025, .159, sole, 0, -.863, .06, nb);
-  }));
+  const KNEE = .4;
+  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => { P.E(.125, .28, .13, pants, 0, -.2, 0, nb); }));
+  const shins = legs.map((leg) => {
+    const g = new THREE.Group(), P = parts();
+    P.E(.1, .3, .105, boot, 0, KNEE - .55, 0, nb);
+    P.E(.087, .069, .159, boot, 0, KNEE - .81, .06, nb);
+    P.E(.087, .025, .159, sole, 0, KNEE - .863, .06, nb);
+    g.add(P.mesh()); g.position.y = -KNEE; leg.add(g); return g;
+  });
   const arms = [-1, 1].map((sign) => swing(sign * .33 * sw, 2.52, .03, (P) => {
     P.E(.078, .19, .08, shirt, sign * .02, -.15, 0, nb);
     P.E(.066, .17, .068, shirt, sign * .035, -.38, .03, nb);
     P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
   }));
-  let phase = 0, mix = 0;
+  let phase = 0, mix = 0, sit = 0, act = 0, time = 0;
   return {
     group,
     // Köyttä pitelevä oikea käsi maailman koordinaateissa
     leadHand(out) { arms[0].updateWorldMatrix(true, false); return arms[0].localToWorld(out.set(-.04, -.55, .05)); },
-    animate(speed, dt, leading = false) {
+    // pose: null, 'sit', 'eat' tai 'cook'; seatY = istuimen korkeus lattiasta
+    animate(speed, dt, leading = false, pose = null, seatY = .6) {
       const sp = Math.abs(speed);
       mix += ((sp > .2 ? Math.min(1, .45 + sp * .12) : 0) - mix) * Math.min(1, dt * 9);
       phase += dt * (2.5 + sp * 1.9) * Math.sign(speed || 1);
@@ -229,6 +233,17 @@ export function createWalker({ riderLook = null, riderColor = null, rider = '#3b
       arms[0].rotation.x = leading ? .55 - a * .15 : -a * .8; arms[1].rotation.x = a * .8;
       body.position.y = -.06 * mix * Math.abs(Math.sin(phase));
       body.rotation.x = .02 * sp * mix;
+      const seated = pose === 'sit' || pose === 'eat', ease = Math.min(1, dt * 9);
+      time += dt; sit += ((seated ? 1 : 0) - sit) * ease; act += ((pose === 'eat' || pose === 'cook' ? 1 : 0) - act) * ease;
+      if (sit < .001) sit = 0;
+      if (act < .001) act = 0;
+      legs.forEach((leg) => { leg.rotation.x += (-1.5 - leg.rotation.x) * sit; });
+      shins.forEach((shin) => { shin.rotation.x = 1.45 * sit; });
+      body.position.y += (seatY + .12 - (1.95 - FEET) - body.position.y) * sit;
+      arms.forEach((arm) => { arm.rotation.x += (-.75 - arm.rotation.x) * sit; });
+      const reach = pose === 'cook' ? -1.15 + Math.sin(time * 5) * .12 : -1.75 + Math.sin(time * 4) * .55;
+      arms[0].rotation.x += (reach - arms[0].rotation.x) * act;
+      arms[0].rotation.z = pose === 'cook' ? Math.cos(time * 5) * .16 * act : 0;
     },
     dispose() { group.traverse((o) => o.geometry?.dispose()); },
   };
