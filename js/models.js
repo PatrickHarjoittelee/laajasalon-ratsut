@@ -93,22 +93,6 @@ export function makeKiosk(color = '#f2c14e') {
   return g;
 }
 
-export function makeHome() {
-  const g = new THREE.Group();
-  g.add(box(7, 3.6, 6, '#f1ece0', 0, 1.8, 0));
-  const roof = gable(8.2, 7.4, 2.6, '#7a2e2e', 3.6);
-  roof.rotation.z = Math.PI / 2 * 0;
-  g.add(roof);
-  g.add(box(1.2, 2.2, 0.15, '#3b6ea5', 0, 1.1, 3.05));
-  g.add(box(1.4, 1.1, 0.15, '#9ccbe6', -2.2, 1.9, 3.05));
-  g.add(box(1.4, 1.1, 0.15, '#9ccbe6', 2.2, 1.9, 3.05));
-  g.add(box(0.7, 1.6, 0.7, '#8b5a4a', 2, 5.1, -1.2));
-  // lippu-/viirinsalko
-  g.add(box(0.12, 9, 0.12, '#cfd6dc', -5, 4.5, 3));
-  g.add(box(2.2, 1.3, 0.05, '#f6c445', -3.9, 8.3, 3));
-  return g;
-}
-
 export function makeFlag(color = '#f6c445') {
   const g = new THREE.Group();
   g.add(box(0.1, 3, 0.1, '#cfd6dc', 0, 1.5, 0));

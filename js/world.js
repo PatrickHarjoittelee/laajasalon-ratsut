@@ -627,14 +627,17 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // ---- Kulku ja vapaat paikat ----
-  const fine = [];
+  const fine = [];                    // [x0, n0, x1, n1, vähin säde]: vähimmäissäde päästää ihmisen, mutta ei hevosta
+  const floors = [];                  // rakennusten lattiat: (x, n) → korkeus tai -Infinity
+  const floorAt = (x, n) => { let y = -Infinity; for (const f of floors) y = Math.max(y, f(x, n)); return y; };
+  const drop = (list, items) => { for (const item of items) { const i = list.indexOf(item); if (i >= 0) list.splice(i, 1); } };
   // Vesi, jossa voi uida: sama maski, jolla vedenpinta piirretään. Siltojen kohdalla ollaan sillalla, ylängön lammet jäävät esteiksi.
   const hillPonds = data.water.filter((w) => Math.max(...w.map(([x, n]) => heightAt(x, n))) > 2);
   const isPond = (x, n) => hillPonds.some((w) => pip(x, n, w));
   const inWater = (x, n) => isWaterPx(x, n) && hoofGround.heightAt(x, n) === -Infinity;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
-    for (const f of fine) if (x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
+    for (const f of fine) if (!(r < f[4]) && x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
     return !colliders.hits(x, n, r);
   };
   // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
@@ -690,9 +693,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const i = Math.floor(TX(x)), j = Math.floor(TY(n));
       if (i < 0 || j < 0 || i >= tw || j >= th) return null;
       const k = (j * tw + i) * 4, r = pix[k], g = pix[k + 1], b = pix[k + 2];
-      if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || colliders.hits(x, n, 0.2)) return null;
+      if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || floorAt(x, n) > -Infinity || colliders.hits(x, n, 0.2)) return null;
       return [r, g, b];
     },
   };
-  return { flora, walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { flora, walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }
