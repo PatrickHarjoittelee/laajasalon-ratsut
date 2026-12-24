@@ -1,92 +1,76 @@
 #!/usr/bin/env python3
-"""Leipoo Laajasalon korkeusmallin (10 m ruudukko) avoimista Terrarium-laatoista -> data/elevation.bin + data/elevation.json.
-Käyttö: python3 tools/bake-elevation.py   (vaatii Pillow ja pääsyn s3.amazonaws.com-osoitteeseen)
-Kaava: korkeus = R*256 + G + B/256 - 32768 (metriä).
-Maaston muoto otetaan karkeasta z12-mallista (tasoittaa rakennukset ja puut pois), meren paikka tarkasta z14-mallista,
-ja rannat tasataan nollaan, jotta maa ei nouse jyrkästi rannasta."""
+"""Leipoo korkeusmallin ja maa-alueen Helsingin kaupungin 1 m korkeusmallista (2021, CC BY 4.0) -> data/elevation.bin + data/elevation.json.
+Käyttö: python3 tools/bake-elevation.py   (vaatii Pillow'n ja numpyn sekä pääsyn osoitteeseen kartta.hel.fi)
+elevation.bin: 10 m ruudukko desimetreinä. elevation.json: ruudukon tiedot ja land = maa-alue 3 m ruuduissa (js/built.mjs, encodeGrid).
+Mallissa on paljas maa ilman taloja, puita ja siltoja, ja meri on tasan nollassa."""
 import io, json, math, os, struct, subprocess, sys
-from collections import deque
+import numpy as np
 from PIL import Image
 
 ORIGIN = (60.1695, 25.0515)
 M_LAT = 110574
 M_LON = 111320 * math.cos(math.radians(ORIGIN[0]))
 BBOX = dict(s=60.145, w=25.010, n=60.195, e=25.095)
-STEP = 10  # m
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, '..', 'data')
+STEP, MASK = 10, 3  # m
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data')
+URL = 'https://kartta.hel.fi/ws/geoserver/avoindata/wcs?service=WCS&version=2.0.1&request=GetCoverage&coverageId=avoindata__Korkeusmalli_2021_1m&format=image/tiff'
 
-def tile_xy(lat, lon, z):
-    n = 2 ** z
-    return (lon + 180) / 360 * n, (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n
+def gk25(lat, lon):
+    """WGS84 -> ETRS-GK25 (EPSG:3879), Krügerin sarja."""
+    f = 1 / 298.257222101; n = f / (2 - f); a1 = 6378137 / (1 + n) * (1 + n * n / 4 + n ** 4 / 64)
+    e = math.sqrt(f * (2 - f)); p, l = np.radians(lat), np.radians(lon - 25)
+    t = np.sinh(np.arctanh(np.sin(p)) - e * np.arctanh(e * np.sin(p)))
+    xi, eta = np.arctan2(t, np.cos(l)), np.arcsinh(np.sin(l) / np.hypot(t, np.cos(l)))
+    N, E = xi.copy(), eta.copy()
+    for k, h in enumerate((n / 2 - 2 / 3 * n ** 2 + 5 / 16 * n ** 3, 13 / 48 * n ** 2 - 3 / 5 * n ** 3, 61 / 240 * n ** 3), 1):
+        N += h * np.sin(2 * k * xi) * np.cosh(2 * k * eta); E += h * np.cos(2 * k * xi) * np.sinh(2 * k * eta)
+    return a1 * E + 25500000, a1 * N
 
-def load_mosaic(z):
-    x0, y1 = tile_xy(BBOX['s'] - 0.004, BBOX['w'] - 0.004, z)
-    x1, y0 = tile_xy(BBOX['n'] + 0.004, BBOX['e'] + 0.004, z)
-    tx0, tx1, ty0, ty1 = int(x0), int(x1), int(y0), int(y1)
-    W, H = (tx1 - tx0 + 1) * 256, (ty1 - ty0 + 1) * 256
-    mos = [0.0] * (W * H)
-    for ty in range(ty0, ty1 + 1):
-        for tx in range(tx0, tx1 + 1):
-            url = f'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{tx}/{ty}.png'
-            png = subprocess.run(['curl', '-s', '-m', '60', '--fail', url], capture_output=True).stdout
-            if not png:
-                sys.exit('laatan haku epäonnistui: ' + url)
-            px = Image.open(io.BytesIO(png)).convert('RGB').load()
-            for j in range(256):
-                for i in range(256):
-                    r, g, b = px[i, j]
-                    mos[((ty - ty0) * 256 + j) * W + (tx - tx0) * 256 + i] = r * 256 + g + b / 256 - 32768
-    def sample(lat, lon):
-        gx, gy = tile_xy(lat, lon, z)
-        px, py = (gx - tx0) * 256 - 0.5, (gy - ty0) * 256 - 0.5
-        ix, iy = int(math.floor(px)), int(math.floor(py))
-        fx, fy = px - ix, py - iy
-        ix = max(0, min(W - 2, ix)); iy = max(0, min(H - 2, iy))
-        a, b = mos[iy * W + ix], mos[iy * W + ix + 1]
-        c, d = mos[(iy + 1) * W + ix], mos[(iy + 1) * W + ix + 1]
-        return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
-    return sample
+lat = lambda n: ORIGIN[0] + n / M_LAT
+lon = lambda x: ORIGIN[1] + x / M_LON
+wx0, wx1 = (BBOX['w'] - ORIGIN[1]) * M_LON, (BBOX['e'] - ORIGIN[1]) * M_LON
+wn0, wn1 = (BBOX['s'] - ORIGIN[0]) * M_LAT, (BBOX['n'] - ORIGIN[0]) * M_LAT
+minx, minn = math.floor(wx0 / STEP) * STEP, math.floor(wn0 / STEP) * STEP
+w, h = int((wx1 - minx) / STEP) + 2, int((wn1 - minn) / STEP) + 2
 
-minx = math.floor((BBOX['w'] - ORIGIN[1]) * M_LON / STEP) * STEP
-minn = math.floor((BBOX['s'] - ORIGIN[0]) * M_LAT / STEP) * STEP
-maxx = (BBOX['e'] - ORIGIN[1]) * M_LON; maxn = (BBOX['n'] - ORIGIN[0]) * M_LAT
-w = int((maxx - minx) / STEP) + 2; h = int((maxn - minn) / STEP) + 2
+ce, cn = gk25(np.array([lat(minn), lat(minn), lat(wn1), lat(wn1)]), np.array([lon(minx), lon(wx1), lon(minx), lon(wx1)]))
+e0, e1, n0, n1 = int(ce.min()) - 60, int(ce.max()) + 60, int(cn.min()) - 60, int(cn.max()) + 60
+tif = subprocess.run(['curl', '-s', '-m', '110', '--fail', f'{URL}&subset=E({e0},{e1})&subset=N({n0},{n1})&scaleFactor=0.4'], capture_output=True).stdout
+if not tif:
+    sys.exit('korkeusmallin haku epäonnistui')
+dem = np.array(Image.open(io.BytesIO(tif)), dtype='float64')
+dem[(dem < -50) | ~np.isfinite(dem)] = 0
+H, W = dem.shape
 
-def grid(sample):
-    out = []
-    for j in range(h):
-        lat = ORIGIN[0] + (minn + j * STEP) / M_LAT
-        for i in range(w):
-            out.append(sample(lat, ORIGIN[1] + (minx + i * STEP) / M_LON))
-    return out
+def blur(a, r):                      # liukuva keskiarvo kahdesti
+    for _ in range(2):
+        for ax in (0, 1):
+            pad = [(r + 1, r) if k == ax else (0, 0) for k in (0, 1)]
+            c = np.cumsum(np.pad(a, pad, mode='edge'), axis=ax); k = 2 * r + 1
+            a = (np.take(c, range(k, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - k), axis=ax)) / k
+    return a
 
-print('haetaan z14 (meren paikka)…'); g14 = grid(load_mosaic(14))
-print('haetaan z12 (maaston muoto)…'); g12 = grid(load_mosaic(12))
+def sample(a, x, n):
+    E, N = gk25(lat(n), lon(x))
+    px, py = np.clip((E - e0) / (e1 - e0) * W - 0.5, 0, W - 1.001), np.clip((n1 - N) / (n1 - n0) * H - 0.5, 0, H - 1.001)
+    i, j = px.astype(int), py.astype(int); u, v = px - i, py - j
+    return (a[j, i] * (1 - u) + a[j, i + 1] * u) * (1 - v) + (a[j + 1, i] * (1 - u) + a[j + 1, i + 1] * u) * v
 
-# Terrarium-korkeudet ovat tässä datassa ellipsoidikorkeuksia: meren pinta on ~16 m. Nollataso = meren tyypillinen arvo.
-base = sorted(g14)[int(0.05 * (len(g14) - 1))]
-print('nollataso (meren pinta datassa)', round(base, 1), 'm')
-sea = [v <= base + 0.6 for v in g14]
-# etäisyys merestä (m), BFS 4-naapureilla
-dist = [None] * (w * h); dq = deque()
-for k, s in enumerate(sea):
-    if s: dist[k] = 0; dq.append(k)
-while dq:
-    k = dq.popleft(); i, j = k % w, k // w
-    for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-        a, b = i + di, j + dj
-        if 0 <= a < w and 0 <= b < h and dist[b * w + a] is None:
-            dist[b * w + a] = dist[k] + STEP; dq.append(b * w + a)
-off = base
-def smooth(t): t = max(0.0, min(1.0, t)); return t * t * (3 - 2 * t)
-vals = []
-for k in range(w * h):
-    d = dist[k] if dist[k] is not None else 9999
-    hgt = 0.0 if sea[k] else max(0.0, g12[k] - off) * smooth(d / 90.0)
-    vals.append(int(round(hgt * 10)))
-os.makedirs(OUT, exist_ok=True)
-open(os.path.join(OUT, 'elevation.bin'), 'wb').write(struct.pack('<%dh' % len(vals), *vals))
-json.dump(dict(minX=minx, minN=minn, step=STEP, w=w, h=h, unit=0.1, source='Terrarium z12 + z14 (avoin korkeusdata)'), open(os.path.join(OUT, 'elevation.json'), 'w'))
-land = [v for v in vals if v > 0]
-print('ruudukko', w, 'x', h, 'max', max(vals) / 10, 'maa-alan keskiarvo', round(sum(land) / max(1, len(land)) / 10, 1), 'merta', round(100 * sum(sea) / len(sea)), '%')
+X, N = np.meshgrid(minx + np.arange(w) * STEP, minn + np.arange(h) * STEP)
+# keskiarvo vain maapisteistä, jotta ranta ei painu veteen
+solid = (dem > 0.12).astype('float64')
+share = blur(solid, 1)
+mean = np.where(share > 0.01, blur(dem * solid, 1) / np.maximum(share, 0.01), 0)
+vals = np.rint(np.where(sample(share, X, N) > 0.05, sample(mean, X, N), 0) * 10).astype(int).ravel()
+
+mw, mh = math.ceil((wx1 - wx0) / MASK), math.ceil((wn1 - wn0) / MASK)
+MX, MN = np.meshgrid(wx0 + (np.arange(mw) + 0.5) * MASK, wn1 - (np.arange(mh) + 0.5) * MASK)
+flat = (sample(solid, MX, MN) > 0.5).ravel().astype(int)
+edges = np.flatnonzero(np.diff(np.concatenate(([0], flat, [0])))).tolist()
+runs, end = [], 0
+for a, b in zip(edges[::2], edges[1::2]):
+    runs += [a - end, b - a, 1]; end = b
+
+open(os.path.join(OUT, 'elevation.bin'), 'wb').write(struct.pack('<%dh' % len(vals), *vals.tolist()))
+json.dump(dict(minX=minx, minN=minn, step=STEP, w=w, h=h, unit=0.1, source='Helsingin kaupunki: Korkeusmalli 2021 1 m, CC BY 4.0', land=runs), open(os.path.join(OUT, 'elevation.json'), 'w'), separators=(',', ':'))
+print('ruudukko', w, 'x', h, 'max', vals.max() / 10, 'maata', round(100 * flat.mean()), '%', 'jaksoja', len(runs) // 3)

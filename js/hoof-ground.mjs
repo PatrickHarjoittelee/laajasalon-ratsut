@@ -11,18 +11,31 @@ function triangleHeight(x, n, [ax, an, bx, bn, cx, cn, , , ay, by, cy, area]) {
   return a < -EPS || c < -EPS ? -Infinity : a * ay + b * by + c * cy;
 }
 
-export function ridingSupport(world, x, n) {
+// limit: tätä ylempänä oleva silta on pään päällä, ei jalkojen alla
+export function ridingSupport(world, x, n, limit = Infinity) {
   // The rider model already had fifty millimetres of clearance on terrain.
   // On raised roadway meshes use their actual top, not that underlying terrain.
   // Oman kodin ja kotitallin lattiat ovat maan yläpuolella.
-  return Math.max(world.heightAt(x, n) + .05, world.roadHeightAt(x, n) + .018, world.floorAt?.(x, n) ?? -Infinity);
+  return Math.max(world.heightAt(x, n) + .05, world.roadHeightAt(x, n, limit) + .018, world.floorAt?.(x, n) ?? -Infinity);
 }
 
-export function horseGroundPose(world, x, n, heading, scale) {
-  const y = ridingSupport(world, x, n);
+// Muistaa kulkijan korkeuden (gx, gn, gy), jotta sillan alta voi kulkea. Siirtymän jälkeen aloitetaan ylimmältä pinnalta.
+export function stepLimit(who) {
+  return who.gy !== undefined && Math.hypot(who.x - who.gx, who.n - who.gn) < 6 ? (who.level ?? who.gy) + 1.6 : Infinity;
+}
+export function trackedGroundPose(world, who, scale) {
+  const limit = stepLimit(who), pose = horseGroundPose(world, who.x, who.n, who.h, scale, limit);
+  // Jyrkän penkereen vieressä maaston korkeus ulottuu veden päälle: uidessa lähtötaso on silti vedenpinta
+  who.level = world.inWater?.(who.x, who.n, limit) ? Math.min(0, pose.y) : pose.y;
+  who.gx = who.x; who.gn = who.n; who.gy = pose.y;
+  return pose;
+}
+
+export function horseGroundPose(world, x, n, heading, scale, limit = Infinity) {
+  const y = ridingSupport(world, x, n, limit);
   const c = Math.cos(heading) * scale, s = Math.sin(heading) * scale;
   return { y, at: (localX, localZ) =>
-    (ridingSupport(world, x + localX * c + localZ * s, n + localX * s - localZ * c) - y) / scale };
+    (ridingSupport(world, x + localX * c + localZ * s, n + localX * s - localZ * c, limit) - y) / scale };
 }
 
 // Index the drawn triangles once; runtime checks only the cell below the horse.
@@ -58,10 +71,10 @@ export function makeHoofGround(fallback) {
     }
     return surface ?? fallback(x, n);
   }
-  function heightAt(x, n) {
+  function heightAt(x, n, limit = Infinity) {
     const items = cells.get(key(Math.floor(x / CELL), Math.floor(n / CELL)));
     let height = -Infinity;
-    if (items) for (const tri of items) height = Math.max(height, triangleHeight(x, n, tri));
+    if (items) for (const tri of items) { const y = triangleHeight(x, n, tri); if (y <= limit && y > height) height = y; }
     return height;
   }
   return { addMesh, at, heightAt, addZone: (...zone) => zones.push(zone) };

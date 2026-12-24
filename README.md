@@ -131,7 +131,7 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 
 ## Maasto ja talojen muodot
 
-- **Korkeuserot:** `data/elevation.bin` (10 m ruudukko, leivottu avoimista Terrarium-laatoista; `python3 tools/bake-elevation.py` uusii sen). Maasto on tekstuuroitu heightfield; tiet, talot, puut, radat ja kamera seuraavat maanpintaa (`world.heightAt`). Debug: `?demo=1&elev=1`.
+- **Korkeuserot:** `data/elevation.bin` (10 m ruudukko, leivottu Helsingin kaupungin 1 m korkeusmallista 2021, CC BY 4.0; sama tiedosto kertoo maa-alueen, ja sillat piirretään veden yli `js/road-shape.mjs`:ssä; `python3 tools/bake-elevation.py` uusii sen). Maasto on tekstuuroitu heightfield; tiet, talot, puut, radat ja kamera seuraavat maanpintaa (`world.heightAt`). Debug: `?demo=1&elev=1`.
 - **Kalliot:** OSM `natural=bare_rock`, `cliff`, `stone` + satunnaisia lohkareita metsissä.
 - **Talot:** OSM-tunnisteet `roof:shape`, `roof:height`, `building:colour`, `roof:colour`, `building:material`, `min_height`, `building:part` ohjaavat muotoa ja väriä.
 

@@ -12,7 +12,7 @@ import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } fro
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { createCourses, fmtTime } from './courses.js';
-import { horseGroundPose, ridingSupport } from './hoof-ground.mjs';
+import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
@@ -420,7 +420,9 @@ function placePois() {
   }
 
   // Prefer the mapped Saari; keep it playable even without fresh OSM data.
-  const landmarks = data.landmarks || [];
+  const landmarks = [...(data.landmarks || [])];
+  // Karttahaku ottaa vain osan kouluista; tämä on toivottu mukaan (Linnanrakentajantie 16)
+  if (!data.demo && !landmarks.some((l) => /deger/i.test(l.name || ''))) landmarks.push({ cat: 'school', name: 'Degerö lågstadieskola', ...project(60.18681, 25.04394) });
   const saari = landmarks.find((l) => l.cat === 'mall' && (data.demo || /\bsaari\b/i.test(l.name || '')));
   let placedSaari = false;
   for (const l of landmarks) {
@@ -1678,7 +1680,7 @@ function updateWaitingHorse(dt) {
       foot.calling = false;
     }
   } else { foot.calling = false; foot.v = 0; }
-  const ground = horseGroundPose(world, foot.x, foot.n, foot.h, horse.group.scale.x);
+  const ground = trackedGroundPose(world, foot, horse.group.scale.x);
   horse.group.position.set(foot.x, ground.y, -foot.n);
   horse.group.rotation.y = foot.h;
   horse.animate(foot.v, dt, 0, 0, ground.at);
@@ -1700,7 +1702,7 @@ function updateOnFoot(dt, fwd, steer) {
   const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35), player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
   if (step) { player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
-  g.position.set(player.x, horseGroundPose(world, player.x, player.n, player.h, 1).y + player.y, -player.n);
+  g.position.set(player.x, trackedGroundPose(world, player, 1).y + player.y, -player.n);
   g.rotation.y = player.h;
   foot.figure.animate(player.v, dt, foot.leading, foot.cooking ? 'cook' : foot.seat ? (foot.seat.eat > 0 ? 'eat' : 'sit') : null, foot.seat?.y);
   updateWaitingHorse(dt);
@@ -1740,7 +1742,7 @@ function updatePlayer(dt) {
   if (foot) return updateOnFoot(dt, fwd, steer);
   const tired = 0.55 + 0.45 * (S.stats.energy / 100);
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
-  player.swim = player.y < 0.3 && world.inWater(player.x, player.n);
+  player.swim = player.y < 0.3 && world.inWater(player.x, player.n, stepLimit(player));
   if (exhausted && !player.swim) {   // uiden pääsee aina rantaan
     if (courses?.active) { courses.cancel(); refusedAt = -1e9; }
     if (fwd || steer || performance.now() - jumpReq < 220) refuseRide();
@@ -1783,7 +1785,7 @@ function updatePlayer(dt) {
   const sp = Math.abs(player.v);
   wearStats(dt, sp);
 
-  const contactGround = horseGroundPose(world, player.x, player.n, player.h, horse.group.scale.x);
+  const contactGround = trackedGroundPose(world, player, horse.group.scale.x);
   player.sink = sinkStep(player.sink, player.swim, dt);
   horse.group.position.set(player.x, swimY(contactGround.y + player.y, horse.bodyCenter, player.sink), -player.n);
   if (!wake) { wake = makeWake(); scene.add(wake.mesh); }
@@ -1811,7 +1813,7 @@ function updateCamera(dt) {
   const d = camReach();
   const tx = player.x, tz = -player.n;
   const cx = tx - Math.sin(yaw) * d * Math.cos(camPitch), cz = tz - Math.cos(yaw) * d * Math.cos(camPitch);
-  const g0 = swimY(Math.max(gh(player.x, player.n), world.floorAt(player.x, player.n)), 0, player.sink);
+  const g0 = swimY(player.gy ?? gh(player.x, player.n), 0, player.sink);
   camGround += (g0 - camGround) * Math.min(1, dt * 5);
   const cy = Math.max(camGround + 2.6 + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
