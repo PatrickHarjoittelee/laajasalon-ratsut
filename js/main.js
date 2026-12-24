@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { westLandmarkLabels } from './west-landmarks.mjs';
 import { buildWorld } from './world.js';
+import { createContacts, carLanding, chargeFine, beginRecovery, nearestCare, careReady, recover } from './traffic-contact.mjs';
 import { createTrams } from './trams.js';
 import { createSaariTraffic } from './saari-traffic.js';
 import { createFlora } from './flora.js';
@@ -241,7 +242,7 @@ function refreshHud() {
     statEls[k].classList.toggle('low', v < 20);
   }
 }
-const addStat = (k, v) => { S.stats[k] = clamp(S.stats[k] + v, 0, 100); };
+const addStat = (k, v) => { if (S.recovery) return; S.stats[k] = clamp(S.stats[k] + v, 0, 100); };
 function pay(cost) {
   if (S.coins < cost) { toast('Ei tarpeeksi kolikoita 🪙'); return false; }
   S.coins -= cost; return true;
@@ -502,9 +503,11 @@ function placePois() {
 const raceTime = (time) => fmtTime(time) + ',' + String(Math.floor((time % 1) * 100)).padStart(2, '0');
 
 function startRace(c) {
+  if (S.recovery) return needCare();
   if (exhausted) { refusedAt = -1e9; refuseRide(); return; }
   closeMenu();
   closeBigMap();
+  roofRide=null;
   mountUp();
   Object.assign(player, { ...c.start, v: 0, y: 0, vy: 0 });
   gallopCharge = 0;
@@ -771,6 +774,7 @@ function updateHome(dt) {
   homestead.showKitchen(dt, kitchen, !!foot?.seat);
 }
 function useHomeDoor(door) {
+  if (S.recovery) return needCare();
   if (door === 'in' && !foot) { dismount(); if (!foot) return; }       // hevonen jää pihalle
   if (foot.leading) setLeading(false);
   foot.calling = false;
@@ -779,6 +783,7 @@ function useHomeDoor(door) {
   toast(door === 'in' ? 'Tervetuloa kotiin! Hevonen odottaa pihalla.' : 'Takaisin ulos');
 }
 function toOwnStall() {
+  if (S.recovery) return needCare();
   if (courses?.active) return toast('Radan aikana pysytään satulassa');
   if (horseAway() > 40) return toast('Kutsu hevonen ensin lähemmäs');
   mountUp(); closeMenu();
@@ -799,6 +804,7 @@ function homeSpot(x, n, maxR) {
   return world.findFree(x, n, maxR, 8);
 }
 function setHomeAt(x, n) {
+  if (S.recovery) { needCare(); return false; }
   homestead?.remove(); homestead = null;           // vanha koti ei ole uuden tiellä
   const f = homeSpot(x, n, 80);
   if (!f) { placeHome(); toast('Tähän ei mahdu kotia — kokeile aukeammassa paikassa'); return false; }
@@ -1196,6 +1202,14 @@ function zooGateAction() {
 
 function interact() {
   if (menuBuild) return;
+  if (S.recovery) {
+    const target=nearestCare(pois,foot);
+    if (!recover(S,foot,player,target)) return toast(recoveryHint());
+    exhausted=false;
+    save(); refreshHud();
+    toast(target.place.name+' · Voimat palautuivat! Voit nousta takaisin satulaan.');
+    return;
+  }
   const zoo = zooGateAction(); if (zoo) return zoo.run();
   const home = homeAction();
   if (home) return home.run?.();
@@ -1211,6 +1225,7 @@ function interact() {
 
 const TRAVEL_COST = 3;   // kolikkoa / pikamatka
 function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
+  if (S.recovery) { needCare(); return false; }
   if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} 🪙. Kolikoita saa ratsastamalla.`); return false; }
   S.coins -= cost;
   if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
@@ -1220,6 +1235,7 @@ function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
   const f = exact ? { x, n } : front ? world.findFree(front.x, front.n, 40, 1.2) || front : world.findFree(x + 12, n + 6, 40, 1.5) || { x, n };
   const destination = zooVisit?.travelDestination(f, S) || f;
   const gateRedirect = destination !== f;
+  roofRide=null; player.y=player.vy=0;
   player.x = destination.x; player.n = destination.n; player.v = 0;
   player.h = gateRedirect ? 0 : facing(f.x, f.n, x, n) + (front ? 0 : Math.PI);
   camOffYaw = 0;
@@ -1673,12 +1689,14 @@ function toggleMount() {
   if (!foot) return dismount();
   if (homeDoor() === 'out') return toast('Mene ensin ulos ovesta (E)');
   if (horseAway() <= MOUNT_REACH) { showMountMenu($('#mountMenu').hidden); return; }   // valinta: ylös tai taluta / irrota
+  if (S.recovery) return toast('Palaa hevosen luo ja valitse Taluta');
   foot.calling = true; foot.t = 0;
   toast('Vihelsit hevosen luoksesi');
 }
 
 let mountMenuUntil = 0;
 function showMountMenu(open) {
+  $('#mmUp').disabled=!!S.recovery;
   const lead = foot?.leading ? 'Irrota' : 'Taluta';
   $('#mmLead span').textContent = lead;
   setIcon($('#mmLead'), foot?.leading ? ICON.release : ICON.lead, lead);
@@ -1687,6 +1705,7 @@ function showMountMenu(open) {
 }
 
 function mountFromGround() {
+  if (S.recovery) return needCare();
   if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH) return;
   if (zooVisit && !zooVisit.allows(player, foot.x, foot.n, S)) return toast('Ratsasta tästä lipunmyynnin kautta.');
   mountUp();
@@ -1712,7 +1731,7 @@ function setLeading(on, msg) {
   if (msg) toast(msg);
 }
 
-function dismount() {
+function dismount(forced=false) {
   if (courses?.active) return toast('Radan aikana pysytään satulassa');
   if (player.swim || player.sink > 0.2) return toast('Ratsasta ensin rantaan');
   if (player.y > 0 || Math.abs(player.v) > 4.2) return toast('Hidasta ensin');
@@ -1720,16 +1739,17 @@ function dismount() {
   const s = Math.sin(player.h), c = Math.cos(player.h);
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
     .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
-  if (!spot) return toast('Tässä on liian ahdasta');
+  if (!spot && !forced) return toast('Tässä on liian ahdasta');
   foot = { figure: createWalker({ riderLook: S.rider }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0 };
   scene.add(foot.figure.group);
   horse.setRider(false);
-  Object.assign(player, spot, { v: 0, sink: 0 });
+  Object.assign(player, spot || world.findFree(player.x,player.n,3,.35) || {}, { v: 0, sink: 0 });
   showMountButton();
   toast('Olet jalan. Hevonen odottaa tässä.');
 }
 
 function mountUp() {
+  if (S.recovery) return needCare();
   if (!foot) return;
   showMountMenu(false);
   if (leadRope) leadRope.mesh.visible = false;
@@ -1741,7 +1761,7 @@ function mountUp() {
 }
 
 function showMountButton() {
-  const [icon, label] = !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
+  const [icon, label] = S.recovery && foot ? ['lead',foot.leading?'Irrota':'Taluta'] : !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
   setIcon($('#tMount'), ICON[icon], label);
   if (!$('#mountMenu').hidden && (!foot || menuBuild || horseAway() > MOUNT_REACH || performance.now() > mountMenuUntil)) showMountMenu(false);
 }
@@ -1754,7 +1774,7 @@ function updateWaitingHorse(dt) {
     foot.h = s.h; foot.v = s.v;
     const step = slideStep((x, n) => world.walkable(x, n, BODY_R), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
     if (step) { foot.x = step.x; foot.n = step.n; } else foot.v *= 0.3;
-    if (d > LEAD_BREAK) setLeading(false, 'Hevonen jäi jumiin ja köysi irtosi. Kutsu se luoksesi.');
+    if (d > LEAD_BREAK) setLeading(false, S.recovery ? 'Köysi irtosi. Palaa hevosen luo ja valitse Taluta.' : 'Hevonen jäi jumiin ja köysi irtosi. Kutsu se luoksesi.');
   } else if (foot.calling && d > 2.6) {
     foot.t += dt;
     let turn = Math.atan2(player.x - foot.x, -(player.n - foot.n)) - foot.h;
@@ -1769,7 +1789,13 @@ function updateWaitingHorse(dt) {
       foot.calling = false;
     }
   } else { foot.calling = false; foot.v = 0; }
+  if (S.recovery) {
+    const rec=S.recovery;
+    if (foot.leading) rec.walked+=Math.hypot(foot.x-rec.x,foot.n-rec.n);
+    Object.assign(rec,{x:foot.x,n:foot.n,h:foot.h});
+  }
   const ground = trackedGroundPose(world, foot, horse.group.scale.x);
+  if (!menuBuild && !big.open && (foot.leading || foot.calling)) trafficStep(ground.y);
   horse.group.position.set(foot.x, ground.y, -foot.n);
   horse.group.rotation.y = foot.h;
   horse.animate(foot.v, dt, 0, 0, ground.at);
@@ -1804,12 +1830,63 @@ function updateOnFoot(dt, fwd, steer) {
 }
 
 function wearStats(dt, sp) {
+  if (S.recovery) return;
   const s = S.stats;
   const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi (energian palautuminen levossa ennallaan)
   s.food -= dt * 0.1 * WEAR; s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
   s.energy -= dt * (sp > 15 ? 1.1 * WEAR : sp > 9.5 ? 0.55 * WEAR : sp > 2 ? 0.12 * WEAR : -0.12);
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
+}
+
+const detectTraffic = createContacts();
+let roofRide = null;
+const needCare = () => toast('Taluta hevonen ensin hoitoon kioskille, kauppaan tai tallille.');
+
+function leadAfterCrash() {
+  if (!foot) dismount(true);
+  setLeading(true);
+  exhausted = true;
+  gallopCharge = liftedHooves = 0;
+  roofRide = null;
+  jumpReq = -1e9;
+  $('#courseHud').hidden = true;
+}
+
+function trafficStep(ground) {
+  const h = foot || player;
+  const contact = detectTraffic({ x:h.x, n:h.n, h:h.h, scale:horse.group.scale.x,
+    ground, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams);
+  const fine = contact.fines.length ? chargeFine(S,contact.fines.length) : 0;
+  if (contact.fines.length) {
+    const who = contact.fines.map(k=>k==='bike'?'Pyöräilijä':'Jalankulkija').join(' + ');
+    toast(who+' · −'+fine+' 🪙');
+    save(); refreshHud();
+  }
+  if (contact.crash && !S.recovery) {
+    if (courses?.active) courses.cancel();
+    Object.assign(player,{v:0,y:0,vy:0,swim:false,sink:0});
+    h.v=0;
+    beginRecovery(S,h);
+    leadAfterCrash();
+    save(); refreshHud();
+    toast(contact.crash+'! Hevosen voimat loppuivat. Taluta se hoitoon.'+(fine?' −'+fine+' 🪙':''));
+    return true;
+  }
+  if (!foot) {
+    const roof=contact.roof;
+    roofRide=carLanding(player,roof,ground) ? {roof,x:roof.position.x,z:roof.position.z} : null;
+  }
+  return false;
+}
+
+function recoveryHint() {
+  if (!foot.leading) return horseAway()>MOUNT_REACH ? 'Palaa hevosen luo' : 'Valitse Taluta';
+  const target=nearestCare(pois,foot);
+  if (!target) return 'Taluta hevonen hoitoon';
+  if (careReady(S,foot,player,target)) return 'E · Hoida hevonen maksutta · '+target.place.name;
+  if (target.distance<=target.place.r && S.recovery.walked<2) return 'Taluta hevosta vielä pari metriä hoitopaikalle';
+  return 'Taluta hoitoon · '+target.place.name+' · '+Math.ceil(target.distance)+' m';
 }
 
 let exhausted = false, refusedAt = -1e9;
@@ -1824,7 +1901,7 @@ let liftedHooves = 0;
 let wake = null;
 const BODY_R = 0.9;   // hevosen tarvitsema väli seinään (m)
 function updatePlayer(dt) {
-  const wasAirborne = player.y > 0 || player.vy > 0;
+  const wasAirborne = !roofRide && (player.y > 0 || player.vy > 0);
   const previousX = player.x, previousN = player.n;
   const locked = !!menuBuild || big.open;
   let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
@@ -1848,7 +1925,8 @@ function updatePlayer(dt) {
   player.h += turnRate * dt;
 
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
-  if (!locked && !player.swim && player.y <= 0.001 && performance.now() - jumpReq < 220) {
+  if (!locked && !player.swim && (player.y <= 0.001 || roofRide) && performance.now() - jumpReq < 220) {
+    roofRide = null;
     player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; addStat('energy', -1.2);
   }
   if (player.y > 0 || player.vy > 0) {
@@ -1857,6 +1935,11 @@ function updatePlayer(dt) {
   }
 
   let nx = player.x + Math.sin(player.h) * player.v * dt, nn = player.n - Math.cos(player.h) * player.v * dt;
+  if (roofRide?.roof.visible) {
+    const {roof,x,z}=roofRide;
+    const dx=roof.position.x-x, dn=z-roof.position.z;
+    if (Math.hypot(dx,dn)<1) { nx+=dx; nn+=dn; }
+  }
   // Esteet: ylitys vaatii riittävän korkeuden, muuten hevonen pysähtyy (ja rima putoaa)
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
@@ -1881,14 +1964,15 @@ function updatePlayer(dt) {
   wearStats(dt, sp);
 
   const contactGround = trackedGroundPose(world, player, horse.group.scale.x);
+  if ((!locked || roofRide) && trafficStep(contactGround.y)) return;
   player.sink = sinkStep(player.sink, player.swim, dt);
   horse.group.position.set(player.x, swimY(contactGround.y + player.y, horse.bodyCenter, player.sink), -player.n);
   if (!wake) { wake = makeWake(); scene.add(wake.mesh); }
   wake.update(player.x, player.n, player.h, player.sink, sp, dt);
   horse.group.rotation.y = player.h;
-  const footMask = horse.animate(player.v, dt, player.y > 0.04 ? 1 : 0, player.vy, player.sink > 0.3 ? null : contactGround.at);
+  const footMask = horse.animate(player.v, dt, !roofRide && player.y > 0.04 ? 1 : 0, player.vy, roofRide || player.sink > 0.3 ? null : contactGround.at);
   const moving = !!fwd && sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
-  const contact = player.swim ? { count: 0, landing: false } : hoofContacts(liftedHooves, footMask, wasAirborne, player.y > 0 || player.vy > 0, moving);
+  const contact = player.swim ? { count: 0, landing: false } : hoofContacts(liftedHooves, footMask, wasAirborne, !roofRide && (player.y > 0 || player.vy > 0), moving);
   liftedHooves = moving ? footMask : 0;
   gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => world.hoofSurface(player.x, player.n), moving && !player.swim);
   if (courses) {
@@ -1936,7 +2020,10 @@ function updatePois(dt) {
   }
   const el = $('#prompt');
   const task = questInteraction(), home = zooGateAction() || homeAction();
-  if (home && !menuBuild) {
+  if (S.recovery && !menuBuild) {
+    el.textContent = recoveryHint();
+    el.style.display = 'block';
+  } else if (home && !menuBuild) {
     el.innerHTML = (home.busy ? '' : '<kbd>E</kbd> ') + home.label;
     el.style.display = 'block';
   } else if (task && !menuBuild) {
@@ -1986,6 +2073,16 @@ function drawMini() {
   for (const s of shoes) if (s.group.visible) { const [x, y] = pt(s.x, s.n); c.fillRect(x - 1.5, y - 1.5, 3 / miniZoom + 1, 3 / miniZoom + 1); }
   c.fillStyle = '#5ad06a';
   for (const f of friends) { const [x, y] = pt(f.x, f.n); c.beginPath(); c.arc(x, y, 3 / miniZoom, 0, 7); c.fill(); }
+  if (S.recovery && foot) {
+    const goal=foot.leading ? nearestCare(pois,foot)?.place : foot;
+    if (goal) {
+      const [x,y]=pt(goal.x,goal.n);
+      const k=Math.min(1,(W/2-12)/(miniZoom*(Math.hypot(x,y)||1)));
+      c.strokeStyle='#ffed60'; c.lineWidth=3/miniZoom;
+      c.beginPath(); c.moveTo(0,0); c.lineTo(x*k,y*k); c.stroke();
+      c.beginPath(); c.arc(x*k,y*k,7/miniZoom,0,Math.PI*2); c.stroke();
+    }
+  }
   // Oikeat kaverit ja kutsut
   const pulse = 7 + 3 * Math.sin(performance.now() / 250);
   for (const r of remote.values()) {
@@ -2182,16 +2279,26 @@ function beginGame() {
   const f = world.findFree(at.x, at.n, 80, 2) || { x: sx, n: sn };
   const spawn = zooVisit?.travelDestination(f, S) || f;
   player.x = spawn.x; player.n = spawn.n; player.h = Math.PI;
+  if (S.recovery) {
+    const {x,n,h}=S.recovery;
+    Object.assign(player,{x,n,h,v:0,y:0,vy:0,swim:false,sink:0});
+    leadAfterCrash();
+    needCare();
+  }
   camera.position.set(player.x, 6, -player.n + 10);
   ['#hud', '#mini', '#clock', '#help', '#gameSettings'].forEach((s) => { $(s).hidden = false; });
   refreshHud();
-  if (!S.home) setTimeout(() => toast('Vinkki: paina H, niin saat oman kodin ja kotitallin'), 3000);
+  if (!S.home && !S.recovery) setTimeout(() => toast('Vinkki: paina H, niin saat oman kodin ja kotitallin'), 3000);
 }
 
 let last = performance.now(), saveT = 0, hudT = 0, netT = 5;
 function loop(now) {
   requestAnimationFrame(loop);
   const frame = (now - last) / 1000, dt = Math.min(0.05, frame); last = now;
+  const viewer = started ? player : {x: camera.position.x, n: -camera.position.z};
+  const trafficDt = menuBuild || big.open ? 0 : dt;
+  trams?.update(trafficDt,viewer);
+  saariTraffic?.update(trafficDt,viewer);
   if (started) {
     updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     hudT += dt; saveT += dt;
@@ -2201,8 +2308,7 @@ function loop(now) {
     if (!updatePois.warned && !exhausted && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
-  trams?.update(dt, started ? player : {x: camera.position.x, n: -camera.position.z});
-  saariTraffic?.update(dt, started ? player : {x: camera.position.x, n: -camera.position.z});
+
   if (flora) {
     const at = started ? player : { x: camera.position.x, n: -camera.position.z };
     flora.update(at, { x: camera.position.x, n: -camera.position.z }); grass.update(at, now / 1000);
