@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { project, centroid } from '../js/geo.js';
-import { GRID, decodeGrid } from '../js/built.mjs';
+import { GRID, decodeLegacyGrid } from '../js/built.mjs';
 import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions } from '../js/road-shape.mjs';
 import { makeHoofGround, stepLimit, trackedGroundPose } from '../js/hoof-ground.mjs';
 const read = (f) => JSON.parse(readFileSync(new URL('../data/' + f, import.meta.url)));
@@ -28,7 +28,7 @@ test('kaistaviivat katkeavat risteyksessä mutta eivät mutkassa', () => {
   assert.deepEqual(parts[0].pts.at(-1), parts[1].pts[0]); assert.deepEqual(parts[2].pts.at(-1), [100, 0]);
 });
 test('Herttoniemi, koulu ja muut talot ovat kuivalla maalla', () => {
-  const m = read('elevation.json'), land = decodeGrid(m.land), d = read('laajasalo.json');
+  const m = read('elevation.json'), land = decodeLegacyGrid(m.land), d = read('laajasalo.json');
   const dry = (x, n) => land[Math.floor((GRID.maxN - n) / GRID.step) * GRID.w + Math.floor((x - GRID.minX) / GRID.step)] === 1;
   const s = project(60.18681, 25.04394); assert.ok(dry(s.x, s.n));
   const all = d.buildings.map((b) => centroid(b.pts)).filter((c) => c.x > GRID.minX && c.n < GRID.maxN && c.n > GRID.maxN - GRID.h * GRID.step && c.x < GRID.minX + GRID.w * GRID.step), ok = all.filter((c) => dry(c.x, c.n)).length;

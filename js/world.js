@@ -1,15 +1,17 @@
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
+import { buildNamedBridges, bridgeInterior } from './bridges.js';
 import { buildMapFences } from './map-fences-render.js';
 import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { WORLD, pip, area } from './geo.js';
+import { WORLD, OLD_WORLD, pip, area } from './geo.js';
 import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, sharedRoadNodes, roundRoadBends } from './road-shape.mjs';
 import { lampRoadIndex } from './street-lamps.mjs';
 import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
-import { GRID, SURFACES, decodeGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
+import { GRID, SURFACES, decodeLegacyGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
 import { facadeLayer, facadeMaterial } from './facades.js';
+import { westStyle, westWallCells } from './west-landmarks.mjs';
 import { makeHoofGround } from './hoof-ground.mjs';
 import { makeWater } from './water.js';
 import { detailSaariRoad, makeSaariAggregate, saariCurbs } from './saari-street-pilot.js';
@@ -263,13 +265,16 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
   // Karkea ruudukko (blocked) riittää puiden ja kivien sijoitteluun; kulku käyttää tarkkoja ääriviivoja (colliders)
   const colliders = createColliders();
-  for (const b of data.buildings) { markPoly(b.pts); if (!(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
+  // The mapped pylon and bridge service room belong to the custom bridge structure.
+  // The service room is at ground level underneath the east deck, not a blocking house.
+  const mappedPylon = b => !data.demo && [1205899468,1197038742].includes(Number(b.id));
+  for (const b of data.buildings) { if (mappedPylon(b)) continue; markPoly(b.pts); if (!(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
   for (const w of data.water) markPoly(w);
 
   // ---- Maa ja meri ----
   // Rantaviivan renkaista puuttuu manner, jonka viiva jatkuu kartan ulkopuolelle. Kaupungin korkeusmallista leivottu maa-alue täydentää sen.
   const hasLand = data.land.length > 0;
-  const landCells = hasLand && data.elev?.land ? decodeGrid(data.elev.land) : null;
+  const landCells = hasLand && data.elev?.land ? decodeLegacyGrid(data.elev.land,data.elev.westLand) : null;
   const paintLand = (ctx, fill) => { if (!landCells) return; ctx.fillStyle = fill; for (let j = 0; j < GRID.h; j++) for (let i = 0; i < GRID.w;) { let k = i; while (k < GRID.w && landCells[j * GRID.w + k]) k++; if (k > i) ctx.fillRect(i, j, k - i, 1); i = k + 1; } };
   const landBoxes = data.land.map((r) => {
     let x0 = 1e9, n0 = 1e9, x1 = -1e9, n1 = -1e9;
@@ -277,7 +282,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     return { r, x0, n0, x1, n1 };
   });
   const inLandArea = (x, n) => {
-    if (landCells) { const i = Math.floor((x - W.minX) / GRID.step), j = Math.floor((W.maxN - n) / GRID.step); if (i >= 0 && j >= 0 && i < GRID.w && j < GRID.h && landCells[j * GRID.w + i]) return true; }
+    if (landCells) { const i = Math.floor((x - W.minX) / GRID.step), j = Math.floor((W.maxN - n) / GRID.step); if (i >= 0 && j >= 0 && i < GRID.w && j < GRID.h) { if (x<OLD_WORLD.minX && data.elev.westLand) return !!landCells[j*GRID.w+i]; if(landCells[j*GRID.w+i])return true; } }
     if (!hasLand) return true;
     for (const b of landBoxes) if (x >= b.x0 && x <= b.x1 && n >= b.n0 && n <= b.n1 && pip(x, n, b.r)) return true;
     return false;
@@ -292,13 +297,14 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const tpoly = (pts, fill) => { tx.beginPath(); pts.forEach(([x, n], i) => (i ? tx.lineTo(TX(x), TY(n)) : tx.moveTo(TX(x), TY(n)))); tx.closePath(); tx.fillStyle = fill; tx.fill(); };
   tx.fillStyle = '#3f86b0'; tx.fillRect(0, 0, tw, th);
   if (hasLand) data.land.forEach((r) => tpoly(r, '#8fb872')); else { tx.fillStyle = '#8fb872'; tx.fillRect(0, 0, tw, th); }
+  if(data.elev?.westLand){tx.fillStyle='#3f86b0';tx.fillRect(0,0,1300,th);}
   paintLand(tx, '#8fb872');
   const greens = data.green.filter((g) => KIND_COLOR[g.kind]).sort((a, b) => (KIND_LAYER[a.kind] ?? 2) - (KIND_LAYER[b.kind] ?? 2));
   for (const g of greens) tpoly(g.pts, KIND_COLOR[g.kind]);
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
   data.water.forEach((w) => tpoly(w, '#3f86b0'));
   // Kaupungin kentät, aukiot ja pysäköintialueet: oikea pinta (nurmi, hiekka, kivituhka, asfaltti)
-  const fields = data.built ? decodeGrid(data.built.surfaces.field) : null;
+  const fields = data.built ? decodeLegacyGrid(data.built.surfaces.field) : null;
   if (fields) for (let j = 0; j < th; j++) for (let i = 0; i < tw;) {
     const v = fields[j * GRID.w + i]; let k = i + 1;
     while (k < tw && fields[j * GRID.w + k] === v) k++;
@@ -308,6 +314,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
   const pix = tx.getImageData(0, 0, tw, th).data;
   const maskPixel = (i, j) => {
+    if (data.elev?.westLand && landCells && i<1300) return !landCells[j * GRID.w + i];
     const k = (j * tw + i) * 4;
     return pix[k + 2] > pix[k] + 40 && pix[k + 2] > pix[k + 1] + 10;
   };
@@ -442,7 +449,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // ---- Tiet: jaettu, metrimitassa toistuva tekstuuri. Ei erillisiä sorakiviä tai reunakivimeshejä. ----
   const roadGroups = new Map();
   const maps = new Map();
-  const built = data.built, grids = built ? { drive: decodeGrid(built.surfaces.drive), foot: decodeGrid(built.surfaces.foot) } : null;
+  const built = data.built, grids = built ? { drive: decodeLegacyGrid(built.surfaces.drive), foot: decodeLegacyGrid(built.surfaces.foot) } : null;
   const beaches = data.green.filter(g => g.kind === 'beach');
   const fieldAt = (x, n) => (fields ? HOOF_SOUND[SURFACES[fields[Math.floor(TY(n)) * GRID.w + Math.floor(TX(x))]]] : null);
   const hoofGround = makeHoofGround((x, n) => fieldAt(x, n) || (beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass'));
@@ -451,8 +458,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const crossing = nearIndex(junctions(data.roads.filter((r) => r.kind !== 'path')));
   const skirts = [];
   const insideReserve = (x, n) => reserve.some((r) => Math.abs(x - r.cx) < r.hx && Math.abs(n - r.cn) < r.hn);
+  const insideNamedBridge = bridgeInterior(!data.demo);
   const roadPieces = (road) => {
-    if (!reserve.length) return [road];
+    // Named bridge structure owns the deck above water. Retain regular road approaches.
+    if (!reserve.length && data.demo) return [road];
     const dense = [road.pts[0]];
     for (let i = 1; i < road.pts.length; i++) {
       const p = road.pts[i - 1], q = road.pts[i], k = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 6));
@@ -460,7 +469,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
     const out = []; let run = [];
     for (const pt of dense) {
-      if (insideReserve(pt[0], pt[1])) { if (run.length > 1) out.push({ ...road, pts: run }); run = []; } else run.push(pt);
+      if (insideReserve(pt[0], pt[1]) || (isWaterPx(pt[0],pt[1]) && insideNamedBridge(pt[0],pt[1]))) { if (run.length > 1) out.push({ ...road, pts: run }); run = []; } else run.push(pt);
     }
     if (run.length > 1) out.push({ ...road, pts: run });
     return out;
@@ -534,22 +543,23 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   };
   const PLINTH = new THREE.Color('#8f8d88'), blank = facadeLayer('rappaus', 'umpi');
   for (const b of data.buildings) {
+    if (mappedPylon(b)) continue;
     try {
       const pts = b.pts.slice();
       if (pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) pts.pop();
       if (pts.length < 3) continue;
       const sa = area(pts), ccw = sa > 0, ar = Math.abs(sa);
-      const style = houseStyle(b, known.get(b), ar);
-      const wallC = new THREE.Color(b.wc || style.color).multiplyScalar(0.94 + 0.12 * hashId(b.id));
+      // maasto: talo istuu alimpaan kulmaan, kivijalka jatkuu alas rinteen yli
+      let gmin = 1e9, gmax = -1e9;
+      for (const [x, n] of pts) { const g = heightAt(x, n); if (g < gmin) gmin = g; if (g > gmax) gmax = g; }
+      const style = westStyle(b, houseStyle(b, known.get(b), ar), gmin);
+      const wallC = new THREE.Color((style.west ? style.color : b.wc || style.color)).multiplyScalar(0.94 + 0.12 * hashId(b.id));
       // katto ensin: kattomuoto voi muuttaa seinän korkeutta (OSM:n height = kokonaiskorkeus)
-      const roofColor = b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
+      const roofColor = style.west ? style.roofColor : b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
       const rg = b.rs || style.roof !== 'flat' ? roofGeo(b.pts, style.h, roofColor, home && hashId(b.id + 3) > 0.35 && !b.part, { shape: b.rs, guess: style.roof, slope: style.slope, rh: b.rh, across: !!b.ro, total: !!(b.hh && b.rs) }) : null;
       const top = rg ? rg.wallH : style.h;
       const y0 = b.mh && top - b.mh > 2 ? b.mh : 0;
       const floors = Math.max(1, Math.min(style.floors, Math.round((top - y0) / 2.2)));
-      // maasto: talo istuu alimpaan kulmaan, kivijalka jatkuu alas rinteen yli
-      let gmin = 1e9, gmax = -1e9;
-      for (const [x, n] of pts) { const g = heightAt(x, n); if (g < gmin) gmin = g; if (g > gmax) gmax = g; }
       const base = y0 ? y0 : gmax - gmin > 1.2 ? 0.25 : gmax - gmin + 0.25;      // lattia kivijalan päällä
       const lengths = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
       const longest = Math.max(...lengths), doors = lengths.filter((l) => l >= 2.4);
@@ -563,7 +573,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
         const dx = (q[0] - p[0]) / len, dn = (q[1] - p[1]) / len, nx = ccw ? dn : -dn, nz = ccw ? dx : -dx;
         quad(p, q, G(y0 ? y0 : -0.3), G(base), nx, nz, 1, 1, PLINTH, blank);
         const count = Math.max(1, Math.round(len / width)), at = (k) => [p[0] + dx * len * k / count, p[1] + dn * len * k / count];
-        const cells = len < 1.7 ? { ground: ['umpi'], upper: ['umpi'] } : wallCells(style, count, { front: i === front, long: len > longest * 0.6, seed: b.id + i });
+        const cells = len < 1.7 ? { ground: ['umpi'], upper: ['umpi'] } : westWallCells(style,count,{ front: i === front }) || wallCells(style, count, { front: i === front, long: len > longest * 0.6, seed: b.id + i });
         for (const [row, lo, hi, rows] of [[cells.ground, base, base + rowH, 1], [cells.upper, base + rowH, top, floors - 1]]) {
           if (!rows) continue;
           for (let a = 0; a < row.length;) {                 // samanlaiset vierekkäiset ruudut yhdeksi pinnaksi
@@ -698,6 +708,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
   }
 
+  const namedBridges = buildNamedBridges(scene, {heightAt}, hoofGround, !data.demo);
   // Kaupungin aidat/kaiteet. Karttarekisterin puuttuvat korkeudet ovat pelillisiä arvioita.
   const fenceGround = (x, n) => {
     const h = hoofGround.heightAt(x,n);
@@ -716,10 +727,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     for (const f of fine) if (!(r < f[4]) && x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
-    return !colliders.hits(x, n, r);
+    return !colliders.hits(x, n, r) && !namedBridges.blocked(x,n,r);
   };
   // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
-  function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && onLand(x, n) && !data.water.some((w) => pip(x, n, w)); }
+  function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && ((onLand(x, n) && !data.water.some((w) => pip(x, n, w))) || Number.isFinite(hoofGround.heightAt(x,n))); }
   // Ratsu pääsee myös veteen
   function rideableTerrain(x,n,r = 1.2) { return open(x,n,r) && !isPond(x,n); }
   function rideable(x, n, r = 1.2, jump) { return rideableTerrain(x,n,r) && !mapFences.blocked(x,n,r,jump); }
@@ -729,7 +740,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       for (let k = 0; k < steps; k++) {
         const a = (k / steps) * Math.PI * 2 + r;
         const px = x + Math.cos(a) * r, pn = n + Math.sin(a) * r;
-        if (walkable(px, pn, clear)) return { x: px, n: pn };
+        if (onLand(px,pn) && walkable(px, pn, clear)) return { x: px, n: pn };
       }
     }
     return null;
@@ -744,6 +755,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const poly = (pts, fill) => { cx.beginPath(); pts.forEach(([x, n], i) => (i ? cx.lineTo(X(x), Y(n)) : cx.moveTo(X(x), Y(n)))); cx.closePath(); cx.fillStyle = fill; cx.fill(); };
   cx.fillStyle = '#3f86b0'; cx.fillRect(0, 0, mc.width, mc.height);
   if (hasLand) data.land.forEach((r) => poly(r, '#8fb872')); else { cx.fillStyle = '#8fb872'; cx.fillRect(0, 0, mc.width, mc.height); }
+  if(data.elev?.westLand){cx.fillStyle='#3f86b0';cx.fillRect(0,0,1300*GRID.step/MINI_S,mc.height);}
   cx.save(); cx.scale(GRID.step / MINI_S, GRID.step / MINI_S); paintLand(cx, '#8fb872'); cx.restore();
   data.green.forEach((g) => poly(g.pts, KIND_COLOR[g.kind] || '#a9d38a'));
   data.wood.forEach((w) => poly(w, '#5f9a5a'));
@@ -755,7 +767,11 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     cx.lineWidth = Math.max(1, r.w / MINI_S * (r.kind === 'path' ? 1.2 : 1.1));
     cx.stroke();
   }
-  data.buildings.forEach((b) => poly(b.pts, '#b9b2a6'));
+  for (const b of namedBridges.bridges) {
+    cx.beginPath(); b.sections.forEach((p,i) => { const x=X(p.center[0]),y=Y(p.center[1]); i?cx.lineTo(x,y):cx.moveTo(x,y); });
+    cx.strokeStyle='#e6e1d7';cx.lineWidth=Math.max(2,b.sections[Math.floor(b.sections.length/2)].width/MINI_S);cx.stroke();
+  }
+  data.buildings.forEach((b) => { if (!mappedPylon(b)) poly(b.pts, '#b9b2a6'); });
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
   // ---- Kasvien paikat (flora.js, grass.js) ----
@@ -777,5 +793,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  return { flora, walkable, rideable, rideableTerrain, mapFences, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

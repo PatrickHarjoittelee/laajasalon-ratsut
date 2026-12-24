@@ -1,13 +1,14 @@
 // Kaupungin rekisteritiedot pelin käyttöön: millainen talo missäkin on ja mitä pintaa tiet, polut ja kentät ovat.
 // Ei piirtämistä. Aineisto: data/rakennettu.json (tools/fetch-hel.mjs).
-import { WORLD, pip } from './geo.js';
+import { WORLD, OLD_WORLD, pip } from './geo.js';
 
 export const TYPES = ['omakoti', 'rivi', 'kerros', 'kivijalka', 'mokki', 'vaja', 'autotalli', 'tekniikka', 'koulu', 'kauppa', 'toimisto', 'halli', 'kirkko'];
 export const SURFACES = [null, 'asphalt', 'pavers', 'sett', 'dust', 'gravel', 'sand', 'bark', 'red', 'wood', 'grass', 'turf', 'dirt'];
 
 // ---- Pintaruudukko: sama 3 m ruutu kuin maaston väritekstuurissa ----
 const STEP = 3;
-export const GRID = { step: STEP, minX: WORLD.minX, maxN: WORLD.maxN, w: Math.ceil((WORLD.maxX - WORLD.minX) / STEP), h: Math.ceil((WORLD.maxN - WORLD.minN) / STEP) };
+export const OLD_GRID = { step: STEP, minX: OLD_WORLD.minX, maxN: OLD_WORLD.maxN, w: Math.ceil((OLD_WORLD.maxX - OLD_WORLD.minX) / STEP), h: Math.ceil((OLD_WORLD.maxN - OLD_WORLD.minN) / STEP) };
+export const GRID = { ...OLD_GRID, minX: WORLD.minX, w: OLD_GRID.w + 1300 };
 // Pakkaus: [väli edellisen jakson loppuun, pituus, pinta] peräkkäin
 export function encodeGrid(cells) {
   const out = []; let end = 0;
@@ -21,6 +22,16 @@ export function encodeGrid(cells) {
 export function decodeGrid(runs, size = GRID.w * GRID.h) {
   const cells = new Uint8Array(size); let at = 0;
   for (let i = 0; i + 2 < runs.length; i += 3) { at += runs[i]; cells.fill(runs[i + 2], at, at + runs[i + 1]); at += runs[i + 1]; }
+  return cells;
+}
+// Säilytä vanhan 3 m ruudukon jokainen solu alkuperäisessä paikassa.
+export function decodeLegacyGrid(runs,westRuns=null) {
+  const east=decodeGrid(runs,OLD_GRID.w*OLD_GRID.h),cells=new Uint8Array(GRID.w*GRID.h),shift=GRID.w-OLD_GRID.w;
+  const west=westRuns?decodeGrid(westRuns,shift*GRID.h):null;
+  for(let j=0;j<GRID.h;j++){
+    if(west)cells.set(west.subarray(j*shift,(j+1)*shift),j*GRID.w);
+    cells.set(east.subarray(j*OLD_GRID.w,(j+1)*OLD_GRID.w),j*GRID.w+shift);
+  }
   return cells;
 }
 // Pinta kohdassa tai aivan sen vieressä (kartan viivat ja kaupungin mittaukset eroavat muutaman metrin)
@@ -128,7 +139,7 @@ export function houseStyle(b, info, size) {
 }
 
 // Seinän ruudut: palauttaa { ground: [...], upper: [...] }, kukin ruutu on aukon nimi (OPENINGS).
-export const OPENINGS = ['umpi', 'ikkuna', 'levea', 'parveke', 'ovi', 'nayteikkuna', 'autotalli', 'pieni'];
+export const OPENINGS = ['umpi', 'ikkuna', 'levea', 'parveke', 'ovi', 'nayteikkuna', 'autotalli', 'pieni', 'lasiseina'];
 export function wallCells(style, count, { front, long, seed = 0 }) {
   const row = (f) => Array.from({ length: count }, (_, i) => f(i));
   const mid = Math.floor((count - 1) / 2), r = (i) => mix(seed, i + 11);

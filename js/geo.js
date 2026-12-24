@@ -1,3 +1,4 @@
+import { WEST_METERS, loadWestMap, appendWest, extendElevation } from './west-map.mjs';
 // Koordinaatit, OpenStreetMap-datan haku (Overpass) ja jäsennys pelin käyttämään muotoon.
 // Kaikki pelin mitat ovat metrejä: x = itä, n = pohjoinen (maailmassa z = -n).
 
@@ -9,12 +10,15 @@ export const project = (lat, lon) => ({ x: (lon - ORIGIN.lon) * M_LON, n: (lat -
 export const unproject = (x, n) => ({ lat: ORIGIN.lat + n / M_LAT, lon: ORIGIN.lon + x / M_LON });
 
 // Pelialue (Laajasalon pääosa) ja suurempi alue rantaviivan hakuun.
-export const BBOX = { s: 60.145, w: 25.010, n: 60.195, e: 25.095 };
+export const OLD_BBOX = { s: 60.145, w: 25.010, n: 60.195, e: 25.095 };
+export const BBOX = { ...OLD_BBOX, w: OLD_BBOX.w-WEST_METERS/M_LON };
 export const COAST_BBOX = { s: 60.130, w: 24.990, n: 60.210, e: 25.115 };
 
 const _a = project(BBOX.s, BBOX.w);
 const _b = project(BBOX.n, BBOX.e);
-export const WORLD = { minX: _a.x, maxX: _b.x, minN: _a.n, maxN: _b.n };
+export const OLD_WORLD = { minX: project(OLD_BBOX.s,OLD_BBOX.w).x, maxX: _b.x, minN: _a.n, maxN: _b.n };
+// Compute from the original grid exactly, avoiding floating-point re-projection drift.
+export const WORLD = { ...OLD_WORLD, minX: OLD_WORLD.minX-WEST_METERS };
 
 export function pip(x, n, poly) {
   let inside = false;
@@ -46,7 +50,7 @@ const HIGHWAYS =
   'motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|service|pedestrian|footway|path|track|cycleway|bridleway';
 
 export function mainQuery() {
-  const b = bb(BBOX);
+  const b = bb(OLD_BBOX);
   return `[out:json][timeout:90];
 (
   way["building"](${b});
@@ -326,7 +330,7 @@ async function readStatic() {
   } catch { return null; }
 }
 
-export async function loadData(setStatus, { forceDemo = false } = {}) {
+async function loadEastData(setStatus, { forceDemo = false } = {}) {
   if (!forceDemo) {
     const cached = await readCache();
     if (cached) { setStatus('Kartta ladattu välimuistista'); return cached; }
@@ -351,6 +355,13 @@ export async function loadData(setStatus, { forceDemo = false } = {}) {
   return data;
 }
 
+// Länsiosa lisätään vasta version 6 OSM-välimuistin lukemisen jälkeen.
+export async function loadData(setStatus, options = {}) {
+  const east=await loadEastData(setStatus,options);
+  if(east.demo)return east;
+  setStatus('Ladataan Kulosaari–Merihaka-kartta…');
+  return appendWest(east,await loadWestMap());
+}
 // Korkeusmalli (data/elevation.bin, tools/bake-elevation.py): 10 m ruudukko, desimetrejä. Puuttuessa maasto on tasainen.
 export async function loadElevation() {
   try {
@@ -358,6 +369,6 @@ export async function loadElevation() {
     const buf = await (await fetch('data/elevation.bin', { cache: 'no-cache' })).arrayBuffer();
     const vals = new Int16Array(buf);
     if (vals.length !== m.w * m.h) return null;
-    return { minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, land: m.land, vals };
+    return extendElevation({ minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, land: m.land, vals }, await loadWestMap());
   } catch { return null; }
 }

@@ -1,14 +1,16 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {TRAM_ROUTES} from '../js/tram-routes.mjs';
+import {BBOX} from '../js/geo.js';
 import {makeTrack,sampleTrack,trackSurface} from '../js/tram-track.mjs';
 test('official HSL baked directions for 11 and 12, bounded within playable map',()=>{
   assert.equal(TRAM_ROUTES.length,4);
   for(const r of TRAM_ROUTES) {
     assert.ok([11,12].includes(r.line));assert.ok(r.latLon.length>=30);
-    assert.ok(r.latLon.every(([a,b])=>a>=60.145&&a<=60.195&&b>=25.01&&b<=25.095));
+    assert.ok(r.latLon.every(([a,b])=>a>=BBOX.s&&a<=BBOX.n&&b>=BBOX.w&&b<=BBOX.e));
   }
   assert.ok(TRAM_ROUTES.filter(r=>r.line===12).every(r=>r.latLon.some(([a,b])=>a>60.178&&b>25.050)));
+  assert.ok(TRAM_ROUTES.every(r=>r.latLon.some(([a,b])=>b<25.0)));
 });
 test('tracks and vehicle positions share arc-length profile',()=>{
   const t=makeTrack([{x:0,n:0},{x:30,n:0},{x:30,n:40}],()=>({y:3,raised:false,sea:false}));
