@@ -1,5 +1,5 @@
 // Polyline sampling shared by static rails and the non-interactive tram vehicles.
-export function makeTrack(points, surface, step = 3) {
+export function makeTrack(points, surface, step = 1) {
   const dense = [];
   for (let i = 1; i < points.length; i++) {
     const a=points[i-1], b=points[i], len=Math.hypot(b.x-a.x,b.n-a.n);
@@ -39,9 +39,15 @@ export function sampleTrack(track, distance){
 }
 export function trackSurface(world,x,n,dx,dn){
   const ground=world.heightAt(x,n);
-  const direct=world.roadHeightAt(x,n);
   const sea=world.isSea(x,n);
-  let y=Math.max(ground,direct);
+  // A centreline alone misses the actual pavement under the two rails.
+  // Cover the full bed width and the neighbouring half-metre of the segment,
+  // so even at a road edge/slope the strip stays on top of the drawn surface.
+  let y=Math.max(ground,world.roadHeightAt(x,n));
+  for (const along of [-.5,0,.5]) for (const side of [-1.25,-.65,-.5,0,.5,.65,1.25]) {
+    const px=x+dx*along-dn*side, pn=n+dn*along+dx*side;
+    y=Math.max(y,world.heightAt(px,pn),world.roadHeightAt(px,pn));
+  }
   if(sea){
     // Use the nearest existing bridge deck (often the adjacent pedestrian/cycleway).
     for(let d=1;d<=18;d++){
