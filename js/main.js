@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { buildWorld } from './world.js';
 import { createTrams } from './trams.js';
+import { createSaariTraffic } from './saari-traffic.js';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
@@ -73,7 +74,7 @@ if (!LEVELS.includes(S.detail)) S.detail = null;
 if (!LEVELS.includes(S.autoDetail)) S.autoDetail = null;
 const detailLevel = () => S.detail || S.autoDetail || defaultLevel(isTouch);
 const detail = () => DETAIL[detailLevel()];
-let flora = null, grass = null, tiles = null, trams = null;
+let flora = null, grass = null, tiles = null, trams = null, saariTraffic = null;
 renderer.setPixelRatio(Math.min(devicePixelRatio, detail().pixels));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -2124,6 +2125,7 @@ function loop(now) {
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
   trams?.update(dt, started ? player : {x: camera.position.x, n: -camera.position.z});
+  saariTraffic?.update(dt, started ? player : {x: camera.position.x, n: -camera.position.z});
   if (flora) {
     const at = started ? player : { x: camera.position.x, n: -camera.position.z };
     flora.update(at, { x: camera.position.x, n: -camera.position.z }); grass.update(at, now / 1000);
@@ -2148,6 +2150,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
     world = buildWorld(scene, data, { lite: isTouch });
     trams = createTrams(scene, world, !data.demo);
+    saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch});
     placePois(); placeShoes(); placeHome();
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
@@ -2158,7 +2161,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get saariTraffic() { return saariTraffic; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

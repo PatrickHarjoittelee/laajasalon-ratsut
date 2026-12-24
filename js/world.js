@@ -12,6 +12,7 @@ import { GRID, SURFACES, decodeGrid, surfaceAt, splitBySurface, matchHouses, hou
 import { facadeLayer, facadeMaterial } from './facades.js';
 import { makeHoofGround } from './hoof-ground.mjs';
 import { makeWater } from './water.js';
+import { detailSaariRoad, makeSaariAggregate, saariCurbs } from './saari-street-pilot.js';
 
 const CELL = 4;
 export const MINI_S = 3; // metriä / pikseli minikartan pohjakuvassa
@@ -486,6 +487,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, plain: road.plain, lines: [] });
     roadGroups.get(key).lines.push(road);
   }
+  const saariAggregate = data.demo ? null : makeSaariAggregate();
   for (const { surface, kind, plain, lines } of roadGroups.values()) {
     const style = plain ? surface : roadStyle(kind, surface);
     if (!maps.has(style)) {
@@ -506,6 +508,14 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (m) {
       m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
       hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer, m.position.y);
+      // Saari east frontage only: shading and decorative low granite curbs.
+      if (saariAggregate && ['road','path'].includes(kind)) {
+        detailSaariRoad(m, saariAggregate, kind);
+        if (kind === 'road' && surface === 'asphalt') {
+          const curb = saariCurbs(m, crossing);
+          if (curb) scene.add(curb);
+        }
+      }
     }
   }
 
