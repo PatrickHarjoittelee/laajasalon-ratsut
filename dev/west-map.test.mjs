@@ -41,7 +41,7 @@ test('expanded real world builds, finds playable land and preserves collision ge
  const {makeZooVisit}=await import('../js/zoo-visit.mjs');
  const {WEST_BUILDINGS,westBuilding}=await import('../js/west-landmarks.mjs');
  globalThis.document={createElement:()=>({getContext:()=>new Proxy({}, {get:(_,k)=>k==='getImageData'?()=>({data:new Uint8ClampedArray(0)}):()=>{}})})};
- const data=appendWest(east,west);data.elev=extendElevation(elev,west);data.reserve=[planLcTalli(data)];data.built=read('rakennettu.json');data.fences=read('fences.json').fences;
+ const data=appendWest(east,west);data.elev=extendElevation(elev,west);data.reserve=[planLcTalli(data)];data.built=read('rakennettu.json');data.fences=read('fences.json').fences;data.marine=read('marinas.json');
  const scene=new THREE.Scene(),world=buildWorld(scene,data,{lite:true});
  for(const [lat,lon] of [[60.1819,24.9578],[60.1874,24.9788],[60.1745,24.9848],[60.1855,25.008]]){
   const {x,n}=project(lat,lon);assert.ok(world.onLand(x,n));const free=world.findFree(x,n,120,.5);
@@ -93,6 +93,24 @@ test('expanded real world builds, finds playable land and preserves collision ge
    }
    assert.ok(connected,'Merihaansilta connected dry approach');
  }
+ // The marine layer must be part of the actual combined world, not just
+ // labels or decorative floating meshes. Check both rendered triangle
+ // support and height against the terrain throughout the entire layer.
+ assert.equal(world.marine.outlines.filter(d=>d.p.kind==='pier').length,602);
+ assert.equal(world.marine.outlines.filter(d=>d.p.kind==='breakwater').length,59);
+ const names=world.marine.labels.map(m=>m.name);
+ for(const name of ['Hevossalmen venesatama','Sarvastonvalkama','Yliskylän venesatama','Laivalahden venesatama','Mustikkamaan venesatama','Katajanokan venesatama'])assert.ok(names.includes(name),name);
+ let wetFaces=0,wetWalkable=0;
+ for(const {pos,idx} of world.marine.outlines)for(let i=0;i<idx.length;i+=3){
+   const v=[0,1,2].map(j=>pos.slice(idx[i+j]*3,idx[i+j]*3+3));
+   const [x,y,z]=v[0].map((a,j)=>(a+v[1][j]+v[2][j])/3),n=-z;
+   assert.ok(world.roadHeightAt(x,n)>=y-1e-4);
+   assert.ok(y>=world.heightAt(x,n)-.015,'pier above terrain');
+   if(world.isSea(x,n)){wetFaces++;assert.equal(world.inWater(x,n),false,'pier supports on-water movement');if(world.walkable(x,n,.35))wetWalkable++;}
+ }
+ assert.ok(wetFaces>5000&&wetWalkable>1000);
+ assert.ok(world.marine.boats.length<=180);
+ for(const b of world.marine.boats){assert.ok(world.isSea(b.x,b.n));assert.equal(world.inWater(b.x,b.n),true);}
  const finke=world.namedBridges.bridges.find(b=>b.name==='Finkensilta');
  const middle=finke.sections[Math.floor(finke.sections.length/2)];
  assert.ok(world.isSea(...middle.center)&&!world.inWater(...middle.center),'Finkensilta deck crosses water, not solid ground');

@@ -2,6 +2,8 @@
 import { createColliders } from './collision.mjs';
 import { buildNamedBridges, bridgeInterior } from './bridges.js';
 import { buildMapFences } from './map-fences-render.js';
+import { buildMarinas } from './marinas.js';
+import { westParkFences } from './west-service-data.mjs';
 import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -709,12 +711,13 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   const namedBridges = buildNamedBridges(scene, {heightAt}, hoofGround, !data.demo);
+  const marine = buildMarinas(scene, {heightAt, inSea:(x,n)=>isWaterPx(x,n)&&!onLand(x,n)}, hoofGround, data.demo ? null : data.marine);
   // Kaupungin aidat/kaiteet. Karttarekisterin puuttuvat korkeudet ovat pelillisiä arvioita.
   const fenceGround = (x, n) => {
     const h = hoofGround.heightAt(x,n);
     return onLand(x,n) ? Math.max(heightAt(x,n), Number.isFinite(h) ? h : -Infinity) : h;
   };
-  const mapFences = buildMapFences(scene, data.fences || [], { heightAt: fenceGround, onLand: (x,n) => Number.isFinite(fenceGround(x,n)), inReserve });
+  const mapFences = buildMapFences(scene, [...(data.fences || []), ...westParkFences(data)], { heightAt: fenceGround, onLand: (x,n) => Number.isFinite(fenceGround(x,n)), inReserve });
   // ---- Kulku ja vapaat paikat ----
   const fine = [];                    // [x0, n0, x1, n1, vähin säde]: vähimmäissäde päästää ihmisen, mutta ei hevosta
   const floors = [];                  // rakennusten lattiat: (x, n) → korkeus tai -Infinity
@@ -771,6 +774,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     cx.beginPath(); b.sections.forEach((p,i) => { const x=X(p.center[0]),y=Y(p.center[1]); i?cx.lineTo(x,y):cx.moveTo(x,y); });
     cx.strokeStyle='#e6e1d7';cx.lineWidth=Math.max(2,b.sections[Math.floor(b.sections.length/2)].width/MINI_S);cx.stroke();
   }
+  for(const d of marine.outlines) {
+    const shade=d.p.mat==='wood'?'#94704b':d.p.mat==='rock'?'#777c7b':'#c3c3b9';
+    poly(d.poly,shade); cx.strokeStyle=shade; cx.lineWidth=.5; cx.stroke();
+  }
   data.buildings.forEach((b) => { if (!mappedPylon(b)) poly(b.pts, '#b9b2a6'); });
 
   const isSea = (x, n) => hasLand && x >= W.minX && x <= W.maxX && n >= W.minN && n <= W.maxN && !onLand(x, n);
@@ -793,5 +800,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  return { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

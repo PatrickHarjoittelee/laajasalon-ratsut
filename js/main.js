@@ -14,9 +14,10 @@ import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
-import { alepaSpots, dogParkSpots, isAlepa } from './local-landmarks.mjs';
-import { makeAlepaSign } from './landmark-models.js';
-import { kioskWaterOption } from './kiosk-care.mjs';
+import { alepaSpots, isAlepa } from './local-landmarks.mjs';
+import { planWestServices, parkCareLocations, parkCareSpot } from './west-services.mjs';
+import { makeAlepaSign, makeParkCareStop, makeServiceSign } from './landmark-models.js';
+import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
 import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
@@ -438,10 +439,11 @@ function placePois() {
     });
   }
   // Park labels use real location points; enclosure geometry is rendered by the city fence layer.
-  for (const park of dogParkSpots(data)) {
-    const f = world.findFree(park.x, park.n, 24, 2.5);
-    if (f) addPoi('landmark', park.name, f.x, f.n, new THREE.Group(), {
-      r: 14, emoji: '🐕', color: '#a3cf86', cat: 'dog_park',
+  const parks = parkCareLocations(data);
+  for (const park of parks) {
+    const f = parkCareSpot(park, world, parks, pois);
+    if (f) addPoi('landmark', park.name, f.x, f.n, makeParkCareStop(), {
+      r: 14, emoji: '🐕', color: '#79c9dd', cat: 'dog_park',
       key: `lm|dog_park|${park.osm[0]}`,
     });
   }
@@ -477,6 +479,22 @@ function placePois() {
     c.target = raceQuest(c.id)?.target;
     const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
     p.course = c;
+  }
+  // The western map has its own uncapped, sparse selection of actual service
+  // locations; legacy kiosk slots, quest anchors and saved keys remain unchanged.
+  for (const p of planWestServices(data, world, pois)) {
+    if (p.type === 'stable') {
+      const model = makeStable({wall:'#9f5240', roof:'#43555a'}); model.scale.setScalar(.72);
+      addPoi('stable', p.name, p.x, p.n, model, { r: 14, key:p.key, cat:'game_stable' });
+      continue;
+    }
+    const [emoji,,color] = FOOD[p.kind] || FOOD.kiosk;
+    const alepa=isAlepa(p);
+    const model = alepa ? makeAlepaSign() : makeServiceSign(color);
+    if(alepa) model.scale.setScalar(.66);
+    addPoi('kiosk', p.name, p.x, p.n, model, {
+      r: 11, emoji, color:alepa?'#ffd72a':color, cat:alepa?'alepa':'west_service', key:p.key,
+    });
   }
   if (data.demo) toast('Demoalue: oikeaa karttaa ei saatu ladattua');
 }
@@ -822,7 +840,7 @@ function stableMenu(poi) {
   const price = (c) => (own ? 0 : c);
   openMenu(() => ({
     title: own ? 'Kotitalli' : poi.name,
-    sub: `${S.name} · ${own ? 'Oman tallin hoito on ilmaista' : 'Hoitopalvelut maksavat kolikoita'}`,
+    sub: `${S.name} · ${own ? 'Oman tallin hoito on ilmaista' : poi.cat === 'game_stable' ? 'Pelin oma talli · hoito pelieuroilla' : 'Hoitopalvelut maksavat kolikoita'}`,
     items: [
       ...(own && homestead ? [{ label: '🏠 Vie omaan karsinaan', note: `${S.name} jää karsinaan ja sinä tulet alas selästä`, run: toOwnStall }] : []),
       { label: 'Ruoki', note: 'Heinää ja kauraa', cost: price(3), run: () => { if (pay(price(3))) { addStat('food', 45); addStat('mood', 3); toast('Nam! Ruokatilanne parani 🌾'); save(); refreshHud(); } } },
@@ -889,16 +907,17 @@ function snackItems() {
 }
 
 function hangoutMenu(poi) {
-  const isKiosk = poi.type === 'kiosk';
+  const isKiosk = poi.type === 'kiosk', isCare = poi.cat === 'dog_park';
   if (!friends.length || friends[0].home !== poi) spawnFriends(poi);
   openMenu(() => {
     const real = [...remote.values()].filter((r) => Math.hypot(r.x - poi.x, r.n - poi.n) < 40).map((r) => r.name);
     const sub = [
-      isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
+      isCare ? 'Pelin hoitopaikka aidan ulkopuolella' : isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
       friends.length ? `Paikalla: ${friends.map((f) => f.name).join(', ')}` : null,
       real.length ? `Oikeat kaverit täällä: ${real.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
     const items = [];
+    if (isCare) items.push(...parkCareOptions({addStat, toast, save, refreshHud}));
     if (isKiosk) {
       items.push(
         ...snackItems(),
@@ -1925,7 +1944,7 @@ function updatePois(dt) {
     el.replaceChildren(key, ' ' + task.label);
     el.style.display = 'block';
   } else if (nearest && !menuBuild) {
-    const what = nearest.shop ? 'avaa ratsastusliike' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
+    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? 'avaa ratsastusliike' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
@@ -2037,6 +2056,11 @@ function drawBig() {
     if (item.overview === showAll) continue;
     const [x,y] = toScr(item.x,item.n);
     wantLabel(item.name,x,y,item.overview ? 1 : 3, 5);
+  }
+  // Real harbor labels share the map layout, without changing discovery or quest keys.
+  if (showAll) for (const m of world.marine?.labels || []) {
+    if (pois.some(p=>p.cat==='marina'&&p.name.toLocaleLowerCase('fi')===m.name.toLocaleLowerCase('fi')&&Math.hypot(p.x-m.x,p.n-m.n)<400)) continue;
+    const [x,y]=toScr(m.x,m.n);wantLabel('⚓ '+m.name,x,y,3,5);
   }
   if (showAll) for (const b of world.namedBridges?.bridges || []) {
     const p=b.sections[Math.floor(b.sections.length/2)];
@@ -2192,13 +2216,14 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {
-    const [cityGreen, cityBuilt, cityFences] = params.has('demo') ? [null, null, null] : [loadCity('vihrea'), loadCity('rakennettu'), loadCity('fences')];
+    const [cityGreen, cityBuilt, cityFences, marineData] = params.has('demo') ? [null, null, null, null] : [loadCity('vihrea'), loadCity('rakennettu'), loadCity('fences'), loadCity('marinas')];
     data = await loadData(status, { forceDemo: params.has('demo') });
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
     data.built = await cityBuilt;                  // talojen tyypit ja teiden pinnat
+    data.marine = data.demo ? null : await marineData;
     const mappedFences = await cityFences;
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
     world = buildWorld(scene, data, { lite: isTouch });
