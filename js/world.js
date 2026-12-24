@@ -1,10 +1,12 @@
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
+import { buildMapFences } from './map-fences-render.js';
 import { WATER_Y } from './swimming.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, pip, area } from './geo.js';
-import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions } from './road-shape.mjs';
+import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, sharedRoadNodes, roundRoadBends } from './road-shape.mjs';
+import { lampRoadIndex } from './street-lamps.mjs';
 import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
 import { GRID, SURFACES, decodeGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
 import { facadeLayer, facadeMaterial } from './facades.js';
@@ -472,7 +474,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     return splitBySurface(road, (x, n) => usable(surfaceAt(layer, x, n)));
   };
   const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, crossing) : [road]);
-  const pieces = data.roads.map((r) => (decks.has(r) ? { ...r, deck: decks.get(r) } : r)).flatMap(roadPieces).flatMap(surfaced).flatMap(lined);
+  const protectedNode = sharedRoadNodes(data.roads);
+  const roundedRoad = (r) => decks.has(r) ? { ...r, deck: decks.get(r) } : {
+    ...r, pts: roundRoadBends(r.pts, r.w, p => protectedNode(p) || crossing(p[0], p[1], 6),
+      (x, n) => !insideReserve(x, n) && !isWaterPx(x, n))
+  };
+  const pieces = data.roads.map(roundedRoad).flatMap(roadPieces).flatMap(surfaced).flatMap(lined);
   for (const road of pieces) {
     const surface = roadSurface(road);
     const key = road.kind + ':' + surface + (road.plain ? ':risteys' : '');
@@ -590,17 +597,47 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     geos.forEach((g) => g.dispose());
   }
 
-  // Katulamput
-  const lamps = (data.lamps || []).filter(([x, n]) => onLand(x, n) && !inReserve(x, n));
-  if (lamps.length) {
+  // Katulamput: kävelyteiden nykyinen pallomalli, ajoradoille korkea teräspylväs
+  // ja kadulle kääntyvä valaisinvarsi, jossa on matala LED-valaisin.
+  const lampAt = lampRoadIndex(data.roads);
+  const walkLamps = [], roadLamps = [];
+  for (const [x, n] of (data.lamps || [])) {
+    if (!onLand(x, n) || inReserve(x, n)) continue;
+    const road = lampAt(x, n);
+    (road ? roadLamps : walkLamps).push([x, n, road]);
+  }
+  if (walkLamps.length) {
     const pG = new THREE.CylinderGeometry(0.07, 0.1, 6, 5); pG.translate(0, 3, 0);
     const hG = new THREE.SphereGeometry(0.32, 6, 5); hG.translate(0, 6.15, 0);
-    const poles = new THREE.InstancedMesh(pG, new THREE.MeshLambertMaterial({ color: '#4a4f55' }), lamps.length);
-    const heads = new THREE.InstancedMesh(hG, new THREE.MeshBasicMaterial({ color: '#ffe9a8' }), lamps.length);
+    const poles = new THREE.InstancedMesh(pG, new THREE.MeshLambertMaterial({ color: '#4a4f55' }), walkLamps.length);
+    const heads = new THREE.InstancedMesh(hG, new THREE.MeshBasicMaterial({ color: '#ffe9a8' }), walkLamps.length);
     const m4 = new THREE.Matrix4();
-    lamps.forEach(([x, n], i) => { m4.makeTranslation(x, 0.05 + heightAt(x, n), -n); poles.setMatrixAt(i, m4); heads.setMatrixAt(i, m4); });
+    walkLamps.forEach(([x, n], i) => { m4.makeTranslation(x, 0.05 + heightAt(x, n), -n); poles.setMatrixAt(i, m4); heads.setMatrixAt(i, m4); });
+    poles.name = 'Kävelytien valaisinpylväät'; heads.name = 'Kävelytien valaisimet';
     poles.userData.tiles = heads.userData.tiles = 'near';
     scene.add(poles, heads);
+  }
+  if (roadLamps.length) {
+    const pole = new THREE.CylinderGeometry(0.075, 0.14, 8.0, 7); pole.translate(0, 4, 0);
+    const armPart = (a, b) => {
+      const d = b.clone().sub(a), g = new THREE.CylinderGeometry(0.055, 0.074, d.length(), 7);
+      g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()));
+      g.translate(...a.clone().add(b).multiplyScalar(0.5).toArray()); return g;
+    };
+    const V = (x, y) => new THREE.Vector3(x, y, 0);
+    const arm = mergeGeometries([pole, armPart(V(0, 7.7), V(0.55, 8.15)), armPart(V(0.55, 8.15), V(1.7, 8.23))], false);
+    const head = new THREE.BoxGeometry(1.0, 0.18, 0.42); head.translate(1.88, 8.23, 0);
+    const lens = new THREE.BoxGeometry(0.82, 0.035, 0.32); lens.translate(1.88, 8.12, 0);
+    const steel = new THREE.MeshLambertMaterial({ color: '#858a8d' }), casing = new THREE.MeshLambertMaterial({ color: '#626970' });
+    const meshes = [new THREE.InstancedMesh(arm, steel, roadLamps.length),
+      new THREE.InstancedMesh(head, casing, roadLamps.length),
+      new THREE.InstancedMesh(lens, new THREE.MeshBasicMaterial({ color: '#e5e6db' }), roadLamps.length)];
+    const m4 = new THREE.Matrix4();
+    roadLamps.forEach(([x, n, r], i) => {
+      m4.makeRotationY(Math.atan2(r.dn, r.dx)); m4.setPosition(x, heightAt(x, n) + 0.05, -n);
+      meshes.forEach(m => m.setMatrixAt(i, m4));
+    });
+    meshes.forEach((m, i) => { m.name = ['Ajotien valaisinpylväät', 'Ajotien LED-kotelot', 'Ajotien LED-linssit'][i]; m.userData.tiles = 'near'; scene.add(m); });
   }
 
   // ---- Kalliot: lohkareet kalliopolygoneissa, kallioseinämillä, OSM-kivissä ja metsissä ----
@@ -651,6 +688,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
   }
 
+  // Kaupungin aidat/kaiteet. Karttarekisterin puuttuvat korkeudet ovat pelillisiä arvioita.
+  const fenceGround = (x, n) => {
+    const h = hoofGround.heightAt(x,n);
+    return onLand(x,n) ? Math.max(heightAt(x,n), Number.isFinite(h) ? h : -Infinity) : h;
+  };
+  const mapFences = buildMapFences(scene, data.fences || [], { heightAt: fenceGround, onLand: (x,n) => Number.isFinite(fenceGround(x,n)), inReserve });
   // ---- Kulku ja vapaat paikat ----
   const fine = [];                    // [x0, n0, x1, n1, vähin säde]: vähimmäissäde päästää ihmisen, mutta ei hevosta
   const floors = [];                  // rakennusten lattiat: (x, n) → korkeus tai -Infinity
@@ -666,9 +709,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     return !colliders.hits(x, n, r);
   };
   // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
-  function walkable(x, n, r = 1.2) { return open(x, n, r) && onLand(x, n) && !data.water.some((w) => pip(x, n, w)); }
+  function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && onLand(x, n) && !data.water.some((w) => pip(x, n, w)); }
   // Ratsu pääsee myös veteen
-  function rideable(x, n, r = 1.2) { return open(x, n, r) && !isPond(x, n); }
+  function rideableTerrain(x,n,r = 1.2) { return open(x,n,r) && !isPond(x,n); }
+  function rideable(x, n, r = 1.2, jump) { return rideableTerrain(x,n,r) && !mapFences.blocked(x,n,r,jump); }
   function findFree(x, n, maxR = 200, clear = 2.5) {
     for (let r = 0; r <= maxR; r += 3) {
       const steps = r === 0 ? 1 : Math.max(8, Math.round((r * 2 * Math.PI) / 4));
@@ -723,5 +767,5 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  return { flora, walkable, rideable, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  return { flora, walkable, rideable, rideableTerrain, mapFences, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
 }

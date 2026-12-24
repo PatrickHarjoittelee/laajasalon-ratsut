@@ -61,7 +61,7 @@ python3 -m http.server 8000
 
 Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 
-- **Maamerkit:** koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
+- **Maamerkit:** kuusi kaupungin palvelukartan koira-aitausta, Alepa Jollas, Kruunuvuorenranta ja Herttoniemi sekä koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
 - **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim). Ovesta pääsee sisään E:llä: keittiö, ruokapöytä sekä sohva ja televisio. Hevonen odottaa pihalla. E:llä voi myös laittaa hellalla ruokaa, syödä sen pöydässä ja istua sohvalle katsomaan televisiota.
@@ -142,3 +142,6 @@ Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmä
 ## LC - Talli (Stansvik)
 
 Pelin otsikko on **LC - Talli** (peliversio: Laajasalon Ratsut). Talli sijaitsee Stansvikin historiallisessa puistossa (sijainti haetaan OSM:n Pisara Stansvik -ravintolan ja lähimmän puiston perusteella, `js/lctalli.js`): iso talli pilttuineen, ulkokenttä ja sisäkenttä harjoitusesteineen. Tiet jätetään pois tallin alueelta ja maasto tasoitetaan. Botit (Roosa, Milla, Sara, Beki, Mia, Peppiina) asuvat tallissa: osa on pilttuissa, osa ratsastaa kentillä, ja kioskeilla tapaat tallin botteja.
+
+- Aidat ja kaiteet: Helsingin kaupungin YLRE:n viivadata (CC BY 4.0), `data/fences.json`, päivitys `node tools/fetch-fences.mjs`. Korkeudet ovat pelillisiä arvioita. Matalan tavallisen puu- tai teräsaidan yli voi hypätä laukasta, korkeat verkko- ja suoja-aidat estävät kulun. Kioskeilta saa vettä hevoselle maksutta.
+- Raitiolinjojen 11 ja 12 reitit perustuvat HSL:n 24.12.2026 GTFS-aineistoon (CC BY 4.0); raitiovaunut liikkuvat pelissä simuloidusti, eivät reaaliaikaisen aikataulun mukaan. Koirapuistojen alueet © OpenStreetMapin tekijät, sijainnit ja nimet Helsingin palvelukartta (CC BY 4.0).

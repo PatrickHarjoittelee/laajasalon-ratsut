@@ -53,6 +53,14 @@ for (const [label, map, x, n] of [
   test(label + ': a planted hoof clears the visible road', () => {
     const scene = new THREE.Scene();
     const world = buildWorld(scene, map());
+    if (label.startsWith('Jollas')) {
+      const poles = scene.children.find(m => m.name === 'Ajotien valaisinpylväät');
+      const walkers = scene.children.find(m => m.name === 'Kävelytien valaisimet');
+      assert.ok(poles?.count > 20 && walkers?.count > 20);
+      assert.equal(scene.children.find(m => m.name === 'Ajotien LED-linssit').count, poles.count);
+      poles.geometry.computeBoundingBox();
+      assert.ok(poles.geometry.boundingBox.max.y > 8);
+    }
     assert.equal(world.hoofSurface(x, n), 'asphalt');
     const road = scene.children.filter(g => g.name.includes('Tie:') && g.name.includes('asphalt'));
     scene.updateMatrixWorld(true);

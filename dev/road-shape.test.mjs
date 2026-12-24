@@ -51,3 +51,17 @@ test('penkereen vierestä uiva hevonen ei hyppää sillalle', () => {
   const swimmer = { x: -2, n: 4, h: 0 }; for (; swimmer.x < 8; swimmer.x += 0.5) assert.ok(trackedGroundPose(world, swimmer, 1).y < 5.5, `x ${swimmer.x}`);
   const rider = { x: 1, n: 4, h: 0 }; for (; rider.x < 8; rider.x += 0.5) assert.ok(trackedGroundPose(world, rider, 1).y > 5.9);
 });
+
+test('mutka pyöristyy rajatusti, yhteiset solmut ja tien päät säilyvät', async () => {
+  const { roundRoadBends, sharedRoadNodes } = await import('../js/road-shape.mjs');
+  const pts = [[0,0],[12,0],[12,12],[30,12]], roads = [{pts}, {pts: [[12,12],[12,25]]}];
+  const rounded = roundRoadBends(pts, 6.5, sharedRoadNodes(roads));
+  assert.deepEqual(rounded[0], pts[0]); assert.deepEqual(rounded.at(-1), pts.at(-1));
+  assert.ok(rounded.some(p => p[0] === 12 && p[1] === 12));
+  assert.ok(!rounded.some(p => p[0] === 12 && p[1] === 0));
+  assert.ok(rounded.length > pts.length);
+  for (const [x,n] of rounded) if (x <= 12 && n < 12) assert.ok(Math.min(Math.abs(n), Math.abs(x-12)) <= 1);
+  assert.deepEqual(roundRoadBends(pts, 6.5, () => false, () => false), pts);
+  const a = roundRoadBends([[0,0],[1,0],[1,1]], 5);
+  assert.deepEqual(a, [[0,0],[1,0],[1,1]]);
+});
