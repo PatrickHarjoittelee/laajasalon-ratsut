@@ -16,10 +16,19 @@ function beamBatch(scene,beams,material,name){
  });
  mesh.name=name;mesh.computeBoundingSphere();mesh.userData.tiles='view';scene.add(mesh);
 }
+// Retain the surveyed OSM span and extend the game-only approach far enough
+// to join the rasterized shoreline. Without the approach, the 3m water grid
+// and 4m cross sections leave a gap between Merihaansilta and Merihaka.
+function modelFootprint(spec){
+ const poly=spec.footprint.map(([lat,lon])=>{const p=project(lat,lon);return [p.x,p.n];});
+ if(!spec.westApproach)return poly;
+ const west=Math.min(...poly.map(p=>p[0]));
+ return poly.map(([x,n])=>[x<west+1?x-spec.westApproach:x,n]);
+}
 // Existing road ribbon geometry is retained on shore approaches but removed
 // over open water inside the structural bridge footprint to avoid doubled decks.
 export function bridgeInterior(enabled=true){
- const polys=enabled?BRIDGES.map(spec=>spec.footprint.map(([lat,lon])=>{const p=project(lat,lon);return [p.x,p.n];})).map(poly=>({
+ const polys=enabled?BRIDGES.map(modelFootprint).map(poly=>({
    poly,x0:Math.min(...poly.map(p=>p[0])),x1:Math.max(...poly.map(p=>p[0])),
    n0:Math.min(...poly.map(p=>p[1])),n1:Math.max(...poly.map(p=>p[1]))
  })): [];
@@ -37,7 +46,7 @@ export function buildNamedBridges(scene,world,hoofGround,enabled=true){
  const vec=(p,y)=>[p[0],y,-p[1]];
  const at=(p,side,y)=>vec(p[side],p.y+y);
  for(const spec of BRIDGES){
-  const poly=spec.footprint.map(([lat,lon])=>{const p=project(lat,lon);return [p.x,p.n];});
+  const poly=modelFootprint(spec);
   if(!poly.every(([x,n])=>x>WORLD.minX&&x<WORLD.maxX&&n>WORLD.minN&&n<WORLD.maxN))continue;
   const sections=bridgeSections(poly,surf,spec.peak); if(sections.length<2)continue;
   // A single continuous top occupies real footprint. Existing over-water road meshes are suppressed;

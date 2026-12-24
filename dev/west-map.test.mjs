@@ -52,7 +52,8 @@ test('expanded real world builds, finds playable land and preserves collision ge
  // On the combined actual map, find a connected lane from end to end of
  // every named deck. This includes the central safety barrier, not merely
  // a disconnected sequence of collision-free points on the centerline.
- assert.equal(world.namedBridges.bridges.length,7);
+ assert.equal(world.namedBridges.bridges.length,8);
+ assert.ok(world.namedBridges.bridges.some(b=>b.name==='Merihaansilta'&&b.osmWay===1284482620));
  const valid=(x,n)=>Number.isFinite(world.roadHeightAt(x,n))&&!world.inWater(x,n)&&world.walkable(x,n,.35)&&world.rideable(x,n,.9,{y:0,speed:5,from:[x,n]});
  const lanes=[.15,.25,.35,.45,.55,.65,.75,.85];
  const candidate=(p,t)=>[p.left[0]+(p.right[0]-p.left[0])*t,p.left[1]+(p.right[1]-p.left[1])*t];
@@ -70,6 +71,27 @@ test('expanded real world builds, finds playable land and preserves collision ge
      assert.ok(world.namedBridges.blocked(...ss[i].left,.9)&&world.namedBridges.blocked(...ss[i].right,.9),b.name+' guards');
    }
    assert.ok(reach.some(([x,n])=>world.findFree(x,n,20,.9)),b.name+' end');
+ }
+ // Verify both Merihaansilta approaches are actually connected, not only
+ // near dry ground across the 3m raster shoreline. The western approach
+ // previously stopped several metres short of land.
+ const meri=world.namedBridges.bridges.find(b=>b.name==='Merihaansilta');
+ for(const end of [meri.sections[0],meri.sections.at(-1)]){
+   const [x0,n0]=end.center, q=[[0,0]], seen=new Set(['0,0']);
+   let connected=false;
+   for(let j=0;j<q.length&&!connected;j++){
+     const [a,b]=q[j],x=x0+a*.5,n=n0+b*.5;
+     if(!valid(x,n)){
+       // Off-deck asphalt is not required on the dry, walkable approach.
+       if(!(world.onLand(x,n)&&!world.inWater(x,n)&&world.walkable(x,n,.35)&&world.rideable(x,n,.9,{y:0,speed:5,from:[x,n]})))continue;
+     }
+     if(world.onLand(x,n)&&Math.hypot(a,b)>6){connected=true;break;}
+     for(const [i,k] of [[a+1,b],[a-1,b],[a,b+1],[a,b-1]]){
+       if(Math.hypot(i,k)>45||seen.has(i+','+k))continue;
+       q.push([i,k]);seen.add(i+','+k);
+     }
+   }
+   assert.ok(connected,'Merihaansilta connected dry approach');
  }
  const finke=world.namedBridges.bridges.find(b=>b.name==='Finkensilta');
  const middle=finke.sections[Math.floor(finke.sections.length/2)];
