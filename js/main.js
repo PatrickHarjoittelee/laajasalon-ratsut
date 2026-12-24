@@ -6,6 +6,8 @@ import { buildWorld } from './world.js';
 import { createContacts, carLanding, chargeFine, beginRecovery, nearestCare, careReady, recover } from './traffic-contact.mjs';
 import { createTrams } from './trams.js';
 import { createSaariTraffic } from './saari-traffic.js';
+import { createDogWalkers } from './dog-walkers.js';
+import { createParkedCars } from './parked-cars.js';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
@@ -80,7 +82,7 @@ if (!LEVELS.includes(S.detail)) S.detail = null;
 if (!LEVELS.includes(S.autoDetail)) S.autoDetail = null;
 const detailLevel = () => S.detail || S.autoDetail || defaultLevel(isTouch);
 const detail = () => DETAIL[detailLevel()];
-let flora = null, grass = null, tiles = null, trams = null, saariTraffic = null;
+let flora = null, grass = null, tiles = null, trams = null, saariTraffic = null, dogWalkers = null, parkedCars = null;
 renderer.setPixelRatio(Math.min(devicePixelRatio, detail().pixels));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -1856,7 +1858,7 @@ function leadAfterCrash() {
 function trafficStep(ground) {
   const h = foot || player;
   const contact = detectTraffic({ x:h.x, n:h.n, h:h.h, scale:horse.group.scale.x,
-    ground, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams);
+    ground, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams, dogWalkers);
   const fine = contact.fines.length ? chargeFine(S,contact.fines.length) : 0;
   if (contact.fines.length) {
     const who = contact.fines.map(k=>k==='bike'?'Pyöräilijä':'Jalankulkija').join(' + ');
@@ -2299,6 +2301,8 @@ function loop(now) {
   const trafficDt = menuBuild || big.open ? 0 : dt;
   trams?.update(trafficDt,viewer);
   saariTraffic?.update(trafficDt,viewer);
+  world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
+  dogWalkers?.update(trafficDt,viewer);
   if (started) {
     updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     hudT += dt; saveT += dt;
@@ -2323,6 +2327,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
   const status = (t) => { $('#status').textContent = t; };
   try {
     const [cityGreen, cityBuilt, cityFences, marineData] = params.has('demo') ? [null, null, null, null] : [loadCity('vihrea'), loadCity('rakennettu'), loadCity('fences'), loadCity('marinas')];
+    const parkingData = params.has('demo') ? null : loadCity('parking');
     data = await loadData(status, { forceDemo: params.has('demo') });
     if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
@@ -2335,6 +2340,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     world = buildWorld(scene, data, { lite: isTouch });
     trams = createTrams(scene, world, !data.demo);
     saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch});
+    dogWalkers = createDogWalkers(scene, world, data, {lite: isTouch});
     placePois(); placeShoes(); placeHome();
     zooVisit = data.demo ? null : makeZooVisit(world);
     if (zooVisit) addPoi('zoo-gate', 'Korkeasaaren portti', zooVisit.gate.x, zooVisit.gate.n,
@@ -2343,12 +2349,22 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     questPickup = makeQuestPickup(scene, makeLabel);
     status('Istutetaan puut ja pensaat…');
     await new Promise((r) => setTimeout(r, 0));
-    plantWorld(await cityGreen);
+    const vegetation = await cityGreen;
+    const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
+    for (const c of courses.list) {
+      const path = [c.start, ...c.items, c.start].filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.n));
+      for (let i=1;i<path.length;i++) {
+        const a=path[i-1], b=path[i], steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.n-a.n)/4));
+        for (let j=0;j<=steps;j++) parkingAvoid.push({x:a.x+(b.x-a.x)*j/steps,n:a.n+(b.n-a.n)*j/steps});
+      }
+    }
+    parkedCars = createParkedCars(scene, world, data, await parkingData, {lite:isTouch,city:vegetation,avoid:parkingAvoid});
+    plantWorld(vegetation);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

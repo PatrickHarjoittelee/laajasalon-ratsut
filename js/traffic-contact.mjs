@@ -25,13 +25,13 @@ export function overlaps(h,group,kind,margin=0) {
 
 export function createContacts() {
   let touching=new Set();
-  return function detect(h,traffic,trams) {
+  return function detect(h,traffic,trams,dogWalkers) {
     const now=new Set(), fines=[];
     let crash=null, roof=null;
     for(const tram of trams?.vehicles || []) {
       if(tram.root.visible && tram.parts.some(part=>overlaps(h,part,'tram'))) crash='Raitiovaunu';
     }
-    for(const a of traffic?.actors || []) {
+    for(const actors of [traffic?.actors, dogWalkers?.actors]) for(const a of actors || []) {
       const {kind,group}=a;
       if(!group.visible || a.material.opacity<.45 || !overlaps(h,group,kind,touching.has(a) ? .18 : 0)) continue;
       if(kind==='bus') crash='Bussi';

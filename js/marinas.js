@@ -4,6 +4,7 @@ import { pip, WORLD } from './geo.js';
 import { densify } from './road-shape.mjs';
 import { roadTile } from './road-surfaces.mjs';
 import { WATER_Y } from './swimming.mjs';
+import { buildBoatScenery } from './boat-scenery.js';
 const length=(a,b)=>Math.hypot(b[0]-a[0],b[1]-a[1]);
 const unit=(a,b)=>{const d=length(a,b)||1;return [(b[0]-a[0])/d,(b[1]-a[1])/d];};
 const norm=(d)=>[-d[1],d[0]], clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
@@ -63,17 +64,9 @@ function batch(scene,geometry,mat,sp,name){
  for(let i=0;i<sp.length;i++){const s=sp[i];dummy.position.set(s.x,s.y,-s.n);dummy.rotation.set(0,s.h||0,0);dummy.scale.set(...s.scale);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);if(s.color)m.setColorAt(i,new THREE.Color(s.color));}
  m.computeBoundingSphere();m.name=name;m.userData.tiles='near';scene.add(m);return m;
 }
-function hullGeometry(){
- // tapered displacement hull, deck above water, smooth simple silhouettes
- const top=[[-.48,-.48],[.48,-.48],[.52,.08],[.31,.37],[0,.58],[-.31,.37],[-.52,.08]], vertices=[],indices=[];
- for(const [x,z] of top)vertices.push(x,.23,z,x*.76,-.22,z*.86);
- for(let i=0;i<top.length;i++){const a=i*2,b=((i+1)%top.length)*2;indices.push(a,a+1,b,b,a+1,b+1);}
- for(let i=1;i<top.length-1;i++)indices.push(0,(i+1)*2,i*2);
- const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));g.setIndex(indices);g.computeVertexNormals();return g;
-}
 export function buildMarinas(scene,world,hoofGround,raw){
  const data=marineData(raw),outlines=[],tops=new Map(['wood','concrete','rock'].map(x=>[x,{pos:[],idx:[],uv:[]}]));
- const sides={pos:[],idx:[]},posts=[],boats=[],cabins=[],masts=[];
+ const sides={pos:[],idx:[]},posts=[];
  // Existing pavement may already cover a pier approach. Keep the deck at or
  // above the matching support surface, but never raise intersecting tracks.
  const deckHeight=(x,n,p)=>Math.max(p.mat==='rock'?.54:p.floating?.25:.45,
@@ -138,39 +131,6 @@ export function buildMarinas(scene,world,hoofGround,raw){
  for(const [k,b] of tops)mesh(scene,b,material(k),'Laiturit: '+k,true);
  mesh(scene,sides,new THREE.MeshLambertMaterial({color:'#655a4a',side:THREE.DoubleSide}),'Laiturien reunat');
  batch(scene,new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:'#555c5b'}),posts,'Laituripaalut');
- // Decorative moored boats only inside actual marina polygons, with real
- // open water and a clear hull footprint. No random boats in the open sea.
- const occupied=[]; const palette=['#a13430','#385c7e','#e7e5d6','#347b75','#fafafa','#4b555f'];
- const harborPolys=data.marinas.filter(m=>m.pts);
- const harborCount=new Map();
- for(const {p,poly} of outlines){
-  if(p.kind!=='pier'||boats.length>=180)continue;
-  const ed=p.area?poly.concat([poly[0]]):p.pts;
-  for(let i=1;i<ed.length;i++){
-   const A=ed[i-1],B=ed[i],L=length(A,B);if(L<8)continue;
-   const d=unit(A,B),v=norm(d);
-   for(let t=4;t<L-3;t+=11){
-    for(const sign of [-1,1]){
-     const offset=(p.area?0:p.w/2)+1.85,x=A[0]+d[0]*t+v[0]*offset*sign,n=A[1]+d[1]*t+v[1]*offset*sign;
-     const harbor=harborPolys.find(m=>pip(x,n,m.pts)); if(!harbor||(harborCount.get(harbor.id)||0)>=8)continue;
-     // Hull longitudinal 5.2m, beam 1.8m. No intersection with actual decks or land.
-     const samples=[-2.8,0,2.8].flatMap(a=>[-1.05,0,1.05].map(b=>[x+d[0]*a+v[0]*b,n+d[1]*a+v[1]*b]));
-     if(samples.some(([x,n])=>!world.inSea(x,n)||Number.isFinite(hoofGround.heightAt(x,n))))continue;
-     if(occupied.some(q=>length(q,[x,n])<6))continue;
-     const h=Math.atan2(d[0],-d[1]),seed=(p.id+i+Math.round(t))%palette.length;
-     boats.push({x,n,h,y:WATER_Y+.18,scale:[1.65,1.35,4.8],color:palette[seed]});
-     cabins.push({x:x-d[0]*.45,n:n-d[1]*.45,h,y:WATER_Y+.65,scale:[1.13,.45,1.75]});
-     if(seed===4)masts.push({x,n,h,y:WATER_Y+2.7,scale:[.07,5,.07]});
-     occupied.push([x,n]);harborCount.set(harbor.id,(harborCount.get(harbor.id)||0)+1);
-     if(boats.length>=180)break;
-    }
-    if(boats.length>=180)break;
-   }
-   if(boats.length>=180)break;
-  }
- }
- batch(scene,hullGeometry(),new THREE.MeshLambertMaterial({color:'#ffffff',side:THREE.DoubleSide}),boats,'Satamien veneet');
- batch(scene,new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:'#e4e9e9'}),cabins,'Veneiden kajuutat');
- batch(scene,new THREE.BoxGeometry(1,1,1),new THREE.MeshLambertMaterial({color:'#787e81'}),masts,'Veneiden mastot');
- return {outlines,boats,labels:marinaLabels(raw)};
+ const scenery=buildBoatScenery(scene,outlines,data,world,hoofGround);
+ return {outlines,labels:marinaLabels(raw),...scenery};
 }
