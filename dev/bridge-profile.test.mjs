@@ -4,8 +4,8 @@ import {bridgeSections,bridgeTriangles,sideGuards} from '../js/bridge-profile.mj
 import {makeHoofGround} from '../js/hoof-ground.mjs';
 import {createColliders,slideStep} from '../js/collision.mjs';
 import {BRIDGES} from '../js/bridge-footprints.mjs';
-test('all seven actual bridge footprint records contain sources and model styles',()=>{
- assert.equal(BRIDGES.length,7);
+test('all eight actual bridge footprint records contain sources and model styles',()=>{
+ assert.equal(BRIDGES.length,8);
  assert.equal(BRIDGES.find(b=>b.name==='Kruunuvuorensilta').style,'cable');
  assert.equal(BRIDGES.find(b=>b.name==='Isoisänsilta').style,'arch');
  assert.ok(BRIDGES.every(b=>b.osmWay&&b.footprint.length>=4));
