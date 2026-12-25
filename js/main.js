@@ -14,6 +14,7 @@ import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
 import { DETAIL, LEVELS, defaultLevel, lowerLevel, createFrameWatch } from './detail.mjs';
+import { createSky, skyState } from './sky.mjs';
 import { drawHeadingArrow } from './map-arrow.mjs';
 import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './lumi.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
@@ -106,39 +107,8 @@ scene.add(hemi, sun);
 const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener('resize', resize); resize();
 
-// Aurinko: korkeus ja ilmansuunta Helsingin oikean ajan mukaan
-function sunState(d = new Date()) {
-  const lat = (60.17 * Math.PI) / 180;
-  const doy = Math.floor((d - new Date(Date.UTC(d.getUTCFullYear(), 0, 0))) / 86400000);
-  const dec = (-23.44 * Math.cos(((2 * Math.PI) / 365) * (doy + 10)) * Math.PI) / 180;
-  const solarH = d.getUTCHours() + d.getUTCMinutes() / 60 + 25.05 / 15;
-  const ha = ((solarH - 12) * 15 * Math.PI) / 180;
-  const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha));
-  const az = Math.atan2(Math.sin(ha), Math.cos(ha) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) + Math.PI; // pohjoisesta myötäpäivään
-  return { el, az };
-}
-const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-
-// Taivaskupu (liukuväri) ja aurinko
-const skyMat = new THREE.ShaderMaterial({
-  side: THREE.BackSide, depthWrite: false, fog: false,
-  uniforms: { top: { value: new THREE.Color('#5a9ad0') }, bottom: { value: new THREE.Color('#bfe0f2') } },
-  vertexShader: 'varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float t = clamp(vP.y * 1.5, 0.0, 1.0); gl_FragColor = linearToOutputTexel(vec4(mix(bottom, top, pow(t, 0.65)), 1.0)); }',
-});
-const skyDome = new THREE.Mesh(new THREE.SphereGeometry(3000, 24, 12), skyMat);
-skyDome.renderOrder = -2; skyDome.frustumCulled = false;
-scene.add(skyDome);
-const sunSprite = (() => {
-  const c = document.createElement('canvas'); c.width = c.height = 128;
-  const x = c.getContext('2d'); const g = x.createRadialGradient(64, 64, 4, 64, 64, 64);
-  g.addColorStop(0, 'rgba(255,250,225,1)'); g.addColorStop(0.18, 'rgba(255,235,170,0.95)'); g.addColorStop(0.5, 'rgba(255,215,140,0.25)'); g.addColorStop(1, 'rgba(255,200,120,0)');
-  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
-  const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, fog: false }));
-  m.scale.set(420, 420, 1); m.renderOrder = -1;
-  return m;
-})();
-scene.add(sunSprite);
+// Taivas: yhteinen pilvikerros, aurinko sekä kuun hohde kaikilla kartta-alueilla.
+const sky = createSky(scene);
 scene.add(sun.target);
 
 const SKY = {
@@ -149,22 +119,17 @@ const SKY = {
 const lightDir = new THREE.Vector3(0.5, 0.8, 0.3);
 let waterDaylight = 1;
 function updateLighting() {
-  const st = sunState();
-  const el = S.alwaysDay ? 0.62 : st.el;
-  const elDeg = (el * 180) / Math.PI;
-  const d = smooth(-7, 8, elDeg);
+  const st = skyState(new Date(), S.alwaysDay);
+  const { elDeg, daylight: d, dusk } = st;
   waterDaylight = d;
-  const dusk = Math.max(0, 1 - Math.abs(elDeg - 2) / 9);
   const horizon = SKY.nightH.clone().lerp(SKY.dayH, d).lerp(SKY.duskH, dusk * 0.6);
   const top = SKY.nightT.clone().lerp(SKY.dayT, d).lerp(SKY.duskT, dusk * 0.3);
-  skyMat.uniforms.bottom.value.copy(horizon); skyMat.uniforms.top.value.copy(top);
+  sky.update(st, horizon, top);
   scene.background = horizon;
   scene.fog = new THREE.Fog(horizon, ...detail().fog);
-  const sd = new THREE.Vector3(Math.sin(st.az) * Math.cos(el), Math.sin(el), -Math.cos(st.az) * Math.cos(el));
-  lightDir.copy(sd); lightDir.y = Math.max(lightDir.y, 0.3); lightDir.normalize();
-  sunSprite.userData.dir = sd;
-  sunSprite.visible = sd.y > -0.02;
-  sunSprite.material.opacity = clamp(0.4 + d, 0, 1);
+  // At night the existing cool light and water glints follow the visible moon.
+  lightDir.fromArray(st.sunLight); lightDir.y = Math.max(lightDir.y, 0.3);
+  lightDir.lerp(new THREE.Vector3().fromArray(st.moon), st.moonVisibility).normalize();
   hemi.intensity = 0.8 + 0.5 * d;
   hemi.color.set('#9fb6e8').lerp(new THREE.Color('#d8ecff'), d);
   sun.color.set('#9bb4ff').lerp(new THREE.Color('#fff1d6'), d).lerp(new THREE.Color('#ffc58a'), dusk * 0.5);
@@ -2166,8 +2131,7 @@ function updateCamera(dt) {
   animals?.view(camera,player);
   const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
-  skyDome.position.copy(camera.position);
-  if (sunSprite.userData.dir) sunSprite.position.copy(camera.position).addScaledVector(sunSprite.userData.dir, 2500);
+  sky.follow(camera.position, performance.now() / 1000);
   sun.target.position.set(tx, camGround, tz);
   sun.position.set(tx, camGround, tz).addScaledVector(lightDir, 260);
 }
