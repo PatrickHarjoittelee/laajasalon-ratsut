@@ -725,7 +725,7 @@ function clearingsForPlants() {
 const activeAreas=new Set(), layers=[];
 let mapBase=null, loadingArea=false, retryAfter=0;
 function missing(x,n){
-  if(!data?.regional)return null;
+  if(!data?.regional || activeAreas.size===regions.length)return null;
   const r=district(x,n);
   return r&&!activeAreas.has(r.id)?r:null;
 }
@@ -2460,7 +2460,7 @@ function loop(now) {
   world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
-    const previous=data.regional?{x:player.x,n:player.n}:null;
+    const previous=data.regional && activeAreas.size<regions.length?{x:player.x,n:player.n}:null;
     updatePlayer(dt);
     const entering=missing(player.x,player.n);
     if(entering){
@@ -2501,13 +2501,10 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     const demo=params.has('demo');
     const start=S.recovery || (S.home?{x:S.home.sx,n:S.home.sn}:{x:-1226,n:-732});
     const selected=demo?null:await chooseRegions(district(start.x,start.n));
-    const partial=selected && selected.size<regions.length;
     status('Ladataan karttaa…');
     const [cityFences, marineData, parkingData]=demo?[]:['fences','marinas','parking'].map(loadCity);
-    const cityGreen=demo||partial?null:loadCity('vihrea');
-    const cityBuilt=demo||partial?null:loadCity('rakennettu');
     let parts=null;
-    if(partial){
+    if(!demo){
       const [base,chosen]=await Promise.all([readBase(),Promise.all([...selected].map(readPack))]);
       parts=chosen;
       data=base.map;
@@ -2521,7 +2518,6 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     status(`Rakennetaan maailmaa (${parts?parts.reduce((sum,p)=>sum+p.buildings.length,0):data.buildings.length} rakennusosaa)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
-    if(!partial)data.built = await cityBuilt;                  // talojen tyypit ja teiden pinnat
     data.marine = data.demo ? null : await marineData;
     const mappedFences = await cityFences;
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
@@ -2538,7 +2534,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     questPickup = makeQuestPickup(scene, makeLabel);
     status('Istutetaan puut ja pensaat…');
     await new Promise((r) => setTimeout(r, 0));
-    const vegetation = await cityGreen;
+    const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
     if (world.saariMall) parkingAvoid.push(world.saariMall.entry,world.saariMall.hitch,world.saariMall.bar);
     for (const c of courses.list) {

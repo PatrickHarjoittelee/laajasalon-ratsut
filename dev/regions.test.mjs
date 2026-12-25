@@ -31,6 +31,13 @@ test('real map packs partition every building and can be installed after startup
   const dir=mkdtempSync(join(tmpdir(),'lc-map-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   execFileSync(process.execPath,['tools/regions.mjs',dir]);
+  // Compare decoded content, independent of zlib versions on developers' machines and CI.
+  for(const id of ['base',...regions.map(r=>r.id)]){
+    const file=id+'.json.gz';
+    const current=gunzipSync(readFileSync(join('data/regions',file)));
+    const expected=gunzipSync(readFileSync(join(dir,file)));
+    assert.ok(current.equals(expected),file+' poikkeaa lähteistä. Päivitä kaikki kartta-aineistot komennolla node tools/regions.mjs');
+  }
   const read=id=>JSON.parse(gunzipSync(readFileSync(join(dir,id+'.json.gz'))));
   const {map,built,land,revision,heights}=read('base');
   const indices=regions.flatMap(r=>read(r.id).buildings.map(b=>b[0]));

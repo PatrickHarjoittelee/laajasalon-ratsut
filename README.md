@@ -196,4 +196,4 @@ Aloitusruudussa kaikki seitsemän pelialuetta ovat valmiiksi valittuina. Lähtö
 
 Iso kartta aukeaa pelaajan kohdalta. Lyhyemmän sivun reunaan on noin kilometri. Harmaiden alueiden nuolimerkkejä voi painaa pikamatkaa varten. Alue latautuu myös ratsastamalla tai kävelemällä rajan yli ja säilyy muistissa pelikerran ajan.
 
-Päivitä osittaisen kartan aineisto komennolla `node tools/regions.mjs` karttalähteiden muuttuessa ja lisää kaikki `data/regions/`-tiedostot samaan julkaisuun. Täysi kartta käyttää alkuperäisiä lähteitä suoraan.
+Päivitä kaikki kartta-aineistot komennolla `node tools/regions.mjs` karttalähteiden muuttuessa ja lisää kaikki `data/regions/`-tiedostot samaan julkaisuun. Koko kartta ja yksittäin avatut alueet käyttävät samoja paketteja. PR-tarkistus vertaa jokaisen paketin sisältöä lähteistä uudelleen tuotettuun versioon. Ajastettu lähdehaku ei yksin muuta pelissä näkyvää karttaa.
