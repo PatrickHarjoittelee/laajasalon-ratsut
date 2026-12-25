@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { project } from './geo.js';
 import { raceRoute, makeRaceLine } from './race-line.mjs';
+import { courseMarkColors, gateSides, gateFlag, finishStrip } from './race-decor.mjs';
 import { RACE_PENALTY, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
 // re = nimi OSM:ssä. fb = arvioitu paikka (lat, lon), jos nimeä ei löydy. demoFb = paikka demoalueella (x, n metreinä).
@@ -124,7 +125,16 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       post(box(0.16, h + 0.4, 0.16), '#fffaf1', 0, (h + 0.4) / 2);
       post(box(0.24, 0.13, 0.24), c.color, 0, h + 0.4);
       post(box(0.39, 0.15, 0.82), '#fffaf1', 0, 0.075);
+      // Painted standards with inset panels, cross braces and small flags.
+      // All of this remains outside the rail span and inside the existing wing footprint.
+      const sidePaint = side < 0 ? courseMarkColors.right : courseMarkColors.left;
+      post(box(0.48, 0.48, 0.10), idx % 3 === 1 ? '#c29c68' : '#fffaf1', 0.31, h * 0.54);
+      post(box(0.42, 0.10, 0.14), c.color, 0.31, h * 0.77);
+      post(box(0.42, 0.10, 0.14), c.color, 0.31, h * 0.31);
+      post(box(0.12, 0.16, 0.12), '#575240', 0.55, h + 0.14);
+      post(box(0.28, 0.19, 0.08), sidePaint, 0.4, h + 0.29);
       post(box(0.54, 0.23, 0.5), '#53743d', 0.44, 0.12);
+      post(box(0.58, 0.06, 0.54), '#926a41', 0.44, 0.25);
       for (let j = 0; j < 3; j++) {
         const offset = 0.26 + j * 0.18, y = j === 1 ? 0.51 : 0.39;
         post(new THREE.IcosahedronGeometry(0.2), '#77a24b', offset, y - 0.17);
@@ -260,11 +270,19 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     c.center = ctr;
     const addGate = (p, idx = 0) => {
       const color = idx % 2 ? '#ee5753' : '#367fe5';
-      for (const side of [-1, 1]) {
-        const x = p.x - p.dn * p.halfWidth * side, n = p.n + p.dx * p.halfWidth * side;
+      for (const { side, x, n, color: mark, angle } of gateSides(p)) {
         const g = ground(x, n);
-        col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n);
-        col.put(box(0.72, 0.66, 0.29), color, x, g + 2.51, n, Math.atan2(p.dx, -p.dn) - Math.PI / 2);
+        // Timber-style post, metal socket, contrast cap and an outward flag.
+        // Right is red and left is white in the direction of travel.
+        col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n, angle);
+        col.put(box(0.32, 0.16, 0.36), '#635c4b', x, g + 0.08, n, angle);
+        col.put(box(0.22, 0.14, 0.22), color, x, g + 0.85, n, angle);
+        col.put(box(0.22, 0.14, 0.22), color, x, g + 1.52, n, angle);
+        col.put(box(0.30, 0.12, 0.30), '#504c42', x, g + 3.03, n, angle);
+        col.put(box(0.27, 0.46, 0.23), mark, x, g + 2.50, n, angle);
+        col.put(gateFlag(side), mark, x, g + 2.93, n, angle);
+        // Paint a small contrast border below the flag, without a solid crossbar.
+        col.put(box(0.30, 0.08, 0.26), '#524b3e', x, g + 2.25, n, angle);
       }
       const label = makeLabel(String(idx), { accent: color });
       label.scale.set(3.1, 0.8, 1);
@@ -327,7 +345,9 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     finish.position.set(end.x, ground(end.x, end.n), -end.n);
     finish.rotation.y = angle;
     c.group.add(finish);
-    c.group.add(makeRaceLine(c.route, (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity)));
+    const surface = (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity);
+    c.group.add(finishStrip(end, c.finish ? end.halfWidth : end.w / 2, angle, surface));
+    c.group.add(makeRaceLine(c.route, surface));
   };
   for (const def of extraDefs) {
     try {

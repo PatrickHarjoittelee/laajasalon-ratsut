@@ -99,6 +99,8 @@ for (const [mode, load] of Object.entries(scenes)) {
       const start = c.gate.getObjectByName('LÄHTÖ');
       const finish = c.group.getObjectByName('MAALI');
       assert.ok(start && finish);
+      const strip = c.group.getObjectByName('Ruutulippuviiva');
+      assert.ok(strip && strip.geometry.getAttribute('color').count > 0);
       assert.notEqual(start.material.map, finish.material.map);
       const end = c.finish || c.items.at(-1);
       const width = c.finish ? end.halfWidth : end.w / 2 + 0.94;
