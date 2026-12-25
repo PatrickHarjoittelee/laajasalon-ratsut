@@ -109,3 +109,36 @@ test('saddle layers follow the barrel on both sides and use its skin weights',as
   assert.ok(samples.every(n=>n>80),String(samples));
   bare.dispose();saddled.dispose();
 });
+
+test('dismounting preserves rider size for every breed and both body types', async()=>{
+  const {Box3}=await import('three');
+  const bounds=o=>{o.updateWorldMatrix(true,true);return new Box3().setFromObject(o,true);};
+  for(const [breed,B] of BREEDS.entries()) for(const body of ['girl','boy']) {
+    const look=encodeLook({...decodeLook(0),breed});
+    const options={look,riderLook:{body,hairStyle:'bun',glasses:'clear'}};
+    const h=createHorse(options),w=createWalker(options);
+    const mounted=bounds(h.group.getObjectByName('Ratsastaja')).getSize(new Vector3());
+    const walking=bounds(w.group.getObjectByName('Ratsastaja')).getSize(new Vector3());
+    assert.ok(Math.abs(walking.y-mounted.y)<.004,`${B.name} ${body}: torso height changed from ${mounted.y} to ${walking.y}`);
+    const standing=bounds(w.group);
+    const height=standing.getSize(new Vector3()).y;
+    assert.ok(height>1.38*B.riderK && height<1.53*B.riderK,`${B.name} height ${height}`);
+    assert.ok(Math.abs(standing.min.y)<.005,'feet stay at ground level');
+    // Leading, rotation and translation use the new world-space hand position.
+    for(let i=0;i<60;i++) w.animate(1.8,1/60,true);
+    const hand=w.leadHand(new Vector3());
+    assert.ok(hand.y>.35 && hand.y<height);
+    w.group.position.set(6,2,-3); w.group.rotation.y=.8;
+    const transformed=hand.clone().applyAxisAngle(new Vector3(0,1,0),.8).add(w.group.position);
+    assert.ok(w.leadHand(new Vector3()).distanceTo(transformed)<1e-6);
+    w.group.position.set(0,0,0);w.group.rotation.y=0;
+    // The existing furniture specifies seat height in world metres.
+    for(let i=0;i<120;i++) w.animate(0,1/60,false,'sit',.49);
+    const pelvis=w.group.children[0].localToWorld(new Vector3(0,.89,0));
+    assert.ok(Math.abs(pelvis.y-(.49+.12*w.group.scale.y))<1e-3);
+    assert.ok(bounds(w.group).min.y>=-.005);
+    for(let i=0;i<120;i++) w.animate(0,1/60,false,null);
+    assert.ok(Math.abs(bounds(w.group).min.y)<.005);
+    h.dispose();w.dispose();
+  }
+});

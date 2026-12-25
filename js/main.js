@@ -1695,7 +1695,7 @@ function rebuildHorse() {
   applyQuestCharm();
   if (foot) {   // ulkonäkö vaihtui jalan ollessa
     scene.remove(foot.figure.group); foot.figure.dispose();
-    foot.figure = createWalker({ riderLook: S.rider });
+    foot.figure = createWalker({ riderLook: S.rider, look: S.look });
     scene.add(foot.figure.group);
     horse.setRider(false);
   }
@@ -1764,7 +1764,7 @@ function dismount(forced=false) {
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
     .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot && !forced) return toast('Tässä on liian ahdasta');
-  foot = { figure: createWalker({ riderLook: S.rider }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0 };
+  foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0 };
   scene.add(foot.figure.group);
   horse.setRider(false);
   Object.assign(player, spot || world.findFree(player.x,player.n,3,.35) || {}, { v: 0, sink: 0 });
@@ -2021,9 +2021,9 @@ function updateCamera(dt) {
   const cx = tx - Math.sin(yaw) * d * Math.cos(camPitch), cz = tz - Math.cos(yaw) * d * Math.cos(camPitch);
   const g0 = swimY(player.gy ?? gh(player.x, player.n), 0, player.sink);
   camGround += (g0 - camGround) * Math.min(1, dt * 5);
-  const cy = Math.max(camGround + 2.6 + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
+  const cy = Math.max(camGround + (foot ? 2.0 : 2.6) + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
-  camera.lookAt(tx, camGround + 2.2 + player.y * 0.5, tz);
+  camera.lookAt(tx, camGround + (foot ? 1.25 : 2.2) + player.y * 0.5, tz);
   const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
   skyDome.position.copy(camera.position);

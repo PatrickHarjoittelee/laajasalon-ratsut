@@ -2,7 +2,7 @@ import { fitSaddle } from './saddle.mjs';
 // Coordinates in metres, +z forward. One read-only source mesh for all saves.
 import * as T from 'three';
 import data from '../assets/lumi.mjs';
-import { parts, riderAccessories, createWalker as walkingRig } from './horse.js';
+import { parts, riderAccessories, createWalker as walkingRig, BREEDS, decodeLook, DEFAULT_LOOK } from './horse.js';
 import { riderColors } from './rider.mjs';
 import { garmentAccent } from './rider-patterns.mjs';
 
@@ -21,6 +21,9 @@ function unpack(source) {
 const horse = fitSaddle(unpack(data.horse)), rider = unpack(data.rider);
 const white = new T.Color('#fff6de');
 const clamp = x => Math.max(0, Math.min(1,x));
+// The legacy walking rig uses a 1.56x torso fit. Keep that joint fit,
+// but normalize the whole rig back to the mounted avatar's scale.
+const WALKING_TORSO_FIT = 1.56;
 
 function geometry(src, transform, skin=false) {
   const indices=[], map=new Int32Array(src.points.length).fill(-1);
@@ -163,8 +166,8 @@ export function riderModel(options,walking=false) {
   const acc=accessories.mesh();
   acc.scale.set(.78,.78,.76);acc.position.set(0,2.36-2.85*.78,.005);group.add(acc);
   if (walking) {
-    const mesh=new T.Group();group.scale.set(1.56,1.56,1.56);
-    group.position.y=1.94-1.74*1.56;mesh.add(group);
+    const mesh=new T.Group();group.scale.setScalar(WALKING_TORSO_FIT);
+    group.position.y=1.94-1.74*WALKING_TORSO_FIT;mesh.add(group);
     return { mesh,sw,shirt:colors.shirt,skin:colors.skin,nb:{belly:false},pants:colors.pants,
       shirtPattern:look.shirtPattern,pantsPattern:look.pantsPattern };
   }
@@ -172,5 +175,6 @@ export function riderModel(options,walking=false) {
   return {group,legs,sw};
 }
 export function createWalker(options={}) {
-  return walkingRig({...options,torsoModel:riderModel(options,true)});
+  const breed=BREEDS[decodeLook(options.look ?? DEFAULT_LOOK).breed];
+  return walkingRig({...options,torsoModel:riderModel(options,true),scale:breed.riderK/WALKING_TORSO_FIT});
 }
