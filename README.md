@@ -110,9 +110,9 @@ Kosketusohjaus: joystick, Laukka- ja E-painikkeet sekä valikko. Kameraa käänn
 
 Kauppakeskus Saaren itäpuolella kulkee autoja ja busseja noin 125 metrin tieosuudella. Viereisellä väylällä liikkuu jalankulkijoita ja pyöräilijöitä. Raitiovaunut kulkevat omilla reiteillään.
 
-- Kävelyvauhdissa jalankulkijaan tai pyöräilijään osumisesta ei tule sakkoa. Vasta toteutunut vähintään 5 m/s (18 km/h) hevosen liike ja kova osuma aiheuttavat 100 pelieuron sakon (saldo voi laskea nollaan). Botti kaatuu tyylitellysti, nousee ja jatkaa reittiä. Samasta kosketuksesta ei sakoteta toistuvasti. Tömähdyksen ääni käyttää pätkää olemassa olevasta kavioäänitallenteesta ja noudattaa peliäänien asetusta.
+- Kävelyvauhdissa jalankulkijaan tai pyöräilijään osumisesta ei tule sakkoa. Vasta toteutunut vähintään 5 m/s (18 km/h) hevosen liike ja kova osuma aiheuttavat 100 pelieuron sakon (saldo voi laskea nollaan). Botti kaatuu tyylitellysti, nousee ja jatkaa reittiä. Samasta kosketuksesta ei sakoteta toistuvasti. Kovasta osumasta kuuluu tömähdys ja pelimäinen ”aiiiij!”. Törmäysäänet noudattavat peliäänien voimakkuutta ja mykistystä.
 - Väistä bussia ja raitiovaunua. Henkilöauton voit pelissä ylittää hyppäämällä tai laskeutua sen katolle ja hypätä uudelleen.
-- Törmäys bussiin, raitiovaunuun tai autoon ilman hyppyä tyhjentää hevosen kaikki viisi mittaria. Ratsastaja siirtyy automaattisesti taluttamaan hevosta.
+- Ajoneuvokolarissa kuuluu metallinen rysähdys ja hevosen kaikki viisi mittaria tyhjenevät. Onnistuneesta autohypystä ei kuulu rysähdystä. Ratsastaja siirtyy automaattisesti taluttamaan hevosta.
 - Seuraa minikartan keltaista viivaa kioskille, kauppaan tai tallille. Taluta hevonen perille asti ja paina E, niin saat maksutta täydet voimat. Nouse takaisin ratsaille tavalliseen tapaan. Jos köysi irtoaa, palaa hevosen luo ja valitse Taluta.
 - Lepo, pikamatka ja sivun lataaminen uudelleen eivät ohita hoitotarvetta.
 

@@ -2023,12 +2023,13 @@ function trafficStep(ground,speed,prevX,prevN) {
     ground, speed, prevX, prevN, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams, dogWalkers);
   const fine = contact.fines.length ? chargeFine(S,contact.fines.length) : 0;
   if (contact.fines.length) {
-    gameAudio.impact();
+    gameAudio.impact('person');
     const who = contact.fines.map(k=>k==='bike'?'Pyöräilijä':'Jalankulkija').join(' + ');
     toast(who+' · −'+fine+' 🪙');
     save(); refreshHud();
   }
   if (contact.crash && !S.recovery) {
+    gameAudio.impact('vehicle');
     if (courses?.active) courses.cancel();
     Object.assign(player,{v:0,y:0,vy:0,swim:false,sink:0});
     h.v=0;
