@@ -95,6 +95,25 @@ for (const [mode, load] of Object.entries(scenes)) {
     const world = buildWorld(scene, data);
     const races = createCourses(scene, world, data, { makeLabel: () => new THREE.Object3D(), toast: () => {}, onFinish: (r) => { result = r; }, now: () => time });
     assert.equal(races.list.length, 4);
+    for (const c of races.list) {
+      const start = c.gate.getObjectByName('LÄHTÖ');
+      const finish = c.group.getObjectByName('MAALI');
+      assert.ok(start && finish);
+      assert.notEqual(start.material.map, finish.material.map);
+      const end = c.finish || c.items.at(-1);
+      const width = c.finish ? end.halfWidth : end.w / 2 + 0.94;
+      assert.equal(finish.parent.position.x, end.x);
+      assert.equal(finish.parent.position.z, -end.n);
+      finish.geometry.computeBoundingBox();
+      assert.ok(Math.abs(finish.geometry.boundingBox.max.x - width) < 1e-5);
+      if (c.finish) {
+        const axis = finish.parent.rotation.y;
+        assert.ok(Math.abs(Math.cos(axis) * end.dx + Math.sin(axis) * end.dn) < 1e-5);
+      } else {
+        assert.equal(finish.parent.rotation.y, end.ang);
+        assert.ok(finish.position.y > end.h + 3);
+      }
+    }
     for (const c of races.list.filter((r) => r.kind === 'xc')) {
       assert.equal(c.items.length, XC_GATE_COUNT);
       assert.deepEqual(c.items.map((g) => g.idx), Array.from({ length: 15 }, (_, i) => i + 1));
@@ -123,10 +142,14 @@ for (const [mode, load] of Object.entries(scenes)) {
     const show = races.list.find((c) => c.kind === 'show');
     races.start(show);
     const f = show.fences[0];
+    const rail = f.rails.at(-1), original = rail.position.clone();
+    const stripes = rail.geometry.getAttribute('color');
+    assert.equal(new Set(stripes.array).size > 3, true);
     const hit = () => races.collide(f.x + Math.sin(f.ang) * 2, f.n - Math.cos(f.ang) * 2, f.x - Math.sin(f.ang) * 2, f.n + Math.cos(f.ang) * 2, 0);
     assert.ok(hit()?.hit);
     assert.ok(hit()?.hit);
     assert.equal(f.down, true);
+    assert.ok(rail.position.y < original.y);
     assert.equal(show.state.faults, 1);
     time += 2400;
     races.update(0.001, show.start);
@@ -134,6 +157,25 @@ for (const [mode, load] of Object.entries(scenes)) {
     assert.match(races.hud(show.start), /\+2 s/);
     races.start(show);
     assert.equal(f.down, false);
+    assert.deepEqual(rail.position, original);
     assert.equal(show.state.faults, 0);
   });
 }
+
+test('LC practice finish is at the final fence and does not add a timed checkpoint', () => {
+  const extraDefs = [{
+    id: 'lc-test', color: '#4a8de8', center: { x: 0, n: 0 }, start: { x: 0, n: 0, h: 0 },
+    fixed: [{ x: 0, n: -6, ang: 0, h: 0.8, w: 4 }],
+  }];
+  let result;
+  const races = createCourses(new THREE.Scene(), { walkable: () => true, heightAt: () => 0 },
+    { demo: true }, { extraDefs, makeLabel: () => new THREE.Object3D(), toast() {}, onFinish: r => { result = r; } });
+  const practice = races.list.find(c => c.id === 'lc-test');
+  assert.ok(practice.gate.getObjectByName('LÄHTÖ'));
+  assert.equal(practice.group.getObjectByName('MAALI').parent.position.z, 6);
+  races.start(practice);
+  races.collide(0, -5, 0, -7, 1.2);
+  races.update(0.01, { x: 0, n: -7 });
+  assert.equal(result.passed, 1);
+  assert.equal(result.faults, 0);
+});
