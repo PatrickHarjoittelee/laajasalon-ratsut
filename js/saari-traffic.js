@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeMovingCar, CAR_STYLES } from './car-models.js';
 import { attachFall,clearFall,fallPose } from './contact-fall.mjs';
-import { SAARI_PILOT, saariTrafficRoutes, trafficPose, trafficClock } from './saari-traffic-paths.mjs';
+import { districtRoads, SAARI_PILOT, saariTrafficRoutes, trafficPose, trafficClock } from './saari-traffic-paths.mjs';
 
 // Small original low-poly models, merged by actor material to keep the pilot
 // cheap on touch devices. Moving contacts are resolved in traffic-contact.mjs.
@@ -46,12 +46,27 @@ function makeBus(dir) {
   }
   for(const z of [4.24,-.58]) for(const side of [-.26,.26])
     P.box(.07,2.03,.48,glass,-1.226,1.48,z+side);
+  // Two-tone skirt, glazed window highlights and recessed wheel hubs.
+  for(const s of [-1,1]){
+    P.box(.05,.085,10.38,'#62d0db',s*1.22,1.27,0);
+    P.box(.08,.14,10.38,'#263543',s*1.2,.43,0);
+    for(let i=0;i<8;i++)P.box(.025,.15,1.08,'#557b90',s*1.236,2.38,4.2-i*1.2);
+    P.box(.18,.06,.36,trim,s*1.26,2.45,4.81);
+    P.box(.22,.055,.05,'#ffc554',s*.88,.63,5.25);
+    P.box(.11,.78,.08,'#d33e29',s*1.13,1.22,-5.22);
+    P.box(.53,.04,.04,'#111e27',s*.47,1.58,5.27,0,0,s*.25);
+    P.box(.41,.12,.04,'#fffbea',0,.64,s*5.25);
+  }
+  for(let i=0;i<5;i++)P.box(1.34,.04,.13,'#72878e',0,3.19,-2.8+.31*i);
+  for(let i=0;i<4;i++)P.box(1.24,.05,.06,'#213d51',0,1.03+.086*i,5.23);
   // Amber route number 8 on the destination panel.
   for(const y of [2.67,2.76,2.85])P.box(.17,.025,.02,'#ffb335',0,y,5.27);
   for(const x of [-.08,.08])P.box(.025,.20,.02,'#ffb335',x,2.76,5.27);
   for(const x of [-1.12,1.12])for(const z of [-3.23,3.23]){
     P.cylinder(.48,.28,'#222932',x,.48,z,0,0,Math.PI/2);
-    P.cylinder(.267,.30,'#adb5b8',x,.48,z,0,0,Math.PI/2);
+    P.cylinder(.30,.31,'#ccd5d5',x,.48,z,0,0,Math.PI/2);
+    P.cylinder(.19,.32,'#485864',x,.48,z,0,0,Math.PI/2);
+    P.cylinder(.105,.33,'#bacacf',x,.48,z,0,0,Math.PI/2);
   }
   body.add(P.mesh());g.add(body);g.name='Saaren bussi';g.visible=false;
   return {kind:'bus',group:g,material:mat,animate(dt,speed,pitch,roll){
@@ -162,7 +177,7 @@ function poseHeight(world,p) {
   if(!world.onLand(p.x,p.n)||!Number.isFinite(h))return null;
   return h;
 }
-export function createSaariTraffic(scene,world,data,{lite=false}={}) {
+export function createSaariTraffic(scene,world,data,{lite=false,districts=false}={}) {
   const routes=saariTrafficRoutes(data,world), actors=[];
   function add(route,dir,side,speed,offset,actor,car=false) {
     if(!route)return;
@@ -185,17 +200,59 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
     for(const dir of [-1,1])for(let i=0;i<(lite?2:3);i++)
       add(routes.foot,dir,.37,speed,cycle*(i/(lite?2:3)+(dir===1?.22:.08)),makePed((dir===1?3:0)+i));
   }
-  let time=0;
-  return {actors,routes,update(dt,viewer) {
-    if(!viewer||Math.hypot(viewer.x-SAARI_PILOT.x,viewer.n-SAARI_PILOT.n)>SAARI_PILOT.radius) {
-      for(const a of actors){a.group.visible=false;if(a.knockDown)clearFall(a);}
-      return;
+  // Reuse a capped set of models across the map instead of creating
+  // vehicles for every street. Retain the same actors through each pass.
+  const paths=districts&&!data.demo?districtRoads(data,world):[];
+  const pools=[];
+  if(paths.length)for(let i=0;i<(lite?3:5);i++){
+    const slot={route:null},start=actors.length;
+    for(let k=0;k<4;k++){
+      const dir=k%2?1:-1;
+      const bus=k===3;
+      add({},dir,1.55,9,0,bus?makeBus(dir):makeMovingCar(
+        ['#ba463c','#e3e7ec','#407b96','#284b41','#ba7734'][(i+k)%5],CAR_STYLES[(i+k)%3]),!bus);
+      Object.assign(actors.at(-1),{slot,phase:[.12,.34,.62,.84][k]});
     }
+    slot.members=actors.slice(start);pools.push(slot);
+  }
+  let time=0,scanAt=0,prevX=Infinity,prevN=Infinity;
+  function selectRoads(viewer){
+    if(!paths.length||time<scanAt&&Math.hypot(viewer.x-prevX,viewer.n-prevN)<30)return;
+    scanAt=time+.5;prevX=viewer.x;prevN=viewer.n;
+    for(const path of paths){
+      let d=Infinity;
+      for(const p of path.samples)d=Math.min(d,(p.x-prevX)**2+(p.n-prevN)**2);
+      path.dist=Math.sqrt(d)-(pools.some(slot=>slot.route===path)?30:0);
+    }
+    const selected=paths.filter(p=>p.dist<220).sort((a,b)=>a.dist-b.dist).slice(0,pools.length);
+    for(const slot of pools)if(!selected.includes(slot.route))slot.route=null;
+    for(const route of selected){
+      if(pools.some(s=>s.route===route))continue;
+      const slot=pools.find(s=>!s.route);slot.route=route;
+      for(const actor of slot.members){
+        actor.route=route;actor.newRoute=true;
+        actor.offset=(route.length/actor.speed+4)*actor.phase;
+      }
+    }
+  }
+  return {actors,routes,update(dt,viewer) {
     time+=Math.max(0,Math.min(dt,.1));
+    if(viewer)selectRoads(viewer);
+    const near=viewer&&Math.hypot(viewer.x-SAARI_PILOT.x,viewer.n-SAARI_PILOT.n)<=SAARI_PILOT.radius;
     for(const a of actors) {
+      if(!viewer || !(a.slot?a.slot.route:near)){
+        a.group.visible=false;if(a.knockDown)clearFall(a);continue;
+      }
       const reacting=!!a.fall;
       if(a.knockDown&&!reacting)a.elapsed+=Math.max(0,Math.min(dt,.1));
       const t=trafficClock(a.route.length,a.knockDown?a.elapsed:time,a.speed,a.offset), p=trafficPose(a.route,t.travel,a.dir,a.side);
+      if(a.slot){
+        const distance=Math.hypot(p.x-viewer.x,p.n-viewer.n);
+        // Never introduce a reassigned vehicle directly underneath the rider.
+        if(distance>240 || (a.newRoute&&distance<22)){a.group.visible=false;continue;}
+        a.newRoute=false;
+        t.alpha*=Math.min(1,(240-distance)/30);
+      }
       const h=poseHeight(world,p);
       let pitch=0,roll=0,ok=h!==null;
       if(ok&&(a.car||a.kind==='bus')){
