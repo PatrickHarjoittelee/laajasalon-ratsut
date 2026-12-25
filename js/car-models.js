@@ -16,7 +16,7 @@ const profiles = {
 const colors=['#c5ced1','#e8e4df','#4c5360','#2b323a','#9f3435','#365e76','#9b9d91','#5e7884','#32493c','#af906b'];
 export const parkingStyle=seed=>CAR_STYLES[seed%CAR_STYLES.length];
 export const carColor=seed=>colors[seed%colors.length];
-const glass='#273d4d', trim='#394149', rubber='#22262b', lamp='#fff0cd', tail='#a92936';
+const glass='#213948', trim='#394149', rubber='#22262b', lamp='#fff0cd', tail='#a92936';
 
 function paintVertices(g,color){
   const c=new THREE.Color(color),n=g.attributes.position.count,cols=new Float32Array(n*3);
@@ -45,6 +45,11 @@ function geometryBuilder(pieces,colored){
     const m=from.add(to).multiplyScalar(.5);
     add(g,color,m.x,m.y,m.z);
   }
+  function strip(x,y,z,w,h,color){
+    const g=new THREE.PlaneGeometry(w,h);
+    if(z<0)g.rotateY(Math.PI);
+    add(g,color,x,y,z);
+  }
   // Polygon cross sections have bevelled shoulders and softly narrowed noses.
   // Eight vertices per section keeps the three silhouette meshes very cheap.
   // Per-face material gradients use a single fixed vertex-color material.
@@ -62,7 +67,7 @@ function geometryBuilder(pieces,colored){
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));g.setIndex(ix);g.computeVertexNormals();
     add(g,color);
   }
-  return {add,box,pillar,loft};
+  return {add,box,pillar,loft,strip};
 }
 function makeWheel(radius){
   const pieces=[],B=geometryBuilder(pieces,true);
@@ -112,6 +117,12 @@ export function carGeometries(style,axle=1.22){
     F.box(.029,.053,.12,'#90a5b3',s*.985,b+.10,.70);
     for(const z of [-.68,.17])F.box(.021,.035,.16,'#aeb8bf',s*.886,.80+a,z);
     F.box(.025,.065,1.30,trim,s*.88,.45+a*.4,0);
+    // Sculpted bonnet and rear lip. Keep the existing jump and tyre bounds.
+    P.pillar([s*.51,.938+a,.99],[s*.59,.839+a,1.71],.056,.036,null);
+    P.box(.055,.058,1.94,null,s*.866,.835+a,-.21);
+    F.strip(s*.54,.737+a,2.1,.37,.036,'#fffff6');
+    F.strip(s*.54,.79+a,-2.1,.36,.038,'#ff553e');
+    F.strip(s*.134,.56+a*.62,2.104,.042,.083,'#326fa0');
     // Front wrap-around headlamp and rear tail lamp groups.
     F.box(.39,.115,.045,lamp,s*.54,.70+a,2.075);
     F.box(.035,.080,.13,'#e5a84c',s*.733,.71+a,1.99);
@@ -136,6 +147,9 @@ export function carGeometries(style,axle=1.22){
     F.box(1.42,.105,.07,trim,0,.47+a*.42,s*2.065);
     F.box(.42,.10,.018,'#e4e6df',0,.56+a*.62,s*2.092);
   }
+  P.box(1.37,.048,.125,null,0,style==='sedan'?.865:t-.026,style==='sedan'?-1.997:p.rearRoof-.045);
+  F.strip(0,.775+a,-2.1,.69,.038,'#831f27');
+  F.strip(0,.76+a*.65,2.105,.098,.067,'#dae4e7');
   F.box(SUV?1.02:.66,SUV?.26:.13,.032,'#263039',0,.75+a*.63,2.08);
   for(let i=0;i<(SUV?3:2);i++)
     F.box(SUV?.9:.55,.022,.035,'#7c8991',0,.72+a*.65+i*.065,2.083);

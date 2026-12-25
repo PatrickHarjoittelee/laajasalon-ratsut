@@ -85,3 +85,29 @@ export function trafficClock(routeLen,time,speed,offset=0,gap=4) {
   if(travel>=routeLen)return {travel:routeLen,alpha:0};
   return {travel,alpha:clamp(Math.min(travel,routeLen-travel)/Math.min(5,routeLen/5),0,1)};
 }
+
+// Extra traffic uses only broad carriageways. Keep the existing Saari
+// frontage separate and split long runs at bends too tight for a bus.
+export function districtRoads(data,world){
+  const paths=[];
+  for(const r of data.roads){
+    if(r.kind!=='road'||r.w<6.5||r.pts.length<2)continue;
+    const line=routeMeasure(r.pts);
+    if(line.length<145||nearest(line,[SAARI_PILOT.x,SAARI_PILOT.n]).d<12)continue;
+    let start=0;
+    for(let i=1;i<line.pts.length;i++){
+      const a=line.pts[i-1],b=line.pts[i],c=line.pts[i+1];
+      if(c && (b[0]-a[0])*(c[0]-b[0])+(b[1]-a[1])*(c[1]-b[1])>.86*distance(a,b)*distance(b,c))continue;
+      if(line.cumulative[i]-line.cumulative[start]>=145){
+        const pts=roundRoadBends(line.pts.slice(start,i+1),r.w,()=>false,(x,n)=>world.onLand(x,n));
+        const path=routeMeasure(pts);
+        path.samples=[];
+        for(let d=0;d<path.length;d+=40)path.samples.push(rawAt(path,d));
+        path.samples.push(rawAt(path,path.length));
+        paths.push(path);
+      }
+      start=i;
+    }
+  }
+  return paths;
+}
