@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip } from './geo.js';
 import { createHorse, encodeLook } from './lumi.js';
+import { buildLcPaddocks } from './lc-paddocks.js';
 
 // Bottien nimet ja värit: paita / housut
 export const BOTS = [
@@ -185,14 +186,122 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
     R(x0, n - T / 2, g0, n + T / 2, 0, h, color, true); R(g1, n - T / 2, x1, n + T / 2, 0, h, color, true);
   };
 
+  // Yksityiskohdat kootaan aina oman seinän tai katon samaan meshiin:
+  // kameran katkaisussa listat, ikkunat ja valaisimet häipyvät yhdessä.
+  const beam = (a, b, w, color) => {
+    const A = new THREE.Vector3(wx(a[0]), gy + a[1], -wn(a[2]));
+    const B = new THREE.Vector3(wx(b[0]), gy + b[1], -wn(b[2]));
+    const d = B.clone().sub(A);
+    const g = new THREE.BoxGeometry(w, d.length(), w);
+    g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), d.normalize()));
+    g.translate(...A.clone().lerp(B, .5).toArray()); C.col(g, color);
+  };
+  // Julkisivun paikallinen u- ja syvyyskoordinaatti. Lasin siniharmaan
+  // sävyt, puitteet ja heijastus ovat geometriassa, eivät läpikuultavia meshejä.
+  const panel = (axis, at, u0, u1, y0, y1, d0, d1, color) => {
+    if (axis === 'n') R(u0, at+d0, u1, at+d1, y0, y1, color);
+    else R(at+d0, u0, at+d1, u1, y0, y1, color);
+  };
+  const facade = (axis, at, u0, u1, H, sign, type, gap0, gap1) => {
+    const F = (a,b,y0,y1,d0,d1,col) => panel(axis,at,a,b,y0,y1,Math.min(sign*d0,sign*d1),Math.max(sign*d0,sign*d1),col);
+    const stable = type === 'stable';
+    const ranges = gap0 == null ? [[u0,u1]] : [[u0,gap0],[gap1,u1]];
+    const frame = stable ? '#efe8d8' : '#596064';
+    for (const [a,b] of ranges) {
+      // Sokkelin kivijalka, räystäslankku ja rimoitettu puu/peltiseinä.
+      F(a,b,0,.32,.25,.32,stable?'#77766d':'#878b86');
+      F(a,b,H-.18,H,.25,.36,frame);
+      for (let u=a+.4;u<b-.25;u+=stable?.55:.85) {
+        F(u,u+(stable?.05:.07),.36,H-.18,.25,.285,stable?'#65261f':'#b0b4ae');
+      }
+      for (const u of [a,b-.18]) F(u,u+.18,.32,H,.28,.39,frame);
+      if(!stable) {
+        F(a,b,.12,1.10,-.31,-.26,'#9b7955');
+        F(a,b,1.10,1.19,-.37,-.26,'#e1cfa9');
+        for(let u=a+2.6;u<b-1;u+=6.4) {
+          F(u-.68,u+.68,H-.78,H-.58,-.38,-.25,'#4d5556');
+          F(u-.56,u+.56,H-.74,H-.62,-.42,-.38,'#f8e6ba');
+        }
+        if(axis==='x' && b-a>9) {
+          const m=(a+b)/2;
+          F(m-2.7,m+2.7,1.42,2.38,-.34,-.25,'#635b4d');
+          F(m-2.6,m+2.6,1.50,2.30,-.37,-.34,'#afc1c3');
+          F(m-2.48,m+2.48,2.15,2.24,-.39,-.37,'#d7e4e6');
+          for(const u of [m-1.3,m,m+1.3]) F(u-.025,u+.025,1.5,2.3,-.4,-.37,'#756d60');
+        }
+      }
+      const wy = stable ? 1.48 : 2.45, wh = stable ? 1.18 : 1.6;
+      const ww = stable ? 1.42 : 2.65;
+      const count = Math.floor((b-a)/(stable?4.5:5.7));
+      for(let i=0;i<count;i++) {
+        const c = a+(b-a)*(i+.5)/count, l=c-ww/2, r=c+ww/2;
+        F(l-.11,r+.11,wy-.1,wy+wh+.1,.30,.39,frame);
+        F(l,r,wy,wy+wh,.39,.42,'#496773');
+        F(l+.08,r-.08,wy+wh*.62,wy+wh-.06,.42,.43,'#8eacb4');
+        for(const x of [l,c-.022,r-.06]) F(x,x+.06,wy,wy+wh,.42,.47,frame);
+        F(l,r,wy+wh*.5-.027,wy+wh*.5+.027,.42,.47,frame);
+        F(l-.15,r+.15,wy-.13,wy-.05,.31,.51,frame);
+        // Sisäpuolella sama ikkunaruutu ja karmit, ei ylimääräisiä törmäyskappaleita.
+        F(l-.06,r+.06,wy-.06,wy+wh+.06,-.32,-.25,frame);
+        F(l,r,wy,wy+wh,-.36,-.32,'#76929d');
+        F(c-.03,c+.03,wy,wy+wh,-.4,-.36,frame);
+      }
+    }
+    if(gap0 != null) {
+      // Liukuovet jätetty täysin auki. Ovilehdet seinän päällä, eivät kulkuaukossa.
+      const leaf = Math.min(3.1,(gap0-u0)-.5,(u1-gap1)-.5);
+      if(leaf>.4) for(const [a,b] of [[gap0-leaf-.16,gap0-.16],[gap1+.16,gap1+leaf+.16]]) {
+        F(a,b,.12,H-1.11,.48,.62,stable?'#73372b':'#767e7d');
+        for(let u=a+.25;u<b-.1;u+=.34) F(u,u+.035,.18,H-1.15,.62,.65,stable?'#52332a':'#56615e');
+        for(const y of [.23,H-1.35]) F(a,b,y,y+.11,.62,.69,frame);
+        F(b-.26,b-.13,.93,1.31,.65,.76,'#2e3434');
+      }
+      F(gap0-leaf-.45,gap1+leaf+.45,H-.98,H-.86,.26,.7,'#424745');
+      for(const u of [gap0-.39,gap1+.19]) F(u,u+.2,.0,H-1.04,.26,.45,frame);
+      for(const u of [gap0-1.0,gap1+.9]) {
+        F(u-.18,u+.18,H-.78,H-.38,.35,.60,'#424745');
+        F(u-.14,u+.14,H-.72,H-.44,.60,.63,'#f3db9a');
+      }
+    }
+  };
+  const roofDetail = (x0,n0,x1,n1,eave,ridge,stable) => {
+    const mid=(n0+n1)/2, o=.7, e=eave-.15;
+    for(let x=x0-.6;x<x1+.6;x+=stable?.85:1.55) {
+      for(const edge of [n0-o,n1+o]) beam([x,e+.045,edge],[x,ridge+.05,mid],.055,stable?'#58626b':'#929a9a');
+    }
+    beam([x0-o,ridge+.075,mid],[x1+o,ridge+.075,mid],.19,'#38444b');
+    for(const n of [n0-o,n1+o]) {
+      R(x0-o,n-.09,x1+o,n+.09,e-.12,e+.01,'#e1dfd5');
+      for(const x of [x0-.45,x1+.45]) {
+        beam([x,e-.07,n],[x,e-.40,n+(n<mid?.42:-.42)],.09,'#737d7e');
+      }
+    }
+    // Kattoristikoita ja lämpimän valon valaisimia sisäkaton alapuolella.
+    for(let x=x0+2.6;x<x1-1;x+=stable?5.3:6.4) {
+      R(x-.13,n0+.27,x+.13,n1-.27,eave-.32,eave-.12,'#8a7256');
+      for(const n of stable?[n0+3.1]:[n0+5.0,mid,n1-5.0]) {
+        R(x-.22,n-.94,x+.22,n+.94,eave-.42,eave-.31,'#4e585b');
+        R(x-.17,n-.82,x+.17,n+.82,eave-.46,eave-.42,'#fff1c5');
+      }
+    }
+  };
+  const groomed = (x0,n0,x1,n1,y,colors) => {
+    // Matalaprofiilinen haravoitu hiekkapinta: haravat ja ulkoreunan kulumisura.
+    for(let n=n0+1.4,i=0;n<n1-1.4;n+=2.1,i++)
+      R(x0+1.05,n-.065,x1-1.05,n+.065,y,y+.008,colors[i%colors.length]);
+    for(const x of [x0+.95,x1-.95]) R(x-.07,n0+1.05,x+.07,n1-1.05,y,y+.008,colors[0]);
+  };
+
   // Pihan sora ja kentät
   R(-46, -6, 46, 8, 0, 0.07, '#b9b2a2');                          // piha
   world.addHoofZone?.(wx(-46), wn(-6), wx(46), wn(8), 'gravel');
   world.addHoofZone?.(wx(-40), wn(-34), wx(12), wn(-6), 'dirt');
   R(-40, -34, 12, -6, 0, 0.1, '#cdb98a');                         // ulkokenttä (hiekka)
+  groomed(-40,-34,12,-6,.104,['#bfa879','#d2be92']);
   // ulkokentän aita: portti pohjoispuolella x -23..-15
   const fenceRail = (x0, n0, x1, n1) => { R(x0, n0, x1, n1, 0.5, 0.6, '#f4f4f4'); R(x0, n0, x1, n1, 1.0, 1.1, '#f4f4f4'); };
-  const post = (x, n) => R(x - 0.12, n - 0.12, x + 0.12, n + 0.12, 0, 1.25, '#e9e4d8');
+  const post = (x, n) => { R(x - 0.12, n - 0.12, x + 0.12, n + 0.12, 0, 1.25, '#e9e4d8'); R(x-.16,n-.16,x+.16,n+.16,1.23,1.32,'#baad96'); };
+  // Puiset tolppahatut ja matala kapea kulumisraita aitojen vieressä.
   const AX0 = -40, AX1 = 12, AN0 = -34, AN1 = -6, GX0 = -23, GX1 = -15;
   fenceRail(AX0, AN0 - 0.05, AX1, AN0 + 0.05); fenceRail(AX0 - 0.05, AN0, AX0 + 0.05, AN1); fenceRail(AX1 - 0.05, AN0, AX1 + 0.05, AN1);
   fenceRail(AX0, AN1 - 0.05, GX0, AN1 + 0.05); fenceRail(GX1, AN1 - 0.05, AX1, AN1 + 0.05);
@@ -205,11 +314,12 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const SX0 = -42, SX1 = -10, SN0 = 8, SN1 = 22, SH = 3.5;
   const barn = '#8c2f25', trim = '#f1ece0', DX0 = -30, DX1 = -22;
   R(SX0, SN0, SX1, SN1, 0, 0.1, '#9a8f7e');                       // lattia
-  side('n', SN1, () => wallX(SX0, SX1, SN1, SH, barn));           // takaseinä
-  side('x', SX0, () => R(SX0 - T / 2, SN0, SX0 + T / 2, SN1, 0, SH, barn, true));   // päätyseinät
-  side('x', SX1, () => R(SX1 - T / 2, SN0, SX1 + T / 2, SN1, 0, SH, barn, true));
+  side('n', SN1, () => { wallX(SX0, SX1, SN1, SH, barn); facade('n',SN1,SX0,SX1,SH,1,'stable'); });           // takaseinä
+  side('x', SX0, () => { R(SX0 - T / 2, SN0, SX0 + T / 2, SN1, 0, SH, barn, true); facade('x',SX0,SN0,SN1,SH,-1,'stable'); });   // päätyseinät
+  side('x', SX1, () => { R(SX1 - T / 2, SN0, SX1 + T / 2, SN1, 0, SH, barn, true); facade('x',SX1,SN0,SN1,SH,1,'stable'); });
   side('n', SN0, () => {                                          // etuseinä + iso ovi
     wallX(SX0, SX1, SN0, SH, barn, DX0, DX1);
+    facade('n',SN0,SX0,SX1,SH,-1,'stable',DX0,DX1);
     R(DX0 - 0.25, SN0 - 0.35, DX0 + 0.25, SN0 + 0.35, 0, SH, trim); R(DX1 - 0.25, SN0 - 0.35, DX1 + 0.25, SN0 + 0.35, 0, SH, trim);  // oven pielet
   });
   // pilttuut takaseinää vasten: n 16.5..22 (6 kpl)
@@ -220,6 +330,16 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
     const a = stallX0 + i * sw, b = a + sw;
     R(a, stallN0 - 0.05, a + sw * 0.32, stallN0 + 0.05, 0, 1.3, '#a9783f'); R(b - sw * 0.32, stallN0 - 0.05, b, stallN0 + 0.05, 0, 1.3, '#a9783f');
     R(a, stallN0 - 0.05, b, stallN0 + 0.05, 1.3, 1.45, '#8d6232');
+    // Mustat kalterit etulaudan päällä vain olemassa olevien pilttuurakenteiden kohdalla.
+    for (const [l,r] of [[a,a+sw*.32],[b-sw*.32,b]]) {
+      for(let x=l+.13;x<r-.09;x+=.27) R(x-.025,stallN0-.03,x+.025,stallN0+.03,1.44,2.0,'#444a46');
+      R(l,stallN0-.055,r,stallN0+.055,1.97,2.04,'#555b55');
+    }
+    // Ruokakaukalo pilttuun sivun takaosassa, kaukana seisovan hevosen keskeltä.
+    R(a+.16,SN1-.78,a+.64,SN1-.19,.1,.76,'#6d756f');
+    R(a+.13,SN1-.81,a+.67,SN1-.16,.72,.81,'#424a44');
+    R(a+.23,SN1-.71,a+.57,SN1-.26,.81,.825,'#9b955e');
+    R(a+.28,stallN0-.11,a+.98,stallN0-.052,.90,1.15,'#e9dfc3');
   }
   solid.push([wx(stallX0 - 0.2), wn(stallN0), wx(stallX0 + sw * nStall + 0.2), wn(SN1)]);    // pilttuut: hevoset, ei kulkua
   R(SX0 + 0.3, 9.0, SX0 + 2.0, 10.6, 0, 1.0, '#c9a45a');         // heinäpaali
@@ -229,6 +349,7 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const sign = makeLabel('LC - Talli'); sign.scale.set(9, 1.95, 1); sign.position.set(wx((DX0 + DX1) / 2), gy + SH + 3.4, -wn(SN0 - 0.8)); scene.add(sign);
   roof(SX0, SN0, SX1, SN1, sign, () => {
     gable(SX0, SN0, SX1, SN1, SH, 6.0, '#39424c', barn);
+    roofDetail(SX0,SN0,SX1,SN1,SH,6.0,true);
     R(DX0, SN0 - T / 2, DX1, SN0 + T / 2, SH - 1.1, SH, barn);     // oven yläpalkki
     R(SX0, SN0, SX1, SN1, SH - 0.1, SH + 0.05, '#c9ab7c');        // sisäkatto
   });
@@ -237,12 +358,16 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
   const HX0 = -4, HX1 = 40, HN0 = 2, HN1 = 24, HH = 5.2, hall = '#d8d2c4', HG0 = 14, HG1 = 22;
   world.addHoofZone?.(wx(HX0), wn(HN0), wx(HX1), wn(HN1), 'dirt');
   R(HX0, HN0, HX1, HN1, 0, 0.1, '#c2ad7d');                       // hiekkakenttä
-  side('n', HN0, () => wallX(HX0, HX1, HN0, HH, hall, HG0, HG1)); side('n', HN1, () => wallX(HX0, HX1, HN1, HH, hall));
-  side('x', HX0, () => R(HX0 - T / 2, HN0, HX0 + T / 2, HN1, 0, HH, hall, true)); side('x', HX1, () => R(HX1 - T / 2, HN0, HX1 + T / 2, HN1, 0, HH, hall, true));
+  groomed(HX0,HN0,HX1,HN1,.104,['#b8a479','#cdb78a']);
+  side('n', HN0, () => { wallX(HX0, HX1, HN0, HH, hall, HG0, HG1); facade('n',HN0,HX0,HX1,HH,-1,'hall',HG0,HG1); }); side('n', HN1, () => { wallX(HX0, HX1, HN1, HH, hall); facade('n',HN1,HX0,HX1,HH,1,'hall'); });
+  side('x', HX0, () => { R(HX0 - T / 2, HN0, HX0 + T / 2, HN1, 0, HH, hall, true); facade('x',HX0,HN0,HN1,HH,-1,'hall'); }); side('x', HX1, () => { R(HX1 - T / 2, HN0, HX1 + T / 2, HN1, 0, HH, hall, true); facade('x',HX1,HN0,HN1,HH,1,'hall'); });
   R(HX0, HN0 + 0.3, HG0, HN0 + 0.5, 0, 1.2, '#8d6232'); R(HG1, HN0 + 0.3, HX1, HN0 + 0.5, 0, 1.2, '#8d6232'); R(HX0, HN1 - 0.5, HX1, HN1 - 0.3, 0, 1.2, '#8d6232');  // reunalaudat
+  // Maneesin suojalautojen päällä vaalea lista ja seinällä kapeat peilit.
+  // Kaikki uudet osat ovat olemassa olevan seinän vieressä, eivät radalla.
   const sign2 = makeLabel('Sisäkenttä'); sign2.scale.set(7, 1.5, 1); sign2.position.set(wx((HG0 + HG1) / 2), gy + HH + 1.3, -wn(HN0 - 0.6)); scene.add(sign2);
   roof(HX0, HN0, HX1, HN1, sign2, () => {
     gable(HX0, HN0, HX1, HN1, HH, 8.2, '#5c636b', hall);
+    roofDetail(HX0,HN0,HX1,HN1,HH,8.2,false);
     R(HG0, HN0 - T / 2, HG1, HN0 + T / 2, HH - 1.1, HH, hall);     // oven yläpalkki
     R(HX0, HN0, HX1, HN1, HH - 0.1, HH + 0.05, '#d9cdb4');        // sisäkatto
   });
@@ -250,6 +375,7 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
 
   scene.add(C.mesh());
   world.addBlockers(solid);
+  const paddocks = buildLcPaddocks(scene, world, data, site);
 
   // ---- Harjoitusradat (esteet kentillä) ----
   const wpos = (lx, ln) => ({ x: wx(lx), n: wn(ln) });
@@ -285,10 +411,11 @@ export function buildLcTalli(scene, world, data, { makeLabel }) {
 
   const doorYard = wpos((DX0 + DX1) / 2, 2.5);
   return {
-    bots, courseDefs, setAway, site,
+    bots, courseDefs, setAway, site, paddocks,
     yard: doorYard,
     update(dt, player, eye = player) {
       updateRoofs(dt, player, eye);
+      paddocks.update(dt, player);
       if (Math.hypot(player.x - site.cx, player.n - site.cn) > 260) return;
       for (const b of bots) {
         if (b.stall?.group.visible) b.stall.animate(0,dt);
