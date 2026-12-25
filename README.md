@@ -197,3 +197,7 @@ Aloitusruudussa kaikki seitsemän pelialuetta ovat valmiiksi valittuina. Lähtö
 Iso kartta aukeaa pelaajan kohdalta. Lyhyemmän sivun reunaan on noin kilometri. Harmaiden alueiden nuolimerkkejä voi painaa pikamatkaa varten. Ratsastaessa ja kävellessä lataus alkaa taustalla jo 500 metrin päässä alueen lähimmästä rajasta. Liike jatkuu myös hitaalla yhteydellä. Pikamatka odottaa tarvittaessa saman latauksen valmistumista. Alue säilyy muistissa pelikerran ajan.
 
 Päivitä kaikki kartta-aineistot komennolla `node tools/regions.mjs` karttalähteiden muuttuessa ja lisää kaikki `data/regions/`-tiedostot samaan julkaisuun. Koko kartta ja yksittäin avatut alueet käyttävät samoja paketteja. PR-tarkistus vertaa jokaisen paketin sisältöä lähteistä uudelleen tuotettuun versioon. Ajastettu lähdehaku ei yksin muuta pelissä näkyvää karttaa.
+
+### Liikenne kartalla
+
+Saaren edustan lisäksi autoja ja busseja kulkee leveillä tieosuuksilla, joiden pituus on vähintään 145 metriä ja leveys vähintään 6,5 metriä. Lähellä pelaajaa on käytössä enintään kolme tällaista tieosuutta kosketuslaitteella ja viisi tietokoneella. Linjojen 11 ja 12 ratikoiden laskennallinen vuoroväli on pelissä enintään 80 sekuntia suuntaansa. Ajoneuvot käyttävät samoja malleja ja törmäyssääntöjä kaikilla kartta-alueilla.
