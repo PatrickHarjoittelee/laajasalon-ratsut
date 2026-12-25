@@ -30,6 +30,29 @@ test('actual mall world: one exterior hitch, physically accessible doors/three s
  assert.ok(mall);assert.equal(mall.shops.length,3);assert.ok(mall.floor>8&&mall.floor<10);
  assert.ok(world.walkable(mall.hitch.x,mall.hitch.n,.35));assert.ok(world.rideable(mall.hitch.x,mall.hitch.n,.9));assert.ok(world.onLand(mall.hitch.x,mall.hitch.n)&&!world.inWater(mall.hitch.x,mall.hitch.n));
  const {plan}=mall,{point,out,tangent}=plan.door;let last=null;
+ // Physical sign must stay inside the main entrance's span and lintel.
+ const title=mall.root.getObjectByName('KAUPPAKESKUS SAARI');
+ assert.ok(title.geometry.parameters.width<plan.door.half*2);
+ assert.ok(title.geometry.parameters.height<.56);
+ assert.ok(title.position.y+title.geometry.parameters.height/2<mall.floor+3.9);
+ const tile=mall.root.getObjectByName('Saaren kävelylattia');
+ assert.ok(tile.material.map&&tile.material.map.repeat.x>0);
+ assert.ok(mall.root.getObjectByName('Saaren sisävalaistus'));
+ // Decorative furniture fits within the real envelope and cannot be walked
+ // through. Budget stays small enough for a single mall on a phone.
+ assert.ok(mall.decor.islands>=8&&mall.decor.displayBays>=4);
+ for(const f of mall.decor.solidFixtures){
+  assert.ok(mall.contains(f.x,f.n));
+  assert.ok(!world.walkable(f.x,f.n,.35),'solid visible indoor fixture '+f.x+' '+f.n);
+ }
+ let vertices=0,meshes=0;
+ mall.root.traverse(o=>{if(o.isMesh){vertices+=o.geometry.attributes.position.count;meshes++;}});
+ assert.ok(vertices<60000&&meshes<50,'mall geometry budget');
+ for(let n=1031;n<=1141;n+=.5){
+  assert.ok(mall.contains(4,n),'centre walkway inside '+n);
+  assert.ok(world.walkable(4,n,.35),'centre walkway clear '+n);
+ }
+
  for(let a=4;a>=-5;a-=.25){
   const x=point[0]+out[0]*a,n=point[1]+out[1]*a,y=ridingSupport(world,x,n);
   assert.ok(world.walkable(x,n,.35),'door path '+a);
