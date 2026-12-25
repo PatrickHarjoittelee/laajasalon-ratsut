@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachFall,clearFall,fallPose } from './contact-fall.mjs';
 import { dogWalkIndex, dogWalkPose, dogWalkPoseValid, validateDogWalkRoute, dogWalkClock } from './dog-walker-routes.mjs';
 
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.n-b.n);
@@ -21,7 +22,7 @@ function limb(root,mat,origin,parts) {
 }
 function makeWalker(scene,i) {
   const mat=new THREE.MeshLambertMaterial({vertexColors:true}),g=new THREE.Group(),dog=new THREE.Group();
-  g.name='Koiranulkoiluttaja';dog.name='Talutettava koira';
+  g.name='Koiranulkoiluttaja';g.rotation.order='YXZ';dog.name='Talutettava koira';
   const shirts=['#c04d54','#4b7196','#727e4d','#a05d32','#8296ad','#635477','#cfaf52'];
   const skins=['#dfad8d','#bb875f','#e8c69f','#986345'];
   const hairs=['#513929','#302820','#b68c55','#753f2e'];
@@ -60,8 +61,8 @@ function makeWalker(scene,i) {
   const hand=new THREE.Vector3(),clip=new THREE.Vector3(),v=new THREE.Vector3(),direction=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
   const actor={kind:'pedestrian',group:g,material:mat,dog,leash,route:null,elapsed:0,speed:1.04+(i%4)*.08,offset:0,phase:i*1.35,
     hide(){g.visible=dog.visible=leash.visible=false;},
-    draw(dt,p,d,py,dy,alpha){
-      g.position.set(p.x,py,-p.n);g.rotation.y=p.heading;dog.position.set(d.x,dy,-d.n);dog.rotation.y=d.heading;
+    draw(dt,p,d,py,dy,alpha,f={roll:0,lift:0}){
+      g.position.set(p.x,py+f.lift,-p.n);g.rotation.y=p.heading;g.rotation.z=f.roll;dog.position.set(d.x,dy,-d.n);dog.rotation.y=d.heading;
       this.phase+=dt*(2+this.speed*3.6);const swing=Math.sin(this.phase)*.34;
       legs[0].rotation.x=swing;legs[1].rotation.x=-swing;arms[0].rotation.x=-swing*.75;arms[1].rotation.x=-.59;
       humanBody.position.y=Math.abs(Math.sin(this.phase))*.018;
@@ -73,7 +74,7 @@ function makeWalker(scene,i) {
       for(const m of [mat,leashMat]){const tr=alpha<.995;if(m.transparent!==tr){m.transparent=tr;m.depthWrite=!tr;m.needsUpdate=true;}m.opacity=alpha;}
       g.visible=dog.visible=leash.visible=true;
     }
-  };actor.hide();return actor;
+  };actor.hide();return attachFall(actor);
 }
 
 export function createDogWalkers(scene,world,data,{lite=false}={}) {
@@ -82,7 +83,7 @@ export function createDogWalkers(scene,world,data,{lite=false}={}) {
   const cached=new Map(),range=185;
   let check=0;
   function assign(viewer) {
-    for(const a of actors)if(a.route&&distance(a.route,viewer)>range+35){a.route=null;a.hide();}
+    for(const a of actors)if(a.route&&distance(a.route,viewer)>range+35){a.route=null;a.hide();clearFall(a);}
     const taken=actors.flatMap(a=>a.route?[a.route]:[]);
     const candidates=index.near(viewer,range);
     let attempts=0;
@@ -107,12 +108,13 @@ export function createDogWalkers(scene,world,data,{lite=false}={}) {
     if(check<=0||actors.some(a=>a.route&&distance(a.route,viewer)>range+50)){assign(viewer);check=.8;}
     for(const a of actors) {
       if(!a.route||distance(a.route,viewer)>range){a.hide();continue;}
-      a.elapsed+=dt;
+      const reacting=!!a.fall;
+      if(!reacting)a.elapsed+=dt;
       const c=dogWalkClock(a.route,a.elapsed,a.speed,a.offset),pose=dogWalkPose(a.route,c.travel,a.route.dir);
       const {person:p,dog:d}=pose;
       if(c.alpha<.02||distance(p,viewer)>range||!dogWalkPoseValid(world,index,pose)){a.hide();continue;}
       const h=q=>Math.max(world.heightAt(q.x,q.n),world.roadHeightAt(q.x,q.n))+.025;
-      a.draw(dt,p,d,h(p),h(d),c.alpha);
+      a.draw(reacting?0:dt,p,d,h(p),h(d),c.alpha,fallPose(a,dt));
     }
   }};
 }

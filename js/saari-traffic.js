@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { attachFall,clearFall,fallPose } from './contact-fall.mjs';
 import { SAARI_PILOT, saariTrafficRoutes, trafficPose, trafficClock } from './saari-traffic-paths.mjs';
 
 // Small original low-poly models, merged by actor material to keep the pilot
@@ -203,7 +204,8 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
   const routes=saariTrafficRoutes(data,world), actors=[];
   function add(route,dir,side,speed,offset,actor,car=false) {
     if(!route)return;
-    const o={route,dir,side,speed,offset,kind:car?'car':'pedestrian',...actor,car};
+    const o={route,dir,side,speed,offset,kind:car?'car':'pedestrian',...actor,car,elapsed:0};
+    if(o.kind==='pedestrian'||o.kind==='bike') {attachFall(o);o.group.rotation.order='YXZ';}
     scene.add(o.group);actors.push(o);
   }
   if(routes.road) {
@@ -224,12 +226,14 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
   let time=0;
   return {actors,routes,update(dt,viewer) {
     if(!viewer||Math.hypot(viewer.x-SAARI_PILOT.x,viewer.n-SAARI_PILOT.n)>SAARI_PILOT.radius) {
-      for(const a of actors)a.group.visible=false;
+      for(const a of actors){a.group.visible=false;if(a.knockDown)clearFall(a);}
       return;
     }
     time+=Math.max(0,Math.min(dt,.1));
     for(const a of actors) {
-      const t=trafficClock(a.route.length,time,a.speed,a.offset), p=trafficPose(a.route,t.travel,a.dir,a.side);
+      const reacting=!!a.fall;
+      if(a.knockDown&&!reacting)a.elapsed+=Math.max(0,Math.min(dt,.1));
+      const t=trafficClock(a.route.length,a.knockDown?a.elapsed:time,a.speed,a.offset), p=trafficPose(a.route,t.travel,a.dir,a.side);
       const h=poseHeight(world,p);
       let pitch=0,roll=0,ok=h!==null;
       if(ok&&(a.car||a.kind==='bus')){
@@ -242,8 +246,10 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
       }
       a.group.visible=!!(ok&&t.alpha>.02);
       if(!a.group.visible)continue;
-      a.group.position.set(p.x,h+.025,-p.n);a.group.rotation.y=p.heading;
-      fade(a.material,t.alpha);a.animate(dt,a.speed,pitch,roll);
+      const f=a.knockDown?fallPose(a,dt):{roll:0,lift:0};
+      a.group.position.set(p.x,h+.025+f.lift,-p.n);a.group.rotation.y=p.heading;
+      if(a.knockDown)a.group.rotation.z=f.roll;
+      fade(a.material,t.alpha);a.animate(reacting?0:dt,a.speed,pitch,roll);
     }
   }};
 }

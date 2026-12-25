@@ -44,6 +44,8 @@ python3 -m http.server 8000
 
 ## Pelaaminen
 
+Puhelimella voit vaihtaa Asetukset-rattaasta kosketusohjaussauvan oikealle tai vasemmalle. Kaikki viisi toimintopainiketta siirtyvät toiselle puolelle. Valinta säilyy seuraavaan pelikertaan, ohjaussuunnat pysyvät samoina.
+
 | Näppäin | Toiminto |
 |---|---|
 | W A S D / nuolet | ratsasta |
@@ -108,7 +110,7 @@ Kosketusohjaus: joystick, Laukka- ja E-painikkeet sekä valikko. Kameraa käänn
 
 Kauppakeskus Saaren itäpuolella kulkee autoja ja busseja noin 125 metrin tieosuudella. Viereisellä väylällä liikkuu jalankulkijoita ja pyöräilijöitä. Raitiovaunut kulkevat omilla reiteillään.
 
-- Jos hevonen osuu jalankulkijaan tai pyöräilijään, menetät 100 pelirahaa osumaa kohti. Saldo voi laskea nollaan.
+- Kävelyvauhdissa jalankulkijaan tai pyöräilijään osumisesta ei tule sakkoa. Vasta toteutunut vähintään 5 m/s (18 km/h) hevosen liike ja kova osuma aiheuttavat 100 pelieuron sakon (saldo voi laskea nollaan). Botti kaatuu tyylitellysti, nousee ja jatkaa reittiä. Samasta kosketuksesta ei sakoteta toistuvasti. Tömähdyksen ääni käyttää pätkää olemassa olevasta kavioäänitallenteesta ja noudattaa peliäänien asetusta.
 - Väistä bussia ja raitiovaunua. Henkilöauton voit pelissä ylittää hyppäämällä tai laskeutua sen katolle ja hypätä uudelleen.
 - Törmäys bussiin, raitiovaunuun tai autoon ilman hyppyä tyhjentää hevosen kaikki viisi mittaria. Ratsastaja siirtyy automaattisesti taluttamaan hevosta.
 - Seuraa minikartan keltaista viivaa kioskille, kauppaan tai tallille. Taluta hevonen perille asti ja paina E, niin saat maksutta täydet voimat. Nouse takaisin ratsaille tavalliseen tapaan. Jos köysi irtoaa, palaa hevosen luo ja valitse Taluta.
