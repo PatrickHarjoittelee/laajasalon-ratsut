@@ -3,15 +3,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip, area } from './geo.js';
+import { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER, VARIANTS, mulberry32, leafAtlas, treeModel, bushModel, flowerModel } from './tree-models.js';
+export { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER };
 
 const TILE = 60;                                         // m, ruudun sivu
 const STEP = 12;                                         // m, matka jonka jälkeen piirrettävät valitaan uudelleen
-export const SPRUCE = 0, PINE = 1, BIRCH = 2, LEAF = 3, BUSH = 4, FLOWER = 5;
 const SIZE = [0.42, 0.6, 0.78, 0.95, 1.12, 1.3];         // puurekisterin kokoluokat rungon paksuuden mukaan
-
-function mulberry32(a) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 
 // ---- Mitä kasvaa missäkin (ei piirtämistä, testattava) ----
 export function planFlora(data, city, { free, clearings = [] }) {
@@ -66,7 +63,7 @@ export function planFlora(data, city, { free, clearings = [] }) {
   return plants;
 }
 
-// ---- Mallit: runko ja latvus samassa geometriassa, väri kärjissä ----
+// ---- Kaukaisimmat puut: runko ja yksi latvus, väri kärjissä (lähemmät mallit: tree-models.js) ----
 const paint = (g, color, shade = 0.25) => {
   g = g.index ? g.toNonIndexed() : g;
   g.deleteAttribute('uv');
@@ -87,59 +84,43 @@ const cone = (y, r, h, color, sides) => { const g = new THREE.ConeGeometry(r, h,
 const trunk = (h, r, color, sides = 6) => { const g = new THREE.CylinderGeometry(r * 0.65, r, h, sides, 1, true); g.translate(0, h / 2, 0); return paint(g, color, 0.15); };
 const join = (...parts) => mergeGeometries(parts, false);
 
-const MODELS = {
-  [SPRUCE]: {
-    near: () => join(trunk(2, 0.24, '#6b4a32'), cone(1.1, 2.5, 4.6, '#3d8052', 9), cone(3.7, 2.0, 4.2, '#458b58', 9), cone(6.3, 1.45, 4.2, '#4f9861', 8)),
-    far: () => join(trunk(1.4, 0.24, '#6b4a32', 3), cone(1.1, 2.3, 9.3, '#458a57', 5)),
-  },
-  [PINE]: {
-    near: () => join(trunk(8.6, 0.26, '#a8663f', 7), ball(0, 9.6, 0, 2.3, 0.72, '#5a9460'), ball(1.4, 8.2, 0.5, 1.5, 0.6, '#528a58'), ball(-1.3, 7.7, -0.5, 1.4, 0.6, '#528a58')),
-    far: () => join(trunk(8.4, 0.24, '#a8663f', 3), ball(0, 9.1, 0, 2.4, 0.75, '#578f5c', 0)),
-  },
-  [BIRCH]: {
-    near: () => join(trunk(5, 0.19, '#efece2', 7), ball(0, 6.4, 0, 1.9, 1.45, '#7fb052'), ball(0.8, 5, 0.5, 1.3, 1.1, '#76a64c'), ball(-0.7, 5.2, -0.6, 1.25, 1.1, '#88b95a')),
-    far: () => join(trunk(4.4, 0.18, '#efece2', 3), ball(0, 6.1, 0, 1.95, 1.5, '#7dad51', 0)),
-  },
-  [LEAF]: {
-    near: () => join(trunk(3.4, 0.3, '#75543a', 7), ball(0, 6.1, 0, 2.5, 0.95, '#5f9a48'), ball(1.7, 4.9, 0.6, 1.7, 0.9, '#578f43'), ball(-1.6, 5.1, 0.7, 1.7, 0.9, '#67a34e'), ball(0.1, 4.8, -1.8, 1.7, 0.9, '#5a9345')),
-    far: () => join(trunk(3, 0.3, '#75543a', 3), ball(0, 5.6, 0, 2.9, 0.9, '#5d9747', 0)),
-  },
-  [BUSH]: { near: () => join(ball(0, 0.5, 0, 0.85, 0.85, '#5c944a'), ball(0.6, 0.38, 0.3, 0.6, 0.85, '#669f50', 0), ball(-0.5, 0.36, -0.35, 0.62, 0.85, '#548a44', 0)) },
-  [FLOWER]: { near: () => {
-    const parts = [ball(0, 0.18, 0, 0.5, 0.6, '#6aa34f', 0)];
-    for (let i = 0; i < 6; i++) { const a = i * 1.05, r = i ? 0.34 : 0; const g = new THREE.OctahedronGeometry(0.12, 0); g.translate(Math.cos(a) * r, 0.5 + (i % 2) * 0.1, Math.sin(a) * r); parts.push(paint(g, '#ffffff', 0.05)); }
-    return join(...parts);
-  } },
+const DISTANT = {
+  [SPRUCE]: () => join(trunk(1.4, 0.24, '#6b4a32', 3), cone(1.1, 2.3, 9.3, '#458a57', 5)),
+  [PINE]: () => join(trunk(8.4, 0.24, '#a8663f', 3), ball(0, 9.1, 0, 2.4, 0.75, '#578f5c', 0)),
+  [BIRCH]: () => join(trunk(4.4, 0.18, '#efece2', 3), ball(0, 6.1, 0, 1.95, 1.5, '#7dad51', 0)),
+  [LEAF]: () => join(trunk(3, 0.3, '#75543a', 3), ball(0, 5.6, 0, 2.9, 0.9, '#5d9747', 0)),
 };
 const BLOOMS = ['#ffd9ec', '#fff0a8', '#e6d6ff', '#ffffff', '#ffc9b8'];
 
-// Kameran ja ratsastajan välissä oleva puu häipyy pisteinä, jottei se peitä näkymää
-function fadingMaterial(uniforms) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
+// Lehtimateriaali: atlaksen reunat leikataan, normaalit eivät käänny lehden takapuolella ja latvus huojuu tuulessa.
+// Kameran ja ratsastajan välissä oleva puu häipyy pisteinä, ja pensas painuu kasaan hevosen alla.
+let atlas = null;
+function leafMaterial(uniforms, bush) {
+  atlas ||= leafAtlas();
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true, map: atlas, color: new THREE.Color().setScalar(1.85), alphaTest: 0.5, side: THREE.DoubleSide });
+  m.customProgramCacheKey = () => (bush ? 'pensas' : 'puu');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEye, uRider; varying float vSolid;')
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uEye, uRider; uniform float uTime; varying float vSolid;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vSolid = 1.0;
         #ifdef USE_INSTANCING
+        ${bush ? 'transformed.y *= 0.25 + 0.75 * smoothstep(0.7, 2.0, distance(instanceMatrix[3].xz, uRider.xz));' : `
         vec2 fa = uEye.xz, fb = uRider.xz - fa, fp = instanceMatrix[3].xz - fa;
         vSolid = smoothstep(2.0, 2.9, length(fp - fb * clamp(dot(fp, fb) / max(dot(fb, fb), 0.01), 0.0, 1.0)));
-        #else
-        vSolid = 1.0;
+        float gust = sin(uTime * 0.9 + instanceMatrix[3].x * 0.07 + instanceMatrix[3].z * 0.05), bend = position.y * position.y * 0.0009;
+        transformed.x += bend * (gust + 0.5) + 0.03 * sin(uTime * 2.3 + position.x * 3.0 + position.y * 2.0) * step(3.0, position.y);
+        transformed.z += bend * 0.6 * sin(uTime * 0.7 + instanceMatrix[3].x * 0.05);`}
         #endif`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSolid;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-        if (vSolid < 0.99) { if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= vSolid) discard; }`);
-  };
-  return m;
-}
-
-// Pensas painuu kasaan, kun hevonen kulkee sen läpi
-function yieldingMaterial(uniforms) {
-  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, uniforms);
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform vec3 uRider;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n#ifdef USE_INSTANCING\ntransformed.y *= 0.25 + 0.75 * smoothstep(0.7, 2.0, distance(instanceMatrix[3].xz, uRider.xz));\n#endif');
+        if (vSolid < 0.99) { if (fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))) >= vSolid) discard; }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 tx = vMapUv * vec2(1024.0, 512.0), dx = dFdx(tx), dy = dFdy(tx);      // pienet lehdet eivät saa kadota kaukana
+          diffuseColor.a *= 1.0 + 0.22 * max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
+          vec2 cell = floor(vMapUv * vec2(4.0, 2.0));                                // sivuttain näkyvä tupsu häipyy, muuten se olisi pelkkä viiva
+          if ((cell.y < 0.5 && cell.x < 1.5) || (cell.y > 0.5 && cell.x > 2.5)) diffuseColor.a *= smoothstep(0.08, 0.42, abs(dot(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vViewPosition)))); }`)
+      .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   };
   return m;
 }
@@ -148,7 +129,7 @@ export function createFlora(scene, data, city, ground, { clearings = [], detail 
   const plants = planFlora(data, city, { free: ground.free, clearings });
   const rnd = mulberry32(4711);
   const tiles = new Map();
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), lean = new THREE.Quaternion(), side = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
   const lists = new Map();
   for (const plant of plants) {
     const k = Math.floor(plant[0] / TILE) + ':' + Math.floor(plant[1] / TILE) + ':' + plant[2];
@@ -160,7 +141,7 @@ export function createFlora(scene, data, city, ground, { clearings = [], detail 
     const matrices = new Float32Array(list.length * 16), colors = new Float32Array(list.length * 3);
     list.forEach(([x, n, , size], t) => {
       const wide = size * (0.88 + rnd() * 0.24);
-      m4.compose(p.set(x, ground.heightAt(x, n) - 0.05, -n), q.setFromAxisAngle(up, rnd() * 6.283), s.set(wide, size * (0.9 + rnd() * 0.25), wide)).toArray(matrices, t * 16);
+      m4.compose(p.set(x, ground.heightAt(x, n) - 0.05, -n), q.setFromAxisAngle(up, rnd() * 6.283).multiply(lean.setFromAxisAngle(side, kind === BUSH || kind === FLOWER ? 0 : rnd() * 0.06)), s.set(wide, size * (0.9 + rnd() * 0.25), wide)).toArray(matrices, t * 16);
       if (kind === FLOWER) c.set(BLOOMS[Math.floor(rnd() * BLOOMS.length)]);
       else { const v = 0.84 + rnd() * 0.3; c.setRGB(v * (0.94 + rnd() * 0.12), v, v * (0.92 + rnd() * 0.12)); }
       c.toArray(colors, t * 3);
@@ -171,24 +152,24 @@ export function createFlora(scene, data, city, ground, { clearings = [], detail 
     totals[kind] = (totals[kind] || 0) + list.length;
   }
 
-  const uniforms = { uEye: { value: new THREE.Vector3() }, uRider: { value: new THREE.Vector3() } };
-  const fading = fadingMaterial(uniforms), plain = new THREE.MeshLambertMaterial({ vertexColors: true }), yielding = yieldingMaterial(uniforms);
+  const uniforms = { uEye: { value: new THREE.Vector3() }, uRider: { value: new THREE.Vector3() }, uTime: { value: 0 } };
+  const leafy = leafMaterial(uniforms, false), plain = new THREE.MeshLambertMaterial({ vertexColors: true }), yielding = leafMaterial(uniforms, true);
   const layers = [];
-  const layer = (kind, band, geometry, cap) => {
+  const layer = (kind, band, geometry, cap, variant = 0) => {
     const max = Math.min(totals[kind] || 0, cap);
     if (!max) return;
-    const mesh = new THREE.InstancedMesh(geometry, band === 'thin' ? plain : band === 'bush' ? yielding : fading, max);
+    const mesh = new THREE.InstancedMesh(geometry, band === 'thin' ? plain : band === 'bush' ? yielding : leafy, max);
     mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.count = 0; mesh.frustumCulled = false; mesh.name = 'Kasvit';
     mesh.castShadow = band === 'near'; mesh.receiveShadow = band === 'near';
-    scene.add(mesh); layers.push({ kind, band, mesh, max });
+    scene.add(mesh); layers.push({ kind, band, variant, mesh, max });
   };
   for (const kind of [SPRUCE, PINE, BIRCH, LEAF]) {
-    const far = MODELS[kind].far(), thin = far.clone().scale(1.45, 1.08, 1.45);
-    layer(kind, 'near', MODELS[kind].near(), 3000); layer(kind, 'far', far, 9000); layer(kind, 'thin', thin, 9000);
+    for (let v = 0; v < VARIANTS; v++) layer(kind, 'near', treeModel(kind, 'near', v), 3000 / VARIANTS, v);
+    layer(kind, 'far', treeModel(kind, 'far'), 9000); layer(kind, 'thin', DISTANT[kind]().scale(1.45, 1.08, 1.45), 9000);
   }
-  layer(BUSH, 'bush', MODELS[BUSH].near(), 5000); layer(FLOWER, 'bush', MODELS[FLOWER].near(), 3000);
+  layer(BUSH, 'bush', bushModel(), 5000); layer(FLOWER, 'bush', flowerModel(), 3000);
 
   let level = detail, atX = Infinity, atN = Infinity;
   function choose(x, n) {
@@ -202,12 +183,16 @@ export function createFlora(scene, data, city, ground, { clearings = [], detail 
       for (const g of t.groups) {
         const small = g.kind >= BUSH;
         if (small && d > level.bush) continue;
-        const l = layers.find((o) => o.kind === g.kind && o.band === (small ? 'bush' : band));
-        const count = Math.min(l.max - l.mesh.count, band === 'thin' && !small ? Math.ceil(g.count / 3) : g.count);
-        if (count <= 0) continue;
-        l.mesh.instanceMatrix.array.set(g.matrices.subarray(0, count * 16), l.mesh.count * 16);
-        l.mesh.instanceColor.array.set(g.colors.subarray(0, count * 3), l.mesh.count * 3);
-        l.mesh.count += count;
+        const put = (l, from, want) => {
+          const count = Math.min(l.max - l.mesh.count, want);
+          if (count <= 0) return;
+          l.mesh.instanceMatrix.array.set(g.matrices.subarray(from * 16, (from + count) * 16), l.mesh.count * 16);
+          l.mesh.instanceColor.array.set(g.colors.subarray(from * 3, (from + count) * 3), l.mesh.count * 3);
+          l.mesh.count += count;
+        };
+        const fit = layers.filter((o) => o.kind === g.kind && o.band === (small ? 'bush' : band));
+        if (band === 'near' && !small) { const half = Math.ceil(g.count / fit.length); fit.forEach((l, v) => put(l, v * half, Math.min(half, g.count - v * half))); }
+        else put(fit[0], 0, band === 'thin' && !small ? Math.ceil(g.count / 3) : g.count);
       }
     }
     for (const { mesh } of layers) {
@@ -235,7 +220,7 @@ export function createFlora(scene, data, city, ground, { clearings = [], detail 
       atX = Infinity;
     },
     update(rider, eye) {
-      uniforms.uRider.value.set(rider.x, 0, -rider.n); uniforms.uEye.value.set(eye.x, 0, -eye.n);
+      uniforms.uRider.value.set(rider.x, 0, -rider.n); uniforms.uEye.value.set(eye.x, 0, -eye.n); uniforms.uTime.value = (performance.now() / 1000) % 3600;
       if (Math.hypot(rider.x - atX, rider.n - atN) > STEP || atX === Infinity) choose(rider.x, rider.n);
     },
     stats: () => Object.fromEntries(['near', 'far', 'thin', 'bush'].map((b) => [b, layers.filter((l) => l.band === b).reduce((sum, l) => sum + l.mesh.count, 0)])),
