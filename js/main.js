@@ -696,6 +696,7 @@ async function loadCity(file) {
 }
 function plantWorld(city) {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
+  clearings.push(...(lc?.paddocks?.clearings || []));
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
     const path = [c.start, ...c.items, c.start].filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
