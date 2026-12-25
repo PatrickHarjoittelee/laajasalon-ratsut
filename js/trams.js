@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {project,WORLD} from './geo.js';
 import {TRAM_ROUTES} from './tram-routes.mjs';
 import {makeTrack,sampleTrack,trackSurface} from './tram-track.mjs';
+import {lampLevel} from './bridge-lights.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 
 const mat=(color)=>new THREE.MeshLambertMaterial({color, side:THREE.DoubleSide});
@@ -74,7 +75,7 @@ function tramPart(index,line){
     if(obj.geometry.type==='PlaneGeometry')continue;
     obj.updateMatrix();
     const g=obj.geometry.clone().applyMatrix4(obj.matrix);
-    const material=obj.material.isMeshLambertMaterial?bodyPaint:obj.material;
+    const material=obj.material.isMeshLambertMaterial&&obj.material!==windowMat?bodyPaint:obj.material;   // ikkunat erikseen, jotta ne voi valaista
     if(material===bodyPaint){
       const colors=new Float32Array(g.attributes.position.count*3);
       for(let i=0;i<colors.length;i+=3)obj.material.color.toArray(colors,i);
@@ -87,7 +88,7 @@ function tramPart(index,line){
   return group;
 }
 export function createTrams(scene,world,enabled=true,spacing=Infinity){
-  if(!enabled)return {update(){}};
+  if(!enabled)return {update(){},setDaylight(){}};
   const tracks=TRAM_ROUTES.map(route=>{
     const nodes=route.latLon.map(([lat,lon])=>project(lat,lon));
     return {...makeTrack(nodes,(...args)=>trackSurface(world,...args)),line:route.line,direction:route.direction};
@@ -188,5 +189,7 @@ export function createTrams(scene,world,enabled=true,spacing=Infinity){
     }
   }
   update(0);
-  return {update,tracks,vehicles};
+  windowMat.emissive.set('#ffd58a');
+  const setDaylight=day=>{windowMat.emissiveIntensity=lampLevel(day)*.85;};setDaylight(1);
+  return {update,setDaylight,tracks,vehicles};
 }
