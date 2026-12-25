@@ -4,10 +4,12 @@ import {project,WORLD,pip} from './geo.js';
 import {BRIDGES} from './bridge-footprints.mjs';
 import {bridgeSections,bridgeTriangles,sideGuards} from './bridge-profile.mjs';
 import {createColliders} from './collision.mjs';
+import {buildBridgeLights,floodlit} from './bridge-lights.js';
 const deckMat=new THREE.MeshLambertMaterial({color:'#84888a',side:THREE.DoubleSide});
 const concrete=new THREE.MeshLambertMaterial({color:'#c7c9c7'});
 const white=new THREE.MeshLambertMaterial({color:'#f0f0ec'});
 const steel=new THREE.MeshLambertMaterial({color:'#717e80'});
+const litWhite=floodlit(white,'pylon'),litSteel=floodlit(steel,'cable');
 function beamBatch(scene,beams,material,name){
  if(!beams.length)return;
  const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(1,1,1),material,beams.length),matrix=new THREE.Matrix4(),v=new THREE.Vector3(),a=new THREE.Vector3(),b=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
@@ -37,8 +39,8 @@ export function bridgeInterior(enabled=true){
 }
 export function buildNamedBridges(scene,world,hoofGround,enabled=true){
  const guard=createColliders(), bridges=[];
- if(!enabled)return {blocked:()=>false,bridges};
- const rods=[],pylons=[],rail=[],supports=[],sidePos=[];
+ if(!enabled)return {blocked:()=>false,bridges,setDaylight(){}};
+ const rods=[],pylons=[],cables=[],arches=[],rail=[],supports=[],sidePos=[];
  const surf=(x,n)=>{
    const y=hoofGround.heightAt(x,n);
    return Math.max(world.heightAt(x,n),Number.isFinite(y)?y:0)+0.05;
@@ -75,17 +77,18 @@ export function buildNamedBridges(scene,world,hoofGround,enabled=true){
     const frac=sections.indexOf(p)/(sections.length-1),mid=p.center,l=p.left,r=p.right,cy=p.y;
     const low=vec(mid,-1),left=vec(l,cy+3),right=vec(r,cy+3);
     const middle=vec(mid,78),head=vec(mid,135);
+    bridges.at(-1).pylon={x:mid[0],n:mid[1],top:135};
     pylons.push([low,left,5.5],[low,right,5.5],[left,middle,4.2],[right,middle,4.2],[middle,head,3.8],[left,right,4]);
     for(let i=0;i<17;i++)for(const sign of [-1,1]){
      const t=frac+sign*(.045+.17*i/16),target=station(t),anchor=vec(mid,101+32*i/16);
-     for(const side of ['left','right'])rods.push([anchor,at(target,side,.3),.15]);
+     for(const side of ['left','right'])cables.push([anchor,at(target,side,.3),.15]);
     }
     for(let i=1;i<20;i++){const f=i/20;if(Math.abs(f-frac)>.235)pier(station(f));}
   }else if(spec.style==='arch'){
    for(const side of ['left','right']){
     let last=null;
     for(let i=0;i<=48;i++){const t=i/48,p=station(t),y=14*Math.sin(Math.PI*t),cur=at(p,side,y);
-     if(last) pylons.push([last,cur,.65]);last=cur;
+     if(last) arches.push([last,cur,.65]);last=cur;
      if(i%4===0&&i!==0&&i!==48)rods.push([at(p,side,.3),cur,.12]);
     }
    }
@@ -94,6 +97,6 @@ export function buildNamedBridges(scene,world,hoofGround,enabled=true){
   }
  }
  if(sidePos.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(sidePos,3));g.computeVertexNormals();const m=new THREE.Mesh(g,new THREE.MeshLambertMaterial({color:'#b8bdbd',side:THREE.DoubleSide}));m.name='Siltojen sivupalkit';m.userData.tiles='view';scene.add(m);}
- beamBatch(scene,pylons,white,'Siltojen pyloni ja kaaret');beamBatch(scene,rods,steel,'Siltojen vinoköydet ja vetotangot');beamBatch(scene,rail,steel,'Siltojen suojakaiteet');beamBatch(scene,supports,concrete,'Siltojen välituet');
- return {blocked:(x,n,r)=>guard.hits(x,n,r),bridges};
+ beamBatch(scene,pylons,litWhite,'Siltojen pyloni ja kaaret');beamBatch(scene,arches,white,'Siltojen pyloni ja kaaret');beamBatch(scene,cables,litSteel,'Siltojen vinoköydet ja vetotangot');beamBatch(scene,rods,steel,'Siltojen vinoköydet ja vetotangot');beamBatch(scene,rail,steel,'Siltojen suojakaiteet');beamBatch(scene,supports,concrete,'Siltojen välituet');
+ return {blocked:(x,n,r)=>guard.hits(x,n,r),bridges,setDaylight:buildBridgeLights(scene,bridges).setDaylight};
 }

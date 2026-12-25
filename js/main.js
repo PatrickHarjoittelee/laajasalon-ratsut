@@ -2465,6 +2465,7 @@ function loop(now) {
     if (!updatePois.warned && !exhausted && Math.min(...Object.values(S.stats)) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
+  world?.namedBridges?.setDaylight(waterDaylight); trams?.setDaylight(waterDaylight);
 
   if (flora) {
     const at = started ? player : { x: camera.position.x, n: -camera.position.z };
