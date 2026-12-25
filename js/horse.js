@@ -231,10 +231,11 @@ function riderUpper(R, riderLook, colors, rider) {
 }
 
 // Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
-export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5' } = {}) {
+export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5', scale = 1 } = {}) {
   const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   const group = new THREE.Group(), body = new THREE.Group();
   group.name = 'Ratsastaja jalan';
+  group.scale.setScalar(scale);
   group.add(body);
   const FEET = 1.06;                       // istuvan mallin korkeus, johon seisovan jalkapohjat tulevat
   const T = parts();
@@ -282,7 +283,8 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
       if (act < .001) act = 0;
       legs.forEach((leg) => { leg.rotation.x += (-1.5 - leg.rotation.x) * sit; });
       shins.forEach((shin) => { shin.rotation.x = 1.45 * sit; });
-      body.position.y += (seatY + .12 - (1.95 - FEET) - body.position.y) * sit;
+      // Seat heights are supplied in world metres; the skeleton uses rig-local units.
+      body.position.y += (seatY / scale + .12 - (1.95 - FEET) - body.position.y) * sit;
       arms.forEach((arm) => { arm.rotation.x += (-.75 - arm.rotation.x) * sit; });
       const reach = pose === 'cook' ? -1.15 + Math.sin(time * 5) * .12 : -1.75 + Math.sin(time * 4) * .55;
       arms[0].rotation.x += (reach - arms[0].rotation.x) * act;
