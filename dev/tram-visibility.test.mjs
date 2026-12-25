@@ -44,6 +44,17 @@ test('every drawn rail is above the real road/terrain including near Saari; tili
  const rail=scene.children.find(o=>o.name==='Raitiokiskot');
  const groove=scene.children.find(o=>o.name==='Raitiokiskojen urat');
  assert.ok(rail&&groove);assert.ok(rail.material.color.getHex()!==groove.material.color.getHex());
+ const grass=scene.getObjectByName('Laajasalontien nurmirata');
+ const paving=scene.getObjectByName('Saaren nupukiveys');
+ assert.ok(scene.getObjectByName('Saaren laiturireunat'));
+ for(const surface of [grass,paving]){
+   surface.geometry.computeBoundingBox();
+   assert.ok(surface.material.polygonOffsetFactor < -9);
+   assert.ok(groove.material.polygonOffsetUnits<surface.material.polygonOffsetUnits);
+   assert.ok(rail.material.polygonOffsetUnits<groove.material.polygonOffsetUnits);
+ }
+ assert.equal(grass.geometry.boundingBox.min.z,-980);
+ assert.equal(paving.geometry.boundingBox.max.z,-980);
  const p=rail.geometry.attributes.position; const faces=p.count/3;
  let nearSaari=0,min=Infinity;
  for(let i=0;i<p.count;i+=3){
