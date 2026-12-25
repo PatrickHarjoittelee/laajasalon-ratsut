@@ -9,6 +9,7 @@ import { createSaariTraffic } from './saari-traffic.js';
 import { createDogWalkers } from './dog-walkers.js';
 import { createParkedCars } from './parked-cars.js';
 import { mallInteraction } from './saari-mall.js';
+import { saariLabelSize } from './poi-label.mjs';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
 import { splitIntoTiles } from './tiles.js';
@@ -32,6 +33,7 @@ import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
+import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
 import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
 
 let zooVisit = null;
@@ -263,13 +265,15 @@ function setIcon(button, index, label) {
   button.setAttribute('aria-label', label);
   button.querySelector('.ic').style.setProperty('--i', index);
 }
-const GAIT_SEL = ['Kävely', 'Ravi', 'Laukka', 'Kiitolaukka'];
 let gaitSel = 1; // 0 kävely, 1 ravi, 2 laukka, 3 kiitolaukka
+function refreshSpeedButton() {
+  return syncSpeedButton($('#tGallop'), gaitSel, foot ? foot.fast : null);
+}
 function cycleGait() {
-  gaitSel = (gaitSel + 1) % 4;
-  const b = document.querySelector('#tGallop');
-  if (b) { setIcon(b, gaitSel, 'Vauhti: ' + GAIT_SEL[gaitSel]); b.style.background = gaitSel >= 2 ? '#b8730ee0' : ''; }
-  toast('Vauhti: ' + GAIT_SEL[gaitSel]);
+  const next = nextSpeed(gaitSel, foot ? foot.fast : null);
+  gaitSel = next.gait;
+  if (foot) foot.fast = next.fast;
+  toast('Vauhti: ' + refreshSpeedButton().label);
 }
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
 addEventListener('keydown', (e) => {
@@ -372,7 +376,9 @@ function addPoi(type, name, x, n, group, extra = {}) {
   scene.add(group);
   const emoji = extra.emoji || (type === 'stable' || type === 'homestable' ? '🐴' : type === 'home' ? '🏠' : '🍦');
   const label = makeLabel(emoji + ' ' + name);
-  label.position.set(x, gh(x, n) + (type === 'home' ? 12 : extra.cat === 'dog_park' ? 5 : type === 'landmark' ? 33 : 9), -n);
+  const labelY = extra.shop && world.saariMall ? world.saariMall.floor + 7.8 : gh(x, n) + (type === 'home' ? 12 : extra.cat === 'dog_park' ? 5 : type === 'landmark' ? 33 : 9);
+  label.position.set(x, labelY, -n);
+  if (extra.shop) label.scale.set(7.5, 7.5 * 112 / 512, 1);
   scene.add(label);
   const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true };
   pois.push(p);
@@ -1764,11 +1770,12 @@ function dismount(forced=false) {
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
     .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot && !forced) return toast('Tässä on liian ahdasta');
-  foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0 };
+  foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0, fast: gaitSel !== 0 };
   scene.add(foot.figure.group);
   horse.setRider(false);
   Object.assign(player, spot || world.findFree(player.x,player.n,3,.35) || {}, { v: 0, sink: 0 });
   showMountButton();
+  refreshSpeedButton();
   toast('Olet jalan. Hevonen odottaa tässä.');
 }
 
@@ -1782,6 +1789,7 @@ function mountUp() {
   foot = null; jumpReq = -1e9;
   horse.setRider(true);
   showMountButton();
+  refreshSpeedButton();
 }
 
 function showMountButton() {
@@ -1831,7 +1839,7 @@ function updateOnFoot(dt, fwd, steer) {
   if (foot.seat && (fwd || performance.now() - jumpReq < 220)) { standUp(); jumpReq = -1e9; }
   const still = !!foot.seat || foot.cooking;            // istuu tai kokkaa
   if (still) { fwd = steer = 0; jumpReq = -1e9; }
-  const target = fwd > 0 ? fwd * (gaitSel ? 4.4 : 1.8) : fwd * 1.3;
+  const target = fwd > 0 ? fwd * (foot.fast ? 4.4 : 1.8) : fwd * 1.3;
   player.v += (target - player.v) * Math.min(1, dt * 8);
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
   player.h += steer * 2.6 * dt;
@@ -2032,12 +2040,20 @@ function updateCamera(dt) {
   sun.position.set(tx, camGround, tz).addScaledVector(lightDir, 260);
 }
 
+const labelForward = new THREE.Vector3(), labelDelta = new THREE.Vector3();
 function updatePois(dt) {
   nearest = null;
   let best = 1e9;
   for (const p of pois) {
     const d = Math.hypot(p.x - player.x, p.n - player.n);
     p.label.visible = d < (p.type === 'landmark' ? 420 : 260);
+    if (p.shop && p.label.visible) {
+      const inside = world.saariMall?.contains(player.x,player.n);
+      const depth = labelDelta.copy(p.label.position).sub(camera.position).dot(camera.getWorldDirection(labelForward));
+      const size = saariLabelSize(depth,camera.fov,camera.aspect);
+      p.label.visible = !inside && !!size;
+      if (size) p.label.scale.set(size.width,size.height,1);
+    }
     if (p.group.userData.gem) p.group.userData.gem.rotation.y += 0.02;
     if ((p.type === 'kiosk' || p.type === 'landmark') && d < p.r * 1.3 && !S.found.includes(p.key)) {
       S.found.push(p.key); S.coins += 8; save();

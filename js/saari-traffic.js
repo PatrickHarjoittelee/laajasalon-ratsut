@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { makeMovingCar, CAR_STYLES } from './car-models.js';
 import { attachFall,clearFall,fallPose } from './contact-fall.mjs';
 import { SAARI_PILOT, saariTrafficRoutes, trafficPose, trafficClock } from './saari-traffic-paths.mjs';
 
@@ -28,45 +29,6 @@ function fade(m,alpha) {
   const transparent=alpha<.995;
   if(m.transparent!==transparent){m.transparent=transparent;m.depthWrite=!transparent;m.needsUpdate=true;}
   m.opacity=alpha;
-}
-function makeCar(color) {
-  const mat=material(), g=new THREE.Group(), body=new THREE.Group();g.add(body);
-  const P=builder(mat);
-  // 4.1 m hatchback / 1.76 m width. Roof narrower than the doors.
-  P.box(1.76,.53,4.0,color,0,.62,0);
-  P.ell(.87,.22,1.98,color,0,.80,0);
-  P.box(1.58,.20,1.89,color,0,1.43,-.22);
-  P.box(1.54,.59,1.62,'#1c3548',0,1.13,-.29);
-  P.box(1.48,.61,.09,'#36556a',0,1.14,.68,-.44);
-  P.box(1.48,.57,.09,'#36556a',0,1.13,-1.16,.33);
-  for(const sign of [-1,1]){
-    P.box(.08,.58,.12,color,sign*.77,1.15,.42,0,0,sign*.09);
-    P.box(.07,.55,.09,color,sign*.78,1.14,-.27);
-    P.box(.08,.54,.10,color,sign*.77,1.14,-.98,0,0,-sign*.06);
-    P.box(.18,.13,.19,color,sign*.94,1.05,.55);
-    P.box(.025,.065,.37,'#a9b5b7',sign*.885,.81,.05);
-    P.box(.40,.16,.12,'#fff0bf',sign*.58,.76,2.025);
-    P.box(.36,.15,.12,'#bc2c38',sign*.60,.78,-2.025);
-  }
-  P.box(1.78,.14,.15,'#343a42',0,.44,2.01);
-  P.box(1.78,.14,.15,'#343a42',0,.44,-2.01);
-  P.box(.83,.16,.08,'#303a3d',0,.62,2.09);
-  P.box(.42,.12,.08,'#f3f4e9',0,.48,-2.10);
-  P.box(.42,.12,.08,'#f3f4e9',0,.48,2.10);
-  body.add(P.mesh());
-  const wheel=builder(mat);
-  wheel.cylinder(.29,.22,'#202327',0,0,0,0,0,Math.PI/2);
-  wheel.cylinder(.16,.23,'#bcc2c4',0,0,0,0,0,Math.PI/2);
-  wheel.box(.238,.055,.25,'#90999e',0,0,0);
-  const mesh=wheel.mesh(), wheels=[];
-  for(const x of [-.8,.8])for(const z of [-1.22,1.22]){
-    const w=mesh.clone();w.position.set(x,.31,z);body.add(w);wheels.push(w);
-  }
-  g.name='Saaren auto';g.visible=false;
-  return {group:g,material:mat,height:.31,animate(dt,speed,pitch,roll){
-    for(const w of wheels)w.rotation.x+=speed*dt/.29;
-    body.rotation.x=pitch;body.rotation.z=roll;
-  }};
 }
 function makeBus(dir) {
   const mat=material(), g=new THREE.Group(), body=new THREE.Group(), P=builder(mat);
@@ -212,7 +174,7 @@ export function createSaariTraffic(scene,world,data,{lite=false}={}) {
     const speed=6.6; // approx. 24 km/h on the local frontage
     const cycle=routes.road.length/speed+4;
     for(const dir of [-1,1])for(let i=0;i<(lite?1:2);i++)
-      add(routes.road,dir,1.55,speed,cycle*(i/2+(dir===1?.26:.12)),makeCar(['#9b3b38','#d2d7dd','#395d83','#63774c'][(dir===1?2:0)+i]),true);
+      add(routes.road,dir,1.55,speed,cycle*(i/2+(dir===1?.26:.12)),makeMovingCar(['#9b3b38','#d2d7dd','#395d83','#63774c'][(dir===1?2:0)+i],CAR_STYLES[((dir===1?2:0)+i)%CAR_STYLES.length]),true);
     // A quarter-cycle gap keeps buses separated from cars on both lanes.
     for(const dir of [-1,1])
       add(routes.road,dir,1.55,speed,cycle*(dir===1?.51:.37),makeBus(dir));

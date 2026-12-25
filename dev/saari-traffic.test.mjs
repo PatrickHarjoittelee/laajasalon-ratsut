@@ -118,3 +118,46 @@ test('mapped pedestrian and cyclist topple, stay on the route while down and rec
     assert.ok(Math.hypot(actor.group.position.x-p.x,actor.group.position.z-p.z)>.15);
   }
 });
+
+test('all car profiles are recognizable and preserve supported dimensions, including actual roofs',async()=>{
+  const {CAR_STYLES,parkingStyle,parkingGeometries,makeMovingCar}=await import('../js/car-models.js');
+  const {Box3,Vector3}=await import('three');
+  const {createContacts,carLanding}=await import('../js/traffic-contact.mjs');
+  const heights=[],rearRoofs=[];
+  assert.deepEqual([0,1,2].map(parkingStyle),CAR_STYLES);
+  function combinedBounds(geos){
+    const box=new Box3();
+    for(const g of geos){assert.ok(g.index.count<2600);assert.ok(g.attributes.position.array.every(Number.isFinite));box.union(g.boundingBox);}
+    return box;
+  }
+  for(const type of CAR_STYLES){
+    const parked=parkingGeometries(type),parkingBounds=combinedBounds(parked);
+    const moving=makeMovingCar('#8d443a',type),g=moving.group;g.visible=true;g.updateWorldMatrix(true,true);
+    const movingBounds=new Box3().setFromObject(g,true);
+    for(const b of [parkingBounds,movingBounds]){
+      assert.ok(Math.abs(b.min.y)<1e-5,'tyres on ground');
+      assert.ok(b.max.x<1.01 && b.min.x> -1.01 && b.max.z<2.11 && b.min.z> -2.11,'visual envelope');
+      assert.ok(Math.abs(b.max.y-g.userData.carRoofHeight)<1e-5,'roof at metadata height');
+    }
+    heights.push(g.userData.carRoofHeight);
+    const p=parked[0].attributes.position;let rear=0;
+    for(let i=0;i<p.count;i++)if(p.getZ(i)<-1.42)rear=Math.max(rear,p.getY(i));
+    rearRoofs.push(rear);
+    const car={kind:'car',group:g,material:moving.material};
+    const detect=createContacts(),h={x:0,n:0,h:0,ground:0,scale:1,y:0,vy:0};
+    assert.equal(detect(h,{actors:[car]}).crash,'Auto');
+    const falling={...h,y:g.userData.carRoofHeight-.07,vy:-2};
+    assert.ok(carLanding(falling,detect(falling,{actors:[car]}).roof,0));
+    assert.equal(falling.y,g.userData.carRoofHeight);
+    assert.equal(detect({...h,y:g.userData.carRoofHeight+.2},{actors:[car]}).roof,null);
+    const wheels=g.children[0].children.slice(1);
+    assert.equal(wheels.length,4);
+    moving.animate(.1,6.6,0,0);
+    assert.ok(wheels.every(w=>w.rotation.x>0));
+  }
+  assert.ok(heights[0]<heights[1]&&heights[1]<heights[2]);
+  assert.ok(rearRoofs[1]>rearRoofs[0]+.35,'wagon has full-length glazing/roof rather than sedan trunk');
+  const world={onLand:()=>true,roadHeightAt:()=>0};
+  const traffic=createSaariTraffic(new Scene(),world,data);
+  assert.deepEqual([...new Set(traffic.actors.filter(a=>a.car).map(a=>a.group.userData.carStyle))].sort(),[...CAR_STYLES].sort());
+});

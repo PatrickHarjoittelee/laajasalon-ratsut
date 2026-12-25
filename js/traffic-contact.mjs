@@ -7,7 +7,8 @@ const bounds = {
 // Three overlapping circles along the horse, transformed to each vehicle's
 // axes. Use actual track/road elevation to separate bridges from roads below.
 export function overlaps(h,group,kind,margin=0) {
-  const [w,l,height]=bounds[kind], p=group.position, yaw=group.rotation.y;
+  const [w,l,defaultHeight]=bounds[kind], p=group.position, yaw=group.rotation.y;
+  const height=kind==='car'?carRoofHeight(group):defaultHeight;
   const dx=h.x-p.x, dz=-h.n-p.z;
   if (Math.abs(dx)>8 || Math.abs(dz)>8 || h.ground+h.y+1.9*h.scale<p.y ||
       h.ground+h.y>p.y+height+(kind==='car' ? .08 : 0)) return false;
@@ -91,11 +92,16 @@ export function chargeFine(state,count) {
   return amount;
 }
 
+// Older/synthetic cars retain their existing height. Actual car variants
+// carry the designed roof height so landing does not hover above a sedan or
+// sink inside an SUV.
+const carRoofHeight=group=>group.userData?.carRoofHeight??bounds.car[2];
+
 // The roof supports a descending jump. Lift a rising jump clear of the body,
 // without adding the full car height to the normal jump arc.
 export function carLanding(player,roof,ground) {
   if(!roof) return false;
-  const top=roof.position.y+1.53-ground;
+  const top=roof.position.y+carRoofHeight(roof)-ground;
   if(player.y>top) return false;
   player.y=top;
   if(player.vy>0) {

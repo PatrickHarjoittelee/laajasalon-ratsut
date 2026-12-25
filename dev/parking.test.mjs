@@ -45,7 +45,7 @@ test('parked car models use bounded instances, tile culling and grass clearance'
  assert.ok(plan.spots.length);
  const instanceMeshes=scene.children.filter(m=>m.isInstancedMesh);
  assert.equal(instanceMeshes.reduce((n,m)=>n+m.count,0),plan.spots.length*2);
- assert.ok(instanceMeshes.length<=4&&instanceMeshes.every(m=>m.userData.tiles==='near'&&m.geometry.index.count<2400));
+ assert.ok(instanceMeshes.length<=6&&instanceMeshes.every(m=>m.userData.tiles==='near'&&m.geometry.index.count<2600));
  for(const p of plan.spots){assert.equal(w.flora.grassAt(p.x,p.n),null);assert.equal(w.flora.free(p.x,p.n),false);}
  assert.ok(w.flora.free(0,0));assert.ok(w.flora.grassAt(0,0));
  const tiles=splitIntoTiles(scene);tiles.update(100000,100000,100);
