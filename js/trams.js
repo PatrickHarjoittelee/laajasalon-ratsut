@@ -21,20 +21,40 @@ function surfaceMesh(scene,positions,material,name){
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.computeVertexNormals();
   const o=new THREE.Mesh(g,material);o.name=name;o.userData.tiles='view';o.receiveShadow=true;scene.add(o);
 }
+const bodyPaint=new THREE.MeshLambertMaterial({vertexColors:true});
 function tramPart(index,line){
   const group=new THREE.Group(), end=index===0||index===4, len=6.4;
   group.add(box(2.42,0.64,len,green,0,0.74),box(2.42,1.66,len,end?white:cream,0,1.88),box(2.4,0.26,len,roof,0,2.85));
   for (const x of [-1.22,1.22]) {
     for(const z of [-2.2,-0.65,0.9,2.42]) group.add(box(0.055,0.94,1.18,windowMat,x,1.93,z));
     group.add(box(0.068,0.62,0.1,black,x,0.74,0));
+    // Window reflections, lower sill and high-contrast accessible doors.
+    for(const z of [-2.2,-.65,.9,2.42])group.add(box(.03,.13,1.16,roof,x*1.017,2.32,z));
+    group.add(box(.05,.085,6.38,cream,x,1.15),box(.06,.13,6.36,black,x,.47));
+    for(const z of [.46,1.14]){
+      group.add(box(.08,1.99,.64,green,x,1.43,z),box(.04,1.05,.51,windowMat,x*1.03,1.8,z));
+      group.add(box(.035,.07,.53,cream,x*1.034,.61,z));
+    }
     // Distinct double-door outline.
     group.add(box(0.03,1.72,0.065,black,x,1.55,0.1),box(0.03,1.72,0.065,black,x,1.55,1.5));
   }
   for(const z of [-2.05,2.05]) group.add(box(1.76,0.36,0.66,black,0,0.31,z));
+  if(index!==2){
+    group.add(box(1.65,.18,2.22,roof,0,3.04));
+    for(let i=0;i<5;i++)group.add(box(1.37,.045,.105,black,0,3.143,-.69+.34*i));
+  }
+  if(index!==4)group.add(box(2.28,2.48,.35,black,0,1.67,-3.35));
   if(end){
     const s=index===0?1:-1,z=s*3.22;
     group.add(box(2.04,1.0,0.12,windowMat,0,2,z),box(2.3,0.30,0.16,green,0,0.81,z));
     for (const x of [-0.76,0.76]) group.add(box(0.27,0.16,0.13,index===0?frontLight:tailLight,x,1.03,z+s*0.06));
+    group.add(box(2.23,.12,.17,cream,0,1.34,z),box(1.69,.13,.2,black,0,.53,z));
+    for(const side of [-1,1]){
+      const wiper=box(.68,.036,.035,black,.47*side,1.67,z+s*.082);
+      wiper.rotation.z=.32*side;
+      group.add(wiper,box(.105,.54,.15,green,side*1.108,1.81,z),
+        box(.45,.055,.15,index===0?frontLight:tailLight,side*.77,1.18,z+s*.062));
+    }
     const canvas=document.createElement('canvas');canvas.width=128;canvas.height=64;
     const ctx=canvas.getContext('2d');ctx.fillStyle='#182328';ctx.fillRect(0,0,128,64);ctx.fillStyle='#ffd964';ctx.font='bold 54px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(String(line),64,35);
     const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
@@ -47,19 +67,25 @@ function tramPart(index,line){
     for(let s of [-1,1]){const p=box(0.075,0.09,1.55,black,s*0.25,3.58);p.rotation.x=s*0.65;group.add(p);}
     group.add(box(1.18,0.08,0.16,black,0,4.12));
   }
-  // Merge materials within each articulated body: 6–8 draws per car instead of dozens.
+  // One draw for the shell, separate unlit lamps and destination signs.
   const meshes=new Map();
   for(const obj of [...group.children]){
     if(obj.geometry.type==='PlaneGeometry')continue;
     obj.updateMatrix();
     const g=obj.geometry.clone().applyMatrix4(obj.matrix);
-    if(!meshes.has(obj.material))meshes.set(obj.material,[]);
-    meshes.get(obj.material).push(g);group.remove(obj);
+    const material=obj.material.isMeshLambertMaterial?bodyPaint:obj.material;
+    if(material===bodyPaint){
+      const colors=new Float32Array(g.attributes.position.count*3);
+      for(let i=0;i<colors.length;i+=3)obj.material.color.toArray(colors,i);
+      g.setAttribute('color',new THREE.BufferAttribute(colors,3));
+    }
+    if(!meshes.has(material))meshes.set(material,[]);
+    meshes.get(material).push(g);group.remove(obj);
   }
   for(const [m,gs] of meshes){const geometry=mergeGeometries(gs,false);group.add(new THREE.Mesh(geometry,m));gs.forEach(g=>g.dispose());}
   return group;
 }
-export function createTrams(scene,world,enabled=true){
+export function createTrams(scene,world,enabled=true,spacing=Infinity){
   if(!enabled)return {update(){}};
   const tracks=TRAM_ROUTES.map(route=>{
     const nodes=route.latLon.map(([lat,lon])=>project(lat,lon));
@@ -134,6 +160,15 @@ export function createTrams(scene,world,enabled=true){
     const parts=Array.from({length:5},(_,j)=>tramPart(j,track.line));
     root.add(...parts);scene.add(root);return {root,parts,track,d:track.length*(0.24+0.14*i)};
   });
+  // Reuse the same geometry, textures and line signs for following runs.
+  if(Number.isFinite(spacing)&&spacing>0)for(const v of [...vehicles]){
+    const cycle=v.track.length+90,count=Math.ceil(cycle/Math.max(400,spacing));
+    for(let i=1;i<count;i++){
+      const root=v.root.clone();
+      scene.add(root);
+      vehicles.push({root,parts:root.children,track:v.track,d:(v.d+cycle*i/count)%cycle});
+    }
+  }
   function update(dt,at){
     for(const v of vehicles){
       v.d=(v.d+Math.min(0.1,Math.max(0,dt))*8.5)%(v.track.length+90);
