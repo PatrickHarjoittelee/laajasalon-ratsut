@@ -363,12 +363,12 @@ export async function loadData(setStatus, options = {}) {
   return appendWest(east,await loadWestMap());
 }
 // Korkeusmalli (data/elevation.bin, tools/bake-elevation.py): 10 m ruudukko, desimetrejä. Puuttuessa maasto on tasainen.
-export async function loadElevation() {
+export async function loadElevation(west) {
   try {
     const m = await (await fetch('data/elevation.json', { cache: 'no-cache' })).json();
     const buf = await (await fetch('data/elevation.bin', { cache: 'no-cache' })).arrayBuffer();
     const vals = new Int16Array(buf);
     if (vals.length !== m.w * m.h) return null;
-    return extendElevation({ minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, land: m.land, vals }, await loadWestMap());
+    return extendElevation({ minX: m.minX, minN: m.minN, step: m.step, w: m.w, h: m.h, unit: m.unit, land: m.land, vals }, west || await loadWestMap());
   } catch { return null; }
 }

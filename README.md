@@ -189,3 +189,11 @@ service workeria. Sulje muut peli-ikkunat ennen uuden avaamista.
 Korkeasaaren kuudessa eläintalossa voi katsella eläimiä lasin läpi. Lähesty pitkää ikkunaseinää ja paina E tai puhelimen toimintopainiketta. Sama painike tai liikkuminen lopettaa katselun.
 
 Apinatarhan ovi jäi lukitsematta! Tehtävä alkaa saarella automaattisesti. Minikartan keltainen viiva näyttää suunnan lähimmälle karkulaiselle. Ota yksi apina selkään toimintopainikkeella ja seuraa viivaa apinatarhan ovelle. Palauta apina samalla painikkeella. Jokaisesta palautuksesta saa 100 pelieuroa, yhteensä 1 500. Edistyminen näkyy tehtäväkirjassa ja tallentuu peliin.
+
+### Kartta-alueiden valinta
+
+Aloitusruudussa kaikki seitsemän pelialuetta ovat valmiiksi valittuina. Lähtöalue pysyy mukana. Jos poistat rastin, alueen talojen 3D-mallit, valaisimet ja istutukset rakennetaan vasta sinne mentäessä. Tiet, maasto, rakennusten pohjat, liikenne ja matkakohteet ovat yhteisiä. Aluerajat ovat pelin omia.
+
+Iso kartta aukeaa pelaajan kohdalta. Lyhyemmän sivun reunaan on noin kilometri. Harmaiden alueiden nuolimerkkejä voi painaa pikamatkaa varten. Alue latautuu myös ratsastamalla tai kävelemällä rajan yli ja säilyy muistissa pelikerran ajan.
+
+Päivitä osittaisen kartan aineisto komennolla `node tools/regions.mjs` karttalähteiden muuttuessa ja lisää kaikki `data/regions/`-tiedostot samaan julkaisuun. Täysi kartta käyttää alkuperäisiä lähteitä suoraan.
