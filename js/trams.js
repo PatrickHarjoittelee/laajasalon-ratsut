@@ -1,3 +1,4 @@
+import {boulevard,onBoulevard,trackLayer} from './boulevard.js';
 import * as THREE from 'three';
 import {project,WORLD} from './geo.js';
 import {TRAM_ROUTES} from './tram-routes.mjs';
@@ -98,12 +99,13 @@ export function createTrams(scene,world,enabled=true,spacing=Infinity){
     const a=t.samples[i-1],b=t.samples[i];
     const id=[tag(a),tag(b)].sort().join(';');
     if(seen.has(id))continue;seen.add(id);
-    ribbonInto(bed,a,b,0,2.55,-0.07);
+    const inset=Number(t.line)===12&&onBoulevard(a)&&onBoulevard(b);
+    if(!inset)ribbonInto(bed,a,b,0,2.55,-0.07);
     for(const offset of [-0.5,0.5]){
       // Dark rail flangeway, clean bright head above it. More legible at
       // phone resolution than a thin grey band on grey asphalt.
-      ribbonInto(grooves,a,b,offset,0.25,-0.025);
-      ribbonInto(rails,a,b,offset,0.13,0.035);
+      ribbonInto(grooves,a,b,offset,0.25,inset?.005:-.025);
+      ribbonInto(rails,a,b,offset,0.13,inset?.018:.035);
     }
     if(a.raised&&b.raised){
       ribbonInto(bridge,a,b,0,3.2,-0.21);
@@ -126,6 +128,8 @@ export function createTrams(scene,world,enabled=true,spacing=Infinity){
     }
     for(const p of [a,b]){const k=Math.floor(p.x/8)+','+Math.floor(p.n/8);if(!cells.has(k))cells.set(k,[]);cells.get(k).push(p);}
   }
+  boulevard(scene,tracks,ribbonInto,grooves,rails);
+  trackLayer(bedMat,0);trackLayer(grooveMat,1);trackLayer(railMat,2);
   surfaceMesh(scene,bed,bedMat,'Raitiotien pohja');surfaceMesh(scene,grooves,grooveMat,'Raitiokiskojen urat');surfaceMesh(scene,rails,railMat,'Raitiokiskot');surfaceMesh(scene,bridge,bridgeMat,'Raitiotiesilta');
   surfaceMesh(scene,bridgeSides,bridgeMat,'Raitiotiesillan reunat');
   surfaceMesh(scene,wire,black,'Raitiotien ajolangat');
