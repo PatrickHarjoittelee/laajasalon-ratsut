@@ -183,3 +183,9 @@ voi myös kytkeä selaimen koko näytön päälle ja pois tuetuissa selaimissa.
 Peli käyttää samaa URL-osoitetta ja tallennustapaa kuin selaimessa; se
 tarvitsee edelleen verkkoyhteyden eikä lisää päivityksiä välimuistiin lukitsevaa
 service workeria. Sulje muut peli-ikkunat ennen uuden avaamista.
+
+### Korkeasaaren karkulaiset
+
+Korkeasaaren kuudessa eläintalossa voi katsella eläimiä lasin läpi. Lähesty pitkää ikkunaseinää ja paina E tai puhelimen toimintopainiketta. Sama painike tai liikkuminen lopettaa katselun.
+
+Apinatarhan ovi jäi lukitsematta! Tehtävä alkaa saarella automaattisesti. Minikartan keltainen viiva näyttää suunnan lähimmälle karkulaiselle. Ota yksi apina selkään toimintopainikkeella ja seuraa viivaa apinatarhan ovelle. Palauta apina samalla painikkeella. Jokaisesta palautuksesta saa 100 pelieuroa, yhteensä 1 500. Edistyminen näkyy tehtäväkirjassa ja tallentuu peliin.

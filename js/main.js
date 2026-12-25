@@ -37,7 +37,8 @@ import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscre
 import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
 import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
 
-let zooVisit = null;
+import { createZoo } from './zoo.js';
+let zooVisit = null, animals = null, zooIntro = false;
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
@@ -604,13 +605,23 @@ function questMenu(filter = 'find') {
       label: `${S.quests.active === q.id ? '📌 ' : ''}${q.title}`, note: questStatus(q) || `Palkinto ${q.reward} 🪙`,
       run: () => questDetails(q),
     }));
+  if (animals && ['find','deliver'].includes(filter)) items.unshift({
+    label: '🐒 Korkeasaaren karkulaiset · '+animals.quest.count+'/15',
+    note: animals.quest.carrying ? 'Yksi selässä · vie apinatarhan ovelle' : '100 € jokaisesta palautuksesta',
+    run: () => openMenu(() => ({
+      title: 'Korkeasaaren karkulaiset',
+      sub: animals.quest.count===15 ? 'Kaikki 15 kotona! Ovi on lukittu.' :
+        'Apinatarhan ovi jäi lukitsematta! Seuraa saarella minikartan keltaista viivaa. Nosta yksi apina selkään toimintopainikkeella (E) ja palauta se samalla painikkeella tarhan ovelle. Saat 100 € per apina.',
+      items: [{label:'Takaisin',run:()=>questMenu(filter)},{label:'Sulje',run:closeMenu}],
+    })),
+  });
   if (filter === 'inventory' && !items.length) {
     const hint = document.createElement('p');
     hint.textContent = 'Tänne kertyvät löytötehtävistä itselle saadut esineet.';
     tabsNode.append(hint);
   }
   openMenu(() => ({
-    title: '📒 Tehtäväkirja', sub: `${done}/${QUESTS.length} valmiina · sinulla on ${Math.floor(S.coins)} 🪙`, node: tabsNode,
+    title: '📒 Tehtäväkirja', sub: `${done+Number(animals?.quest.count===15)}/${QUESTS.length+Number(!!animals)} valmiina · sinulla on ${Math.floor(S.coins)} 🪙`, node: tabsNode,
     items: [...items, { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje tehtäväkirja', run: closeMenu }],
   }));
 }
@@ -1234,6 +1245,12 @@ function interact() {
     return;
   }
   const zoo = zooGateAction(); if (zoo) return zoo.run();
+  const rescue = animals?.action(player);
+  if (rescue) {
+    const message = rescue.run();
+    if (message) { save(); refreshHud(); toast(message); }
+    return;
+  }
   const home = homeAction();
   if (home) return home.run?.();
   const task = questInteraction();
@@ -2061,6 +2078,7 @@ function updateCamera(dt) {
   const cy = Math.max(camGround + (foot ? 2.0 : 2.6) + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
   camera.lookAt(tx, camGround + (foot ? 1.25 : 2.2) + player.y * 0.5, tz);
+  animals?.view(camera,player);
   const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
   skyDome.position.copy(camera.position);
@@ -2091,7 +2109,7 @@ function updatePois(dt) {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  const task = questInteraction(), home = zooGateAction() || homeAction(), mall=saariAction();
+  const task = questInteraction(), home = zooGateAction() || animals?.action(player) || homeAction(), mall=saariAction();
   if (S.recovery && !menuBuild) {
     el.textContent = recoveryHint();
     el.style.display = 'block';
@@ -2148,8 +2166,9 @@ function drawMini() {
   for (const s of shoes) if (s.group.visible) { const [x, y] = pt(s.x, s.n); c.fillRect(x - 1.5, y - 1.5, 3 / miniZoom + 1, 3 / miniZoom + 1); }
   c.fillStyle = '#5ad06a';
   for (const f of friends) { const [x, y] = pt(f.x, f.n); c.beginPath(); c.arc(x, y, 3 / miniZoom, 0, 7); c.fill(); }
-  if (S.recovery && foot) {
-    const goal=foot.leading ? nearestCare(pois,foot)?.place : foot;
+  const monkeyGoal = !S.recovery && animals?.target(player);
+  if (monkeyGoal || (S.recovery && foot)) {
+    const goal=monkeyGoal || (foot.leading ? nearestCare(pois,foot)?.place : foot);
     if (goal) {
       const [x,y]=pt(goal.x,goal.n);
       const k=Math.min(1,(W/2-12)/(miniZoom*(Math.hypot(x,y)||1)));
@@ -2377,7 +2396,14 @@ function loop(now) {
   world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
-    updatePlayer(dt); updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
+    updatePlayer(dt);
+    animals?.update(trafficDt,player,(foot?.figure || horse).group);
+    if (!zooIntro && !menuBuild && !S.recovery && animals?.target(player)) {
+      zooIntro = true;
+      toast(animals.quest.carrying ? 'Vie apina tarhalle · seuraa keltaista viivaa' :
+        'Apinatarhan ovi jäi auki! Seuraa keltaista viivaa ja ota apina selkään (E). Palautus +100 €');
+    }
+    updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     world.saariMall?.update(dt,player,eyeOnGround(),foot?.tiedSaari?horse.leadRing(ropeRing):null);
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
@@ -2417,6 +2443,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     dogWalkers = createDogWalkers(scene, world, data, {lite: isTouch});
     placePois(); placeShoes(); placeHome();
     zooVisit = data.demo ? null : makeZooVisit(world);
+    if (zooVisit) animals = createZoo(scene,world,zooVisit,S,makeLabel);
     if (zooVisit) addPoi('zoo-gate', 'Korkeasaaren portti', zooVisit.gate.x, zooVisit.gate.n,
       makeBeacon('#d6a049'), { emoji: '🎟️', color: '#d6a049', key: 'zoo-gate', r: 16 });
     questSpots = placeQuestItems(pois, world);
@@ -2439,7 +2466,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);
