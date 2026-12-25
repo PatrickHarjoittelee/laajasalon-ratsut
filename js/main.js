@@ -26,7 +26,7 @@ import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
 import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
-import { regions, district, localScale, regionLoader } from './regions.mjs';
+import { regions, district, localScale, regionLoader, approachLoader, buildingBatches } from './regions.mjs';
 import { chooseRegions, readBase, readPack, shadeMap } from './region-ui.js';
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
@@ -723,24 +723,48 @@ function clearingsForPlants() {
 }
 
 const activeAreas=new Set(), layers=[];
-let mapBase=null, loadingArea=false, retryAfter=0;
+let mapBase=null, loadingArea=false;
 function missing(x,n){
   if(!data?.regional || activeAreas.size===regions.length)return null;
   const r=district(x,n);
   return r&&!activeAreas.has(r.id)?r:null;
 }
-function installArea(part){
-  const group=new THREE.Group();
+function validateArea(part){
   if(part.revision!==data.revision)throw Error('Kartta on päivittynyt. Käynnistä peli uudelleen.');
+}
+function installArea(part){
+  validateArea(part);
+  const group=new THREE.Group();
   world.addDistrict(group,part);
+  finishArea(part,group,splitIntoTiles(group));
+}
+function finishArea(part,group,chunks){
   const planting={trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
   const plants=createFlora(group,planting,part.city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
-  const chunks=splitIntoTiles(group);
   layers.push({plants,chunks});
   scene.add(group);
   mapBase=null;
 }
-const ensureArea=regionLoader(activeAreas,readPack,installArea);
+const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+async function buildOnApproach(part){
+  validateArea(part);
+  const group=new THREE.Group(), chunks=[];
+  for(const batch of buildingBatches(part,data.buildings)){
+    await nextFrame();
+    const cell=new THREE.Group();
+    world.addDistrict(cell,batch);
+    chunks.push(splitIntoTiles(cell));
+    group.add(cell);
+  }
+  await nextFrame();
+  finishArea(part,group,{update:(...args)=>chunks.forEach(c=>c.update(...args))});
+}
+const ensureArea=regionLoader(activeAreas,readPack,buildOnApproach);
+const prefetchNearby=approachLoader(activeAreas,ensureArea,(err,r)=>{
+  console.warn(r.name,err);
+  if(!loadingArea && missing(player.x,player.n)===r)
+    toast(err.message.startsWith('Kartta on')?err.message:'Alueen lataus viivästyi. Yritetään uudelleen.');
+});
 async function loadArea(r,after){
   if(loadingArea)return;
   loadingArea=true;
@@ -753,7 +777,6 @@ async function loadArea(r,after){
     after?.();
   } catch(err){
     console.warn(err);
-    retryAfter=performance.now()+8000;
     toast(err.message.startsWith('Kartta on')?err.message:'Lataus epäonnistui. Yritä uudelleen. Matkaa ei veloitettu.');
   } finally {
     screen.style.display='none';
@@ -2460,14 +2483,8 @@ function loop(now) {
   world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
-    const previous=data.regional && activeAreas.size<regions.length?{x:player.x,n:player.n}:null;
     updatePlayer(dt);
-    const entering=missing(player.x,player.n);
-    if(entering){
-      Object.assign(player,previous,{v:0});
-      if(now>retryAfter)void loadArea(entering);
-      return;
-    }
+    if(data.regional && activeAreas.size<regions.length)prefetchNearby(player.x,player.n,now);
     animals?.update(trafficDt,player,(foot?.figure || horse).group);
     if (!zooIntro && !menuBuild && !S.recovery && animals?.target(player)) {
       zooIntro = true;
