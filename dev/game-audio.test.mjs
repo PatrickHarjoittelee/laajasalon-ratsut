@@ -30,7 +30,7 @@ test('soundless browsers can play and changing audio settings does not allocate 
   game.sample(.02, () => { throw new Error('no shore lookups if muted'); }, 5, {count: 1});
 });
 
-test('hard-contact thump plays exactly one trimmed existing sample and respects effects mute', async () => {
+test('distinct collision cues work before hoof download, reuse buffers and respect mute', async () => {
   const starts=[],recording={name:'existing hoof recording'},fetched=[];
   const oldFetch=globalThis.fetch;
   class Node {
@@ -57,19 +57,32 @@ test('hard-contact thump plays exactly one trimmed existing sample and respects 
     game.setSettings({musicOn:false});
     assert.equal(game.impact(),false);
     await game.unlock();
-    assert.equal(game.impact(),false,'no synthesis if sample is not yet available');
+    assert.equal(game.impact('person'),true);
     assert.deepEqual(fetched,['assets/kaviot.wav']);
+    assert.equal(game.impact('vehicle'),true);
+    assert.equal(starts.length,2);
+    const [person,vehicle]=starts.map(s=>s.buffer.getChannelData(0));
+    assert.equal(person.length,16800);
+    assert.equal(vehicle.length,21600);
+    for(const cue of [person,vehicle]){
+      assert.ok(cue.every(x=>Number.isFinite(x)&&Math.abs(x)<1));
+      assert.ok(Math.abs(cue[0])<.001&&Math.abs(cue.at(-1))<.001);
+      assert.ok(cue.slice(0,1200).some(x=>Math.abs(x)>.2));
+    }
+    assert.ok(person.slice(6000,10000).some(x=>Math.abs(x)>.2),'voiced glide follows the thump');
     finishLoad({ok:true,arrayBuffer:async()=>new ArrayBuffer(0)});
     await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(game.impact(),true);
-    assert.equal(starts.length,1);assert.equal(starts[0].buffer,recording);
-    assert.equal(starts[0].args[2],.14);assert.ok(starts[0].args[1]>=0&&starts[0].args[1]<1.68);
-    assert.ok(starts[0].rate<.7);
-    game.setSettings({musicOn:false,effectsOn:false});
-    assert.equal(game.impact(),false);assert.equal(starts.length,1);
-    game.setSettings({musicOn:false,effects:0});
-    assert.equal(game.impact(),false);
-    game.setSettings({musicOn:false,effects:1});game.setVisible(false);
-    assert.equal(game.impact(),false);assert.equal(starts.length,1);
+    assert.equal(game.impact('person'),true);
+    assert.equal(starts[2].buffer,starts[0].buffer);
+    for(const kind of ['person','vehicle']){
+      game.setSettings({musicOn:false,effectsOn:false});
+      assert.equal(game.impact(kind),false);
+      game.setSettings({musicOn:false,effects:0});
+      assert.equal(game.impact(kind),false);
+      game.setSettings({musicOn:false,effects:1});game.setVisible(false);
+      assert.equal(game.impact(kind),false);
+      game.setVisible(true);
+    }
+    assert.equal(starts.length,3);
   } finally {globalThis.fetch=oldFetch;}
 });
