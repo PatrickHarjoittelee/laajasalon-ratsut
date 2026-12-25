@@ -187,6 +187,13 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
   }
   return {
     unlock,
+    // Reuse a single existing recorded hoof sample as a softened thump.
+    // No synthetic fallback or new audio asset.
+    impact() {
+      if (!visible || ctx?.state !== 'running' || !settings.effectsOn || !settings.effects || !recording) return false;
+      recordedHoof(ctx.currentTime+.005,.65,true,'grass',fx);
+      return true;
+    },
     setSettings(value) { settings = soundSettings(value); levels(); if (!settings.effectsOn || !settings.effects) setHooves(false); },
     setVisible(value) { visible = value; levels(); if (!value) { setHooves(false); surfOff(); } environmentT = 0; },
     sample(dt, distanceToSea, speed, contact, surface = () => 'grass', moving = speed > .4) {

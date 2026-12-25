@@ -23,24 +23,61 @@ export function overlaps(h,group,kind,margin=0) {
   return false;
 }
 
+// A horse's full walk is 3 m/s; even ordinary human running / slow leading
+// should be forgiven. Check speed in metres/sec, not the selected gait.
+export const HARD_IMPACT_SPEED = 5;
+// Use the movement the collision system actually accepted. Capping by the
+// current velocity also excludes teleports, roof transport and repositioning.
+export function impactSpeed(h, x, n, dt) {
+  if (!(dt>0) || !Number.isFinite(h.v)) return 0;
+  const moved=Math.hypot(h.x-x,h.n-n);
+  if(!Number.isFinite(moved)||moved>Math.abs(h.v)*dt+.25)return 0;
+  return Math.min(Math.abs(h.v),moved/dt);
+}
+
+// At gallop a thin actor can pass between adjacent frame positions. Check
+// the accepted short movement too, without changing vehicle roof/crash rules.
+function struck(h,a) {
+  if(overlaps(h,a.group,a.kind))return true;
+  const d=Math.hypot(h.x-h.prevX,h.n-h.prevN);
+  if(!(d>0&&d<=Math.abs(h.speed??0)*.05+.25))return false;
+  const steps=Math.ceil(d/.22);
+  for(let i=0;i<steps;i++) {
+    const t=i/steps;
+    if(overlaps({...h,x:h.prevX+(h.x-h.prevX)*t,n:h.prevN+(h.n-h.prevN)*t},a.group,a.kind))return true;
+  }
+  return false;
+}
+
 export function createContacts() {
-  let touching=new Set();
+  let touching=new Map();
   return function detect(h,traffic,trams,dogWalkers) {
-    const now=new Set(), fines=[];
+    const now=new Map(), fines=[];
     let crash=null, roof=null;
     for(const tram of trams?.vehicles || []) {
       if(tram.root.visible && tram.parts.some(part=>overlaps(h,part,'tram'))) crash='Raitiovaunu';
     }
     for(const actors of [traffic?.actors, dogWalkers?.actors]) for(const a of actors || []) {
       const {kind,group}=a;
-      if(!group.visible || a.material.opacity<.45 || !overlaps(h,group,kind,touching.has(a) ? .18 : 0)) continue;
+      const previous=touching.get(a);
+      if(!group.visible || a.material.opacity<.45) continue;
+      const vulnerable=kind==='pedestrian'||kind==='bike';
+      const hard=vulnerable&&Math.abs(h.speed??0)>=HARD_IMPACT_SPEED&&struck(h,a);
+      if(!hard&&!overlaps(h,group,kind,touching.has(a) ? .18 : 0))continue;
       if(kind==='bus') crash='Bussi';
       else if(kind==='car') {
         if(h.y<=.03 && h.vy<=0) crash ||= 'Auto';
         else roof=group;
       } else {
-        now.add(a);
-        if(!touching.has(a)) fines.push(kind);
+        // A gentle touch may turn into a harder push, but the margin only
+        // keeps a contact latched: it never qualifies an impact on its own.
+        let fined=previous===true || !!a.fall;
+        if(!fined && hard) {
+          fined=true;
+          fines.push(kind);
+          a.knockDown?.(h);
+        }
+        now.set(a,fined);
       }
     }
     touching=now;

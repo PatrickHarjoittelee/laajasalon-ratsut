@@ -40,8 +40,15 @@ test('mobile dog walking models move on supported paths, leash stays attached, c
     actor.leash.updateMatrixWorld(true);const ends=[new Vector3(0,-.5,0),new Vector3(0,.5,0)].map(p=>actor.leash.localToWorld(p));
     assert(ends.some(q=>q.distanceTo(p)<1.4));assert(ends.some(q=>q.distanceTo(d)<1.4));
   }
-  const detect=createContacts();const pos=a.group.position;const h={x:pos.x,n:-pos.z,h:a.group.rotation.y,scale:1,ground:pos.y,y:0,vy:0};
+  const detect=createContacts();const pos=a.group.position;const h={x:pos.x,n:-pos.z,h:a.group.rotation.y,scale:1,ground:pos.y,y:0,vy:0,speed:7.5};
   assert.deepEqual(detect(h,walkers,null).fines,['pedestrian']);assert.deepEqual(detect(h,walkers,null).fines,[]);
+  assert.ok(a.fall);const fallenPos=a.group.position.clone(),dogPosition=a.dog.position.clone();
+  for(let j=0;j<12;j++)walkers.update(.05,viewer);
+  assert.ok(Math.abs(a.group.rotation.z)>1.3);assert.ok(Math.abs(a.group.position.x-fallenPos.x)<1e-8);
+  assert.ok(a.dog.position.distanceTo(dogPosition)<1e-8);assert.equal(a.dog.rotation.z,0);
+  assert.ok(a.leash.visible&&a.leash.scale.y>0&&a.leash.scale.y<3.2);
+  for(let j=0;j<35;j++)walkers.update(.05,viewer);
+  assert.equal(a.fall,null);assert.equal(a.group.rotation.z,0);
   walkers.update(.05,{x:9999,n:9999});assert(walkers.actors.every(a=>!a.group.visible&&!a.dog.visible&&!a.leash.visible));
   assert.equal(createDogWalkers(new Scene(),world,{demo:true,roads:fixture.roads}).actors.length,0);
 });

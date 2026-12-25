@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createContacts,carLanding,beginRecovery,nearestCare,careReady,recover,chargeFine} from '../js/traffic-contact.mjs';
+import {createContacts,impactSpeed,HARD_IMPACT_SPEED,carLanding,beginRecovery,nearestCare,careReady,recover,chargeFine} from '../js/traffic-contact.mjs';
 
-const horse={x:0,n:0,h:0,y:0,vy:0,scale:1,ground:2};
+const horse={x:0,n:0,h:0,y:0,vy:0,scale:1,ground:2,speed:7.5};
 const group=(x=0,z=0,y=2,yaw=0)=>({visible:true,position:{x,y,z},rotation:{y:yaw}});
 const actor=(kind,g=group())=>({kind,group:g,material:{opacity:1}});
 
@@ -94,4 +94,36 @@ test('dog walker is one pedestrian contact, separate from ordinary traffic',()=>
   assert.deepEqual(detect(horse,traffic,null,dogs).fines,[]);
   walker.group.visible=true;
   assert.deepEqual(detect(horse,traffic,null,dogs).fines,['pedestrian']);
+});
+
+test('walking, a bike arriving at the stationary horse and stopped motion are all fine-free',()=>{
+  const detect=createContacts(),ped=actor('pedestrian'),bike=actor('bike');
+  const actors={actors:[ped,bike]};
+  for(const speed of [0,1.8,3,4.4,4.99,-2.5])
+    assert.deepEqual(detect({...horse,speed},actors).fines,[]);
+  assert.equal(impactSpeed({x:1,n:1,v:7.5},1,1,.05),0);
+  assert.ok(Math.abs(impactSpeed({x:1.15,n:1,v:7.5},1,1,.05)-3)<1e-8);
+  assert.equal(impactSpeed({x:100,n:1,v:7.5},1,1,.05),0,'teleport/reposition is not impact motion');
+  assert.equal(impactSpeed({x:1,n:1,v:5},0,1,0),0);
+});
+test('gentle contact becomes one fine and fall only if accelerated to hard impact',()=>{
+  const detect=createContacts(),ped=actor('pedestrian');
+  let knocks=0;ped.knockDown=()=>{ped.fall={age:0};knocks++;};
+  const scan=(speed,x=0)=>detect({...horse,speed,x},{actors:[ped]});
+  assert.deepEqual(scan(3).fines,[]);
+  assert.deepEqual(scan(HARD_IMPACT_SPEED).fines,['pedestrian']);
+  assert.deepEqual(scan(24).fines,[]);
+  scan(24,5);
+  assert.deepEqual(scan(24).fines,[],'no further fine on a fallen actor');
+  ped.fall=null;
+  assert.deepEqual(scan(24).fines,[],'no extra fine when actor stands up while still touching');
+  scan(24,5);
+  assert.deepEqual(scan(24).fines,['pedestrian']);assert.equal(knocks,2);
+});
+test('swept hard motion cannot tunnel sideways through an actor at low frame rate',()=>{
+  const detect=createContacts(),ped=actor('pedestrian');
+  // Small pony, move transversely from one side to the other in 50ms.
+  const h={...horse,scale:.7,x:.63,prevX:-.63,prevN:0,speed:24};
+  assert.deepEqual(detect(h,{actors:[ped]}).fines,['pedestrian']);
+  assert.deepEqual(detect(h,{actors:[ped]}).fines,[]);
 });

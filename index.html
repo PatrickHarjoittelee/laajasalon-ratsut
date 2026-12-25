@@ -109,18 +109,48 @@
   #bigmap .tools button { width: 46px; height: 46px; border-radius: 12px; border: 0; background: var(--panel); color: #fff; font: 600 20px system-ui; cursor: pointer; }
   #bigmap .legend { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; font-size: 12px; max-width: calc(100vw - 90px); color: var(--dim); }
   #bigmap .legend b { color: var(--txt); font-weight: 600; }
-  #touch { position: fixed; inset: 0; z-index: 7; display: none; pointer-events: none; }
-  #touch .btn { position: absolute; pointer-events: auto; width: 62px; height: 62px; border-radius: 50%; background: #0008; border: 2px solid #fff6; color: #fff; font: 700 15px system-ui; display: flex; align-items: center; justify-content: center; }
-  #stick { position: absolute; left: 22px; bottom: 36px; width: 130px; height: 130px; border-radius: 50%; background: #ffffff18; border: 2px solid #fff4; pointer-events: auto; touch-action: none; }
-  #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: #ffffff66; }
+  /* Kosketuspaneelin loogiset alku-/loppureunat vaihtavat paikkaa,
+     mutta itse ikonit, tekstit ja sauvan koordinaatit eivät peilaudu. */
+  #touch {
+    position: fixed; inset: 0; z-index: 7; display: none; pointer-events: none;
+    direction: ltr;
+    --steer-safe: env(safe-area-inset-left, 0px);
+    --buttons-safe: env(safe-area-inset-right, 0px);
+    --bottom-safe: env(safe-area-inset-bottom, 0px);
+    --steer-size: clamp(100px, 36vw, 130px);
+    --button-size: clamp(52px, 17vw, 62px);
+    --steer-edge: clamp(12px, 5.65vw, 22px);
+    --button-edge: clamp(12px, 5.13vw, 20px);
+    --button-step: calc(var(--button-size) + 14px);
+    --button-row: calc(var(--button-size) + 22px);
+  }
+  #touch[data-steering-side="right"] {
+    direction: rtl;
+    --steer-safe: env(safe-area-inset-right, 0px);
+    --buttons-safe: env(safe-area-inset-left, 0px);
+  }
+  #touch .btn {
+    position: absolute; pointer-events: auto; width: var(--button-size); height: var(--button-size);
+    inset-inline-end: calc(var(--buttons-safe) + var(--button-edge) + var(--shift, 0px));
+    bottom: calc(var(--bottom-safe) + 44px + var(--rise, 0px));
+    border-radius: 50%; background: #0008; border: 2px solid #fff6; color: #fff; font: 700 15px system-ui; display: flex; align-items: center; justify-content: center;
+  }
+  #stick { position: absolute; inset-inline-start: calc(var(--steer-safe) + var(--steer-edge)); bottom: calc(var(--bottom-safe) + 36px); width: var(--steer-size); height: var(--steer-size); border-radius: 50%; background: #ffffff18; border: 2px solid #fff4; pointer-events: auto; touch-action: none; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 41%; height: 41%; margin: -20.5%; border-radius: 50%; background: #ffffff66; }
+  #touch #tGallop, #touch #tJump { --rise: var(--button-row); }
+  #touch #tJump, #touch #tAct { --shift: var(--button-step); }
+  #touch #tMount { --rise: calc(2 * var(--button-row)); }
+  #touch .ic { width: calc(var(--button-size) - 10px); height: calc(var(--button-size) - 10px); }
   .ic { display: block; flex: none; width: 52px; height: 52px; background: url(assets/ikonit.webp) calc(var(--i) * 10%) 0 / 1100% 100% no-repeat; pointer-events: none; }
   #mountMenu { position: fixed; left: 50%; bottom: 290px; transform: translateX(-50%); z-index: 8; display: flex; gap: 10px; padding: 10px; }
   #mountMenu[hidden] { display: none; }
   #mountMenu button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 112px; padding: 6px 12px; border-radius: 12px; border: 1px solid #fff5; background: #192b3a; color: var(--txt); font: 700 16px system-ui; cursor: pointer; white-space: nowrap; }
   @media (max-height: 480px) { #mountMenu { bottom: 30px; } }
   @media (pointer: coarse) { #mountMenu kbd { display: none; } }
-  #touch #tMount { right: 20px; bottom: 212px; }
-  @media (max-height: 480px) { #touch #tMount { right: 172px; bottom: 128px; } }
+  @media (max-height: 480px) and (min-width: 520px) { #touch #tMount { --rise: var(--button-row); --shift: calc(2 * var(--button-step)); } }
+  @media (max-height: 480px) and (max-width: 519px) {
+    #touch { --steer-size: 100px; --button-size: 48px; --button-row: 60px; }
+  }
   @media (pointer: coarse) {
     #friendsHud { top: 120px; font-size: 12px; min-width: 150px; }
     #gameSettings { top: 150px; bottom: auto; } .card-head { top: -14px; } #card { padding: 14px; } #card button.item { padding: 14px; } #touch { display: block; } .help { display: none; } #hud { width: 170px; } #mini { width: 130px; height: 130px; } #clock { display: none; } #prompt { bottom: 180px; } }
@@ -171,13 +201,13 @@
   <button id="mmLead"><kbd>2</kbd><i class="ic" style="--i:8"></i><span>Taluta</span></button>
 </div>
 
-<div id="touch">
+<div id="touch" data-steering-side="left">
   <div id="stick"><i></i></div>
-  <div class="btn" id="tGallop" style="right:20px;bottom:128px" role="button" aria-label="Vauhti: Ravi"><i class="ic" style="--i:1"></i></div>
-  <div class="btn" id="tJump" style="right:96px;bottom:128px" role="button" aria-label="Hyppy"><i class="ic" style="--i:4"></i></div>
-  <div class="btn" id="tAct" style="right:96px;bottom:44px">E</div>
+  <div class="btn" id="tGallop" role="button" aria-label="Vauhti: Ravi"><i class="ic" style="--i:1"></i></div>
+  <div class="btn" id="tJump" role="button" aria-label="Hyppy"><i class="ic" style="--i:4"></i></div>
+  <div class="btn" id="tAct">E</div>
   <div class="btn" id="tMount" role="button" aria-label="Alas"><i class="ic" style="--i:6"></i></div>
-  <div class="btn" id="tMenu" style="right:20px;bottom:44px">☰</div>
+  <div class="btn" id="tMenu">☰</div>
 </div>
 
 <div id="bigmap" hidden>

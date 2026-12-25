@@ -97,3 +97,24 @@ test('actual actors move, use supported roads only, cull away from Saari and rem
   unsupported.update(.05,{x:36,n:1116});
   assert(unsupported.actors.every(a=>!a.group.visible));
 });
+
+test('mapped pedestrian and cyclist topple, stay on the route while down and recover',async()=>{
+  const {createContacts}=await import('../js/traffic-contact.mjs');
+  const world={onLand:()=>true,roadHeightAt(x,n){return [routes.road,routes.foot].some(r=>closest(r.pts,x,n)<r.width/2)?3+.002*n:-Infinity;}};
+  for(const kind of ['pedestrian','bike']){
+    const traffic=createSaariTraffic(new Scene(),world,data,{lite:true}),viewer={x:36,n:1116};
+    let actor;for(let i=0;i<200&&!actor;i++){traffic.update(.05,viewer);actor=traffic.actors.find(a=>a.kind===kind&&a.group.visible&&a.material.opacity>.5);}
+    assert.ok(actor,kind);
+    const p=actor.group.position.clone(),detect=createContacts();
+    const h={x:p.x,n:-p.z,h:0,y:0,vy:0,ground:p.y,scale:1,speed:3};
+    assert.deepEqual(detect(h,{actors:[actor]}).fines,[]);
+    assert.deepEqual(detect({...h,speed:12.5},{actors:[actor]}).fines,[kind]);
+    for(let i=0;i<12;i++)traffic.update(.05,viewer);
+    assert.ok(Math.abs(actor.group.rotation.z)>1.3);
+    assert.ok(Math.hypot(actor.group.position.x-p.x,actor.group.position.z-p.z)<1e-8);
+    assert.deepEqual(detect({...h,speed:12.5},{actors:[actor]}).fines,[]);
+    for(let i=0;i<40;i++)traffic.update(.05,viewer);
+    assert.equal(actor.fall,null);assert.equal(actor.group.rotation.z,0);
+    assert.ok(Math.hypot(actor.group.position.x-p.x,actor.group.position.z-p.z)>.15);
+  }
+});

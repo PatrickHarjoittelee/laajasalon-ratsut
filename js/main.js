@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { westLandmarkLabels } from './west-landmarks.mjs';
 import { buildWorld } from './world.js';
-import { createContacts, carLanding, chargeFine, beginRecovery, nearestCare, careReady, recover } from './traffic-contact.mjs';
+import { createContacts, impactSpeed, carLanding, chargeFine, beginRecovery, nearestCare, careReady, recover } from './traffic-contact.mjs';
 import { createTrams } from './trams.js';
 import { createSaariTraffic } from './saari-traffic.js';
 import { createDogWalkers } from './dog-walkers.js';
@@ -31,6 +31,7 @@ import { isExhausted } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
+import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
 import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
 
 let zooVisit = null;
@@ -50,7 +51,7 @@ let S = {
   started: false, name: 'Salama', coat: COATS[0], look: DEFAULT_LOOK, coins: 12,
   stats: { food: 80, water: 80, clean: 70, energy: 100, mood: 70 },
   home: null, bonds: {}, shoes: [], dist: 0, alwaysDay: false,
-  found: [], best: {}, shadows: null, detail: null, autoDetail: null, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
+  found: [], best: {}, shadows: null, detail: null, autoDetail: null, steeringSide: 'left', share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
 const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* ei haittaa */ } };
@@ -60,6 +61,7 @@ S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
+S.steeringSide = normalizeSteeringSide(S.steeringSide);
 if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
 if (S.aliasSet === undefined) S.aliasSet = !!S.started; // jo pelanneet pitävät aliaksensa, uudet valitsevat sen
@@ -325,19 +327,8 @@ canvas.addEventListener('wheel', (e) => { zoomTo(camDist + e.deltaY * 0.01); e.p
 
 // Kosketusohjaus
 const touch = { x: 0, y: 0, gallop: false };
+const touchLayout = bindTouchLayout($('#touch'), touch, S.steeringSide);
 {
-  const stick = $('#stick'), knob = stick.querySelector('i');
-  let id = null;
-  const move = (e) => {
-    const r = stick.getBoundingClientRect();
-    const dx = clamp((e.clientX - (r.left + r.width / 2)) / 50, -1, 1), dy = clamp((e.clientY - (r.top + r.height / 2)) / 50, -1, 1);
-    touch.x = dx; touch.y = dy;
-    knob.style.transform = `translate(${dx * 38}px, ${dy * 38}px)`;
-  };
-  stick.addEventListener('pointerdown', (e) => { id = e.pointerId; stick.setPointerCapture(id); move(e); });
-  stick.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
-  const end = () => { id = null; touch.x = touch.y = 0; knob.style.transform = ''; };
-  stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
   $('#tGallop').addEventListener('pointerdown', () => cycleGait());
   $('#tJump').addEventListener('pointerdown', () => { jumpReq = performance.now(); });
   $('#tAct').addEventListener('pointerdown', () => interact());
@@ -1604,8 +1595,11 @@ function openDetailMenu() {
 }
 function openSettings() {
   openMenu(() => ({
-    title: 'Asetukset', sub: 'Äänet ja kuva', node: settingsNode(),
+    title: 'Asetukset', sub: 'Ohjaus, äänet ja kuva', node: settingsNode(),
     items: [
+      { label: `🎮 Kosketusohjaus: sauva ${S.steeringSide === 'right' ? 'oikealla' : 'vasemmalla'}`,
+        note: 'Vaihda ohjaussauvan ja toimintopainikkeiden puolia',
+        run: () => { S.steeringSide = touchLayout.setSide(S.steeringSide === 'right' ? 'left' : 'right'); save(); } },
       { label: `🌳 Kuvan tarkkuus: ${S.detail ? detail().title.toLowerCase() : `automaattinen (${detail().title.toLowerCase()})`}`, note: 'Puut, pensaat, ruoho ja näkyvyys', run: openDetailMenu },
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
@@ -1798,6 +1792,7 @@ function showMountButton() {
 
 // Kutsuttu hevonen ravaa luokse; esteen taakse jäänyt siirtyy lähelle
 function updateWaitingHorse(dt) {
+  const oldX=foot.x,oldN=foot.n;
   const d = horseAway();
   if (foot.tiedSaari || world.saariMall?.contains(player.x,player.n)) { foot.calling=false; foot.v=0; }
   else if (foot.leading) {
@@ -1826,7 +1821,7 @@ function updateWaitingHorse(dt) {
     Object.assign(rec,{x:foot.x,n:foot.n,h:foot.h});
   }
   const ground = trackedGroundPose(world, foot, horse.group.scale.x);
-  if (!menuBuild && !big.open && (foot.leading || foot.calling)) trafficStep(ground.y);
+  if (!menuBuild && !big.open && (foot.leading || foot.calling)) trafficStep(ground.y,impactSpeed(foot,oldX,oldN,dt),oldX,oldN);
   horse.group.position.set(foot.x, ground.y, -foot.n);
   horse.group.rotation.y = foot.h;
   horse.animate(foot.v, dt, 0, 0, ground.at);
@@ -1884,12 +1879,13 @@ function leadAfterCrash() {
   $('#courseHud').hidden = true;
 }
 
-function trafficStep(ground) {
+function trafficStep(ground,speed,prevX,prevN) {
   const h = foot || player;
   const contact = detectTraffic({ x:h.x, n:h.n, h:h.h, scale:horse.group.scale.x,
-    ground, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams, dogWalkers);
+    ground, speed, prevX, prevN, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams, dogWalkers);
   const fine = contact.fines.length ? chargeFine(S,contact.fines.length) : 0;
   if (contact.fines.length) {
+    gameAudio.impact();
     const who = contact.fines.map(k=>k==='bike'?'Pyöräilijä':'Jalankulkija').join(' + ');
     toast(who+' · −'+fine+' 🪙');
     save(); refreshHud();
@@ -1995,7 +1991,7 @@ function updatePlayer(dt) {
   wearStats(dt, sp);
 
   const contactGround = trackedGroundPose(world, player, horse.group.scale.x);
-  if ((!locked || roofRide) && trafficStep(contactGround.y)) return;
+  if ((!locked || roofRide) && trafficStep(contactGround.y,impactSpeed(player,previousX,previousN,dt),previousX,previousN)) return;
   player.sink = sinkStep(player.sink, player.swim, dt);
   horse.group.position.set(player.x, swimY(contactGround.y + player.y, horse.bodyCenter, player.sink), -player.n);
   if (!wake) { wake = makeWake(); scene.add(wake.mesh); }
