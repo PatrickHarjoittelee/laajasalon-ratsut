@@ -59,7 +59,12 @@ test('real map packs partition every building and can be installed after startup
   for(const id of ['west','zoo']){
     const group=new THREE.Group(),part=read(id);
     assert.equal(part.revision,revision);
-    world.addDistrict(group,part);
+    const {buildingBatches}=await import('../js/regions.mjs');
+    const batches=[...buildingBatches(part,map.buildings)];
+    assert.ok(batches.every(b=>b.buildings.length<=48));
+    assert.deepEqual(batches.flatMap(b=>b.buildings).sort(),part.buildings.slice().sort());
+    assert.equal(batches.flatMap(b=>b.lamps).length,part.lamps.length);
+    for(const batch of batches)world.addDistrict(group,batch);
     part.green=part.green.map(i=>map.green[i]);part.wood=part.wood.map(i=>map.wood[i]);
     const plants=createFlora(group,part,part.city,world.flora,{detail:{thin:300,near:80,far:200}});
     assert.ok(plants.plants.length>0);
@@ -81,4 +86,25 @@ test('browser loader reads compressed release base and requests only selected pa
   assert.equal(part.revision,map.revision);
   assert.deepEqual(calls,['./data/regions/base.json.gz','./data/regions/west.json.gz']);
   for(const r of regions)assert.equal((await readPack(r.id)).revision,map.revision);
+});
+
+test('Laajasalontie approach starts south at 500 m, also measures corner distances',async()=>{
+  const {nearbyRegions,approachLoader}=await import('../js/regions.mjs');
+  const active=new Set(['centre']);
+  const south=regions.find(r=>r.id==='south');
+  assert.ok(!nearbyRegions(100,901,active).includes(south));
+  assert.ok(nearbyRegions(100,900,active).includes(south));
+  assert.ok(nearbyRegions(-750,800,active).includes(south));
+  assert.ok(!nearbyRegions(-751,800,active).includes(south));
+  let finish,calls=0;
+  const ensure=regionLoader(active,id=>new Promise(resolve=>{calls++;finish=()=>resolve(id);}),()=>{});
+  const approach=approachLoader(active,ensure,assert.fail);
+  for(let n=900;n>=350;n-=5)approach(100,n,1000);
+  const travel=ensure(south);
+  await Promise.resolve();
+  assert.equal(calls,1);
+  assert.ok(!active.has('south'));
+  finish();await travel;
+  assert.ok(active.has('south'));
+  assert.ok(!nearbyRegions(100,399,active).includes(south));
 });

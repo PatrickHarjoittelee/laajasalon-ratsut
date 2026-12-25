@@ -192,8 +192,8 @@ Apinatarhan ovi jäi lukitsematta! Tehtävä alkaa saarella automaattisesti. Min
 
 ### Kartta-alueiden valinta
 
-Aloitusruudussa kaikki seitsemän pelialuetta ovat valmiiksi valittuina. Lähtöalue pysyy mukana. Jos poistat rastin, alueen talojen 3D-mallit, valaisimet ja istutukset rakennetaan vasta sinne mentäessä. Tiet, maasto, rakennusten pohjat, liikenne ja matkakohteet ovat yhteisiä. Aluerajat ovat pelin omia.
+Aloitusruudussa kaikki seitsemän pelialuetta ovat valmiiksi valittuina. Lähtöalue pysyy mukana. Jos poistat rastin, alueen talojen 3D-mallit, valaisimet ja istutukset rakennetaan alueen lähestyessä. Tiet, maasto, rakennusten pohjat, liikenne ja matkakohteet ovat yhteisiä. Aluerajat ovat pelin omia.
 
-Iso kartta aukeaa pelaajan kohdalta. Lyhyemmän sivun reunaan on noin kilometri. Harmaiden alueiden nuolimerkkejä voi painaa pikamatkaa varten. Alue latautuu myös ratsastamalla tai kävelemällä rajan yli ja säilyy muistissa pelikerran ajan.
+Iso kartta aukeaa pelaajan kohdalta. Lyhyemmän sivun reunaan on noin kilometri. Harmaiden alueiden nuolimerkkejä voi painaa pikamatkaa varten. Ratsastaessa ja kävellessä lataus alkaa taustalla jo 500 metrin päässä alueen lähimmästä rajasta. Liike jatkuu myös hitaalla yhteydellä. Pikamatka odottaa tarvittaessa saman latauksen valmistumista. Alue säilyy muistissa pelikerran ajan.
 
 Päivitä kaikki kartta-aineistot komennolla `node tools/regions.mjs` karttalähteiden muuttuessa ja lisää kaikki `data/regions/`-tiedostot samaan julkaisuun. Koko kartta ja yksittäin avatut alueet käyttävät samoja paketteja. PR-tarkistus vertaa jokaisen paketin sisältöä lähteistä uudelleen tuotettuun versioon. Ajastettu lähdehaku ei yksin muuta pelissä näkyvää karttaa.

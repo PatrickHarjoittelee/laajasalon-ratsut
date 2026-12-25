@@ -541,6 +541,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
 
   // ---- Rakennukset: tyyppi, julkisivu, kerrokset ja ikä kaupungin rekisteristä (built.mjs), kuviot facades.js ----
   const lampAt = lampRoadIndex(data.roads);
+  let districtMaterial;
   function addDistrict(scene, part) {
   const geos = [], known = part ? new Map() : matchHouses(data.buildings, built?.houses);
   const buildings = part ? part.buildings.map(([index,meta,info])=>{
@@ -629,7 +630,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const merged = mergeGeometries([walls, ...geos], false), facade = new Float32Array(merged.attributes.position.count).fill(blank);
     facade.set(quads.facade);
     merged.setAttribute('facade', new THREE.BufferAttribute(facade, 1));
-    const mesh = new THREE.Mesh(merged, facadeMaterial());
+    const mesh = new THREE.Mesh(merged, districtMaterial ||= facadeMaterial());
     mesh.name = 'Talot'; mesh.userData.tiles = 'view';
     mesh.position.y = 0.05;
     mesh.castShadow = true; mesh.receiveShadow = true;
