@@ -37,9 +37,11 @@ function collector() {
   return {
     put(geom, color, x, y, n, rotY = 0) {
       geom.deleteAttribute('uv');
-      const c = new THREE.Color(color), cnt = geom.attributes.position.count, col = new Float32Array(cnt * 3);
-      for (let i = 0; i < cnt; i++) { col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
-      geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      if (!geom.hasAttribute('color')) {
+        const c = new THREE.Color(color), cnt = geom.attributes.position.count, col = new Float32Array(cnt * 3);
+        for (let i = 0; i < cnt; i++) c.toArray(col, i * 3);
+        geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      }
       geom.rotateY(rotY); geom.translate(x, y, -n);
       list.push(geom.index ? geom.toNonIndexed() : geom);
     },
@@ -52,6 +54,53 @@ function collector() {
   };
 }
 const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+// Two shared, mipmapped signs. Each face reads left to right, including
+// when the camera is looking back at the rider.
+const signs = new Map();
+function raceSign(text, width) {
+  if (!signs.has(text)) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024; canvas.height = 144;
+    const ctx = canvas.getContext('2d');
+    for (let row = 0; row < 2; row++) {
+      for (let col = 0; col < 16; col++) {
+        ctx.fillStyle = (row + col) % 2 ? '#fafafa' : '#151a2b';
+        ctx.fillRect(col * 64, row * 72, 64, 72);
+      }
+    }
+    ctx.fillStyle = '#151a2b';
+    ctx.fillRect(320, 0, 384, 144);
+    ctx.font = '900 98px system-ui, sans-serif';
+    ctx.fillStyle = text === 'MAALI' ? '#ffda54' : '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 512, 78, 356);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    signs.set(text, new THREE.MeshBasicMaterial({ map }));
+  }
+  const front = new THREE.PlaneGeometry(width, 0.72);
+  const back = front.clone().rotateY(Math.PI);
+  const sign = new THREE.Mesh(mergeGeometries([front, back]), signs.get(text));
+  sign.name = text;
+  return sign;
+}
+
+// Give each of the nine bands its own vertices so the paint never bleeds
+// into the next band. The entire pole still drops as a single object.
+function stripedPole(width, color, phase) {
+  const geo = new THREE.CylinderGeometry(0.06, 0.06, width, 10, 9).toNonIndexed();
+  const pos = geo.attributes.position, rgb = new Float32Array(pos.count * 3);
+  const paints = [new THREE.Color('#fffaf1'), new THREE.Color(color)];
+  for (let i = 0; i < pos.count; i += 3) {
+    const y = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3;
+    const band = clamp(Math.floor((y / width + 0.5) * 9), 0, 8);
+    for (let j = i; j < i + 3; j++) paints[(band + phase) % 2].toArray(rgb, j * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
+  return geo.rotateZ(Math.PI / 2);
+}
+
 export function createCourses(scene, world, data, { makeLabel, toast, onFinish, now = () => performance.now(), extraDefs = [] }) {
   const list = [];
   let active = null;
@@ -59,7 +108,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   const free = (x, n, r, clear) => (world.walkable(x, n, clear) ? { x, n } : world.findFree(x, n, r, clear));
 
   function newCourse(def, place) {
-    return { ...def, place, found: place.found, penalty: RACE_PENALTY[def.kind], items: [], center: { x: place.cx, n: place.cn }, start: { x: 0, n: 0, h: 0 }, gate: new THREE.Group(), group: new THREE.Group(), state: { t: 0, faults: 0, next: 0 } };
+    return { ...def, place, found: place.found, penalty: RACE_PENALTY[def.kind], items: [], center: { x: place.cx, n: place.cn }, start: { x: 0, n: 0, h: 0 }, group: new THREE.Group(), state: { t: 0, faults: 0, next: 0 } };
   }
 
   function addFence(c, col, x, n, ang, h, w, idx) {
@@ -67,30 +116,54 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     const put = (geom, color, px, py, pn, r) => col.put(geom, color, px, py + g, pn, r);
     const ax = Math.cos(ang), an = Math.sin(ang);          // esteen akselin suunta (x, n)
     const ob = { type: 'fence', x, n, ang, h, w, A: [x - ax * w / 2, n - an * w / 2], B: [x + ax * w / 2, n + an * w / 2], down: false, rails: [], idx, g };
-    const rot = ang; // rotateY(rot) vie x-akselin suuntaan (cos, -sin) = (ax, -an) 3D:ssä => z = -n
-    for (const s of [-1, 1]) put(box(0.14, h + 0.35, 0.14), '#f4f4f4', x + ax * s * (w / 2), (h + 0.35) / 2, n + an * s * (w / 2), rot);
-    for (const [hh, color] of [[h * 0.52, c.color], [h, '#f4f4f4']]) {
-      const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w - 0.1, 8), new THREE.MeshLambertMaterial({ color }));
-      rail.rotation.z = Math.PI / 2; rail.rotation.order = 'YXZ';
-      const holder = new THREE.Group();
-      holder.add(rail); holder.position.set(x, hh + g, -n); holder.rotation.y = rot;
-      holder.userData.y = hh + g;
-      rail.castShadow = true;
-      c.group.add(holder);
-      ob.rails.push(holder);
+    for (const side of [-1, 1]) {
+      const post = (geom, color, offset, y) => {
+        const d = side * (w / 2 + offset);
+        put(geom, color, x + ax * d, y, n + an * d, ang);
+      };
+      post(box(0.16, h + 0.4, 0.16), '#fffaf1', 0, (h + 0.4) / 2);
+      post(box(0.24, 0.13, 0.24), c.color, 0, h + 0.4);
+      post(box(0.39, 0.15, 0.82), '#fffaf1', 0, 0.075);
+      post(box(0.54, 0.23, 0.5), '#53743d', 0.44, 0.12);
+      for (let j = 0; j < 3; j++) {
+        const offset = 0.26 + j * 0.18, y = j === 1 ? 0.51 : 0.39;
+        post(new THREE.IcosahedronGeometry(0.2), '#77a24b', offset, y - 0.17);
+        post(new THREE.OctahedronGeometry(0.135), j === 1 ? c.color : '#fffaf1', offset, y);
+      }
     }
-    put(box(w - 0.3, 0.3, 0.06), c.color, x, 0.18, n, rot);   // alapelle
+    for (const [phase, hh] of [0.26, 0.63, 1].entries()) {
+      const pole = stripedPole(w - 0.14, c.color, phase);
+      if (hh < 1) {
+        col.put(pole, null, x, g + h * hh, n, ang);
+      } else {
+        const rail = new THREE.Mesh(pole, new THREE.MeshLambertMaterial({ vertexColors: true }));
+        rail.position.set(x, g + h, -n);
+        rail.rotation.y = ang;
+        rail.userData.y = g + h;
+        rail.castShadow = true;
+        c.group.add(rail);
+        ob.rails.push(rail);
+      }
+    }
     const lab = makeLabel('#' + (idx + 1)); lab.scale.set(2.8, 0.72, 1); lab.position.set(x, h + 1.3 + g, -n); c.group.add(lab);
     c.items.push(ob);
     return ob;
   }
 
-  function gate(c, color) {
-    const g = c.gate;
-    const m = new THREE.MeshLambertMaterial({ color: '#f4f4f4' });
-    for (const s of [-1, 1]) { const p = new THREE.Mesh(box(0.22, 3.2, 0.22), m); p.position.set(s * 2.4, 1.6, 0); p.castShadow = true; g.add(p); }
-    const b = new THREE.Mesh(box(5.0, 0.7, 0.1), new THREE.MeshLambertMaterial({ color }));
-    b.position.set(0, 2.9, 0); b.castShadow = true; g.add(b);
+  function banner(text, halfWidth, color, height, point, angle) {
+    const group = new THREE.Group(), col = collector();
+    const base = ground(point.x, point.n);
+    for (const side of [-1, 1]) {
+      const d = side * halfWidth;
+      const foot = ground(point.x + Math.cos(angle) * d, point.n + Math.sin(angle) * d) - base - 0.1;
+      const length = Math.max(0.2, height + 0.4 - foot);
+      col.put(box(0.2, length, 0.2), color, d, foot + length / 2, 0);
+      col.put(box(0.28, 0.12, 0.28), '#fafafa', d, height + 0.44, 0);
+    }
+    const sign = raceSign(text, halfWidth * 2);
+    sign.position.y = height;
+    group.add(col.mesh(), sign);
+    return group;
   }
 
   function buildShow(def, place) {
@@ -115,7 +188,6 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     const sp = P(t0 - 0.3, 0.8), sq = free(sp.x, sp.n, 8, 2) || { x: ctr.x, n: ctr.n };
     const first = c.items[0];
     c.start = { x: sq.x, n: sq.n, h: Math.atan2(first.x - sq.x, -(first.n - sq.n)) };
-    gate(c, c.color);
     const m = col.mesh(); if (m) c.group.add(m);
     return c;
   }
@@ -187,24 +259,23 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     const col = collector();
     c.center = ctr;
     const addGate = (p, idx = 0) => {
-      const color = !idx ? '#f5cb4e' : idx % 2 ? '#ee5753' : '#367fe5';
+      const color = idx % 2 ? '#ee5753' : '#367fe5';
       for (const side of [-1, 1]) {
         const x = p.x - p.dn * p.halfWidth * side, n = p.n + p.dx * p.halfWidth * side;
         const g = ground(x, n);
         col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n);
         col.put(box(0.72, 0.66, 0.29), color, x, g + 2.51, n, Math.atan2(p.dx, -p.dn) - Math.PI / 2);
       }
-      const label = makeLabel(idx ? String(idx) : 'Maali', { accent: color });
-      label.scale.set(idx ? 3.1 : 7, idx ? 0.8 : 1.6, 1);
+      const label = makeLabel(String(idx), { accent: color });
+      label.scale.set(3.1, 0.8, 1);
       label.position.set(p.x, ground(p.x, p.n) + 3.25, -p.n);
       c.group.add(label);
       return { ...p, type: 'gate', idx, label };
     };
-    c.finish = addGate(pts[0]);
+    c.finish = { ...pts[0], type: 'gate', idx: 0 };
     c.items = pts.slice(1).map((p, i) => addGate(p, i + 1));
     const sp = along(pts[0], pts[1], 0.32);
     c.start = { ...sp, h: Math.atan2(pts[1].x - sp.x, -(pts[1].n - sp.n)) };
-    gate(c, c.color);
     // polku
     const ring0 = [pts[0], ...pts.slice(1), pts[0]], ring = [ring0[0]];
     for (let i = 1; i < ring0.length; i++) {
@@ -240,13 +311,22 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     const col = collector();
     def.fixed.forEach((f, i) => addFence(c, col, f.x, f.n, f.ang, f.h, f.w ?? 3.8, i));
     c.start = { ...def.start };
-    gate(c, c.color);
     const m = col.mesh(); if (m) c.group.add(m);
     return c;
   }
   const drawLine = (c) => {
     c.route = raceRoute(c.start, c.items, c.finish, (x, n) => world.walkable(x, n, 1.3));
     if (!c.fixed) { const p = c.route[Math.min(3, c.route.length - 1)]; c.start.h = Math.atan2(p.x - c.start.x, -(p.n - c.start.n)); }   // lähtö langan suuntaan
+    // main.js positions the start POI. The finish stays on the timing plane:
+    // the separate XC gate or the final jump, including both LC courses.
+    c.gate = banner('LÄHTÖ', 2.4, c.color, 3.65, c.start, c.start.h);
+    const end = c.finish || c.items.at(-1);
+    const angle = c.finish ? Math.atan2(end.dx, -end.dn) : end.ang;
+    const finish = banner('MAALI', c.finish ? end.halfWidth : end.w / 2 + 0.94,
+      '#ffc337', c.finish ? 3.65 : 4.55, end, angle);
+    finish.position.set(end.x, ground(end.x, end.n), -end.n);
+    finish.rotation.y = angle;
+    c.group.add(finish);
     c.group.add(makeRaceLine(c.route, (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity)));
   };
   for (const def of extraDefs) {
@@ -282,7 +362,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   const knock = (o) => {
     o.down = true;
     const top = o.rails[o.rails.length - 1];
-    if (top) { top.position.y = 0.09 + (o.g || 0); top.rotation.x = 0.12; }
+    if (top) { top.position.y = 0.09 + (o.g || 0); top.position.x += Math.sin(o.ang) * 0.24; top.position.z += Math.cos(o.ang) * 0.24; }
   };
   const inter = (p, q, a, b) => {
     const d1x = q[0] - p[0], d1y = q[1] - p[1], d2x = b[0] - a[0], d2y = b[1] - a[1];
@@ -349,7 +429,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       }
       const it = c.items[s.next] || c.finish;
       nextMarker.visible = !!it;
-      if (it) nextMarker.position.set(it.x, ground(it.x, it.n) + 4.3 + Math.sin(s.t * 4) * 0.18, -it.n);
+      if (it) nextMarker.position.set(it.x, ground(it.x, it.n) + (it === (c.finish || c.items.at(-1)) ? 5.85 : 4.3) + Math.sin(s.t * 4) * 0.18, -it.n);
     },
     hud(player) {
       if (!active) return '';
