@@ -1067,7 +1067,7 @@ function updateFriends(dt) {
   if (friends.length && !friends.some((f) => f.following) && friends[0].home && Math.hypot(player.x - friends[0].home.x, player.n - friends[0].home.n) > 140) clearFriends();
 }
 
-// ---------- Oikeat kaverit (Google Sheets / Apps Script) ----------
+// ---------- Oikeat kaverit (Apps Script / eristetty pelidata) ----------
 const remote = new Map(); // koodi -> { horse, label, x, n, h, v, tx, tn, th, name, inv }
 const net = { code: null, friends: [], incoming: [], outgoing: [], ok: false, err: '' };
 let netBusy = false, aliasWarned = false;
@@ -1261,7 +1261,7 @@ function addFriendMenu() {
 
 function connectMenu() {
   const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="au" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(getApiUrl())}" autocomplete="off"><p class="note">Kavereiden löytäminen vaatii Google Sheets -pohjaisen palvelun (ohje tiedostossa README.md, koodi kansiossa apps-script/). Ilman osoitetta peli toimii yksin. Palveluun lähetetään vain nimi, hevosen väri ja pelimaailman sijainti, ja vain jos sijainnin jako on päällä.</p>`;
+  node.innerHTML = `<input type="text" id="au" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(getApiUrl())}" autocomplete="off"><p class="note">Kavereiden löytämiseen tarvitaan pelin oma yhteysosoite. Ilman osoitetta peli toimii yksin. Palvelussa ovat vain pelitunnus, alias, kaveruudet, hahmon ulkonäkö, valmiit pikaviestit ja jaettu pelimaailman sijainti (ei GPS:ää). Sijainnin voi piilottaa.</p>`;
   openMenu(() => ({
     title: 'Yhteys kavereihin', sub: syncEnabled() ? 'Yhteysosoite on asetettu' : 'Ei yhteysosoitetta', node,
     items: [

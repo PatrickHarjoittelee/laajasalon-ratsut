@@ -1,4 +1,4 @@
-// Kaverien löytäminen: ohut asiakas Google Apps Script -rajapintaan (Google Sheets tietokantana).
+// Kaverien löytäminen: ohut asiakas Google Apps Script -rajapintaan (eristetty pelitietovarasto).
 // Ilman rajapinnan osoitetta peli toimii normaalisti yksin.
 const KEY = 'laajasalon-ratsut-api';
 const DEFAULT_URL = ''; // voi asettaa myös pelin valikosta (Kaverit)
@@ -18,7 +18,7 @@ export async function api(action, body = {}) {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action, ...body }),
-    signal: AbortSignal.timeout(12000),
+    signal: AbortSignal.timeout(25000),
   });
   const j = await r.json();
   if (j.error) throw new Error(j.error);
