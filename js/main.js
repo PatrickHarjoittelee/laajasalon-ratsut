@@ -26,6 +26,8 @@ import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
 import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
+import { regions, district, localScale, regionLoader } from './regions.mjs';
+import { chooseRegions, readBase, readPack, shadeMap } from './region-ui.js';
 import { VERSION } from './version.js';
 import { slideStep } from './collision.mjs';
 import { isExhausted } from './stamina.mjs';
@@ -279,6 +281,7 @@ function cycleGait() {
 }
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
 addEventListener('keydown', (e) => {
+  if (loadingArea || !started && !$('#regions').hidden) return;
   if (e.code === 'Escape') { if (menuBuild && menuBuild().closable !== false) closeMenu(); else if (!menuBuild && big.open) closeBigMap(); return; }
   if (menuBuild || e.target.matches?.('input, select, textarea')) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) e.preventDefault();
@@ -705,7 +708,7 @@ function refreshQuestWorld(dt) {
 async function loadCity(file) {
   try { const r = await fetch(`./data/${file}.json`, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
 }
-function plantWorld(city) {
+function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
   clearings.push(...(lc?.paddocks?.clearings || []));
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
@@ -716,7 +719,57 @@ function plantWorld(city) {
       for (let k = 0; k <= steps; k++) clearings.push([a.x + (b.x - a.x) * k / steps, a.n + (b.n - a.n) * k / steps, 6]);
     }
   }
-  flora = createFlora(scene, data, city, world.flora, { clearings, detail: detail() });
+  return clearings;
+}
+
+const activeAreas=new Set(), layers=[];
+let mapBase=null, loadingArea=false, retryAfter=0;
+function missing(x,n){
+  if(!data?.regional || activeAreas.size===regions.length)return null;
+  const r=district(x,n);
+  return r&&!activeAreas.has(r.id)?r:null;
+}
+function installArea(part){
+  const group=new THREE.Group();
+  if(part.revision!==data.revision)throw Error('Kartta on päivittynyt. Käynnistä peli uudelleen.');
+  world.addDistrict(group,part);
+  const planting={trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
+  const plants=createFlora(group,planting,part.city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
+  const chunks=splitIntoTiles(group);
+  layers.push({plants,chunks});
+  scene.add(group);
+  mapBase=null;
+}
+const ensureArea=regionLoader(activeAreas,readPack,installArea);
+async function loadArea(r,after){
+  if(loadingArea)return;
+  loadingArea=true;
+  const screen=$('#loading');
+  screen.style.display='flex';
+  $('#status').textContent='Ladataan aluetta · '+r.name;
+  try {
+    await ensureArea(r);
+    loadingArea=false;
+    after?.();
+  } catch(err){
+    console.warn(err);
+    retryAfter=performance.now()+8000;
+    toast(err.message.startsWith('Kartta on')?err.message:'Lataus epäonnistui. Yritä uudelleen. Matkaa ei veloitettu.');
+  } finally {
+    screen.style.display='none';
+    loadingArea=false;
+    last=performance.now();
+  }
+}
+function plantWorld(city,parts) {
+  if(parts){
+    for(const part of parts){installArea(part);activeAreas.add(part.id);}
+    flora={
+      update:(...a)=>layers.forEach(l=>l.plants.update(...a)),
+      setDetail:d=>layers.forEach(l=>l.plants.setDetail(d)),
+      clear:(...a)=>layers.forEach(l=>l.plants.clear(...a)),
+    };
+  }else flora = createFlora(scene,data,city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
   grass = createGrass(scene, world.flora, detail());
   tiles = splitIntoTiles(scene);
 }
@@ -1271,6 +1324,14 @@ const TRAVEL_COST = 3;   // kolikkoa / pikamatka
 function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
   if (S.recovery) { needCare(); return false; }
   if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} 🪙. Kolikoita saa ratsastamalla.`); return false; }
+  if(loadingArea)return false;
+  const area=missing(x,n);
+  if(area){
+    void loadArea(area,()=>{
+      if(teleport(x,n,label,exact,cost) && big.open)closeBigMap();
+    });
+    return false;
+  }
   S.coins -= cost;
   if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
   mountUp();   // hevonen tulee mukaan
@@ -2205,7 +2266,7 @@ function bigResize() {
 function bigFit() {
   const ww = WORLD.maxX - WORLD.minX, wh = WORLD.maxN - WORLD.minN;
   bigFitS = Math.min(innerWidth / ww, innerHeight / wh) * 0.95;
-  big.s = bigFitS; big.vx = (WORLD.minX + WORLD.maxX) / 2; big.vn = (WORLD.minN + WORLD.maxN) / 2;
+  big.s = localScale(innerWidth,innerHeight); big.vx = player.x; big.vn = player.n;
 }
 function openBigMap() {
   if (!started || !world || menuBuild) return;
@@ -2222,7 +2283,8 @@ function drawBig() {
   c.save();
   c.translate(W / 2, H / 2); c.scale(big.s, big.s); c.translate(-big.vx, big.vn);
   c.imageSmoothingEnabled = true;
-  c.drawImage(world.mini.canvas, WORLD.minX, -WORLD.maxN, WORLD.maxX - WORLD.minX, WORLD.maxN - WORLD.minN);
+  if(!mapBase)mapBase=data.regional&&activeAreas.size<regions.length?shadeMap(world.mini,WORLD,activeAreas):world.mini.canvas;
+  c.drawImage(mapBase, WORLD.minX, -WORLD.maxN, WORLD.maxX - WORLD.minX, WORLD.maxN - WORLD.minN);
   c.restore();
 
   const showAll = big.s > bigFitS * 1.8;
@@ -2232,10 +2294,11 @@ function drawBig() {
   const wantLabel = (text, sx, sy, prio, dy = 0) => { if (sx > -40 && sy > -40 && sx < W + 40 && sy < H + 40) labels.push({ text, sx, sy, prio, dy }); };
   const drawMarker = (p, sx, sy, forceLabel) => {
     if (sx < -40 || sy < -40 || sx > W + 40 || sy > H + 40) return;
-    const color = p.color || POI_COLOR[p.type] || '#fff';
+    const gray=missing(p.x,p.n);
+    const color = gray?'#d4d7da':p.color || POI_COLOR[p.type] || '#fff';
     c.beginPath(); c.arc(sx, sy, 13, 0, 7); c.fillStyle = color; c.fill();
     c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke();
-    c.font = '14px system-ui, sans-serif'; c.fillStyle = '#000'; c.fillText(p.emoji || '•', sx, sy + 1);
+    c.font = '14px system-ui, sans-serif'; c.fillStyle = '#000'; c.fillText(gray?'↓':p.emoji || '•', sx, sy + 1);
     markRects.push([sx - 14, sy - 14, sx + 14, sy + 14]);
     if (forceLabel || showAll) wantLabel(p.name, sx, sy, p.type === 'kiosk' ? 4 : p.type === 'landmark' ? 3 : 2, 13);
   };
@@ -2293,7 +2356,7 @@ function drawBig() {
 }
 
 function bigZoom(f, cx = innerWidth / 2, cy = innerHeight / 2) {
-  const ns = clamp(big.s * f, bigFitS * 0.7, bigFitS * 12);
+  const ns = clamp(big.s * f, bigFitS * 0.7, Math.max(bigFitS*12,localScale(innerWidth,innerHeight)*4));
   // Pidä kohdistuskohta paikallaan
   const wx = (cx - innerWidth / 2) / big.s + big.vx, wn = big.vn - (cy - innerHeight / 2) / big.s;
   big.s = ns;
@@ -2337,7 +2400,7 @@ function bigTap(sx, sy) {
   const subOf = (q) => q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
   const open = (best) => openMenu(() => ({
     title: `${best.emoji || ''} ${best.name}`,
-    sub: subOf(best),
+    sub: subOf(best)+(missing(best.x,best.n)?' · Alue ladataan ennen matkaa':''),
     items: [
       { label: '🧭 Pikamatka tänne', cost: TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop || best.type === 'zoo-gate')) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
@@ -2357,7 +2420,7 @@ function bigTap(sx, sy) {
 }
 $('#bmPlus').addEventListener('click', () => bigZoom(1.5));
 $('#bmMinus').addEventListener('click', () => bigZoom(1 / 1.5));
-$('#bmMe').addEventListener('click', () => { big.vx = player.x; big.vn = player.n; if (big.s < bigFitS * 2.5) big.s = bigFitS * 2.5; drawBig(); });
+$('#bmMe').addEventListener('click', () => { big.vx = player.x; big.vn = player.n; big.s=Math.max(big.s,localScale(innerWidth,innerHeight)); drawBig(); });
 $('#bmClose').addEventListener('click', closeBigMap);
 $('#mini').addEventListener('click', openBigMap);
 addEventListener('resize', () => { if (big.open) { bigResize(); drawBig(); } });
@@ -2389,6 +2452,7 @@ let last = performance.now(), saveT = 0, hudT = 0, netT = 5;
 function loop(now) {
   requestAnimationFrame(loop);
   const frame = (now - last) / 1000, dt = Math.min(0.05, frame); last = now;
+  if(loadingArea)return;
   const viewer = started ? player : {x: camera.position.x, n: -camera.position.z};
   const trafficDt = menuBuild || big.open ? 0 : dt;
   trams?.update(trafficDt,viewer);
@@ -2396,7 +2460,14 @@ function loop(now) {
   world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
+    const previous=data.regional && activeAreas.size<regions.length?{x:player.x,n:player.n}:null;
     updatePlayer(dt);
+    const entering=missing(player.x,player.n);
+    if(entering){
+      Object.assign(player,previous,{v:0});
+      if(now>retryAfter)void loadArea(entering);
+      return;
+    }
     animals?.update(trafficDt,player,(foot?.figure || horse).group);
     if (!zooIntro && !menuBuild && !S.recovery && animals?.target(player)) {
       zooIntro = true;
@@ -2417,6 +2488,7 @@ function loop(now) {
     const at = started ? player : { x: camera.position.x, n: -camera.position.z };
     flora.update(at, { x: camera.position.x, n: -camera.position.z }); grass.update(at, now / 1000);
     tiles.update(at.x, at.n, detail().fog[1]);
+    for(const layer of layers)layer.chunks.update(at.x,at.n,detail().fog[1]);
     if (started) watchSpeed(frame);
   }
   renderer.render(scene, camera);
@@ -2426,14 +2498,26 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
 (async function init() {
   const status = (t) => { $('#status').textContent = t; };
   try {
-    const [cityGreen, cityBuilt, cityFences, marineData] = params.has('demo') ? [null, null, null, null] : [loadCity('vihrea'), loadCity('rakennettu'), loadCity('fences'), loadCity('marinas')];
-    const parkingData = params.has('demo') ? null : loadCity('parking');
-    data = await loadData(status, { forceDemo: params.has('demo') });
-    if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
-    status(`Rakennetaan maailmaa (${data.buildings.length} rakennusta)…`);
+    const demo=params.has('demo');
+    const start=S.recovery || (S.home?{x:S.home.sx,n:S.home.sn}:{x:-1226,n:-732});
+    const selected=demo?null:await chooseRegions(district(start.x,start.n));
+    status('Ladataan karttaa…');
+    const [cityFences, marineData, parkingData]=demo?[]:['fences','marinas','parking'].map(loadCity);
+    let parts=null;
+    if(!demo){
+      const [base,chosen]=await Promise.all([readBase(),Promise.all([...selected].map(readPack))]);
+      parts=chosen;
+      data=base.map;
+      data.trees=parts.flatMap(p=>p.trees);
+      data.elev=await loadElevation(base.west);
+      if(!data.elev)throw Error('Korkeusmallia ei saatu ladattua');
+    }else{
+      data=await loadData(status,{forceDemo:demo});
+      if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
+    }
+    status(`Rakennetaan maailmaa (${parts?parts.reduce((sum,p)=>sum+p.buildings.length,0):data.buildings.length} rakennusosaa)…`);
     await new Promise((r) => setTimeout(r, 30));
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
-    data.built = await cityBuilt;                  // talojen tyypit ja teiden pinnat
     data.marine = data.demo ? null : await marineData;
     const mappedFences = await cityFences;
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
@@ -2450,7 +2534,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     questPickup = makeQuestPickup(scene, makeLabel);
     status('Istutetaan puut ja pensaat…');
     await new Promise((r) => setTimeout(r, 0));
-    const vegetation = await cityGreen;
+    const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
     if (world.saariMall) parkingAvoid.push(world.saariMall.entry,world.saariMall.hitch,world.saariMall.bar);
     for (const c of courses.list) {
@@ -2461,15 +2545,18 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
       }
     }
     parkedCars = createParkedCars(scene, world, data, await parkingData, {lite:isTouch,city:vegetation,avoid:parkingAvoid});
-    plantWorld(vegetation);
+    plantWorld(vegetation,parts);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);
+    const retry=document.createElement('button');
+    retry.className='retry';retry.textContent='Valitse alueet uudelleen';
+    retry.onclick=()=>location.reload();$('#loading').append(retry);
   }
 })();
 

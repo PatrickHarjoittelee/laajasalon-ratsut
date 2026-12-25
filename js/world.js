@@ -540,7 +540,14 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // ---- Rakennukset: tyyppi, julkisivu, kerrokset ja ikä kaupungin rekisteristä (built.mjs), kuviot facades.js ----
-  const geos = [], known = matchHouses(data.buildings, built?.houses);
+  const lampAt = lampRoadIndex(data.roads);
+  function addDistrict(scene, part) {
+  const geos = [], known = part ? new Map() : matchHouses(data.buildings, built?.houses);
+  const buildings = part ? part.buildings.map(([index,meta,info])=>{
+    const b=Object.assign(data.buildings[index],meta);
+    if(info)known.set(b,info);
+    return b;
+  }) : data.buildings;
   const quads = { pos: [], nor: [], uv: [], col: [], facade: [] };
   const quad = (p, q, y0, y1, nx, nz, cols, rows, c, layer) => {
     for (const [e, y, u, v] of [[p, y0, 0, 0], [q, y0, cols, 0], [q, y1, cols, rows], [p, y0, 0, 0], [q, y1, cols, rows], [p, y1, 0, rows]]) {
@@ -548,7 +555,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
   };
   const PLINTH = new THREE.Color('#8f8d88'), blank = facadeLayer('rappaus', 'umpi');
-  for (const b of data.buildings) {
+  for (const b of buildings) {
     if (mappedPylon(b) || mallPlan?.owns(b)) continue;
     try {
       const pts = b.pts.slice();
@@ -632,9 +639,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
 
   // Katulamput: kävelyteiden nykyinen pallomalli, ajoradoille korkea teräspylväs
   // ja kadulle kääntyvä valaisinvarsi, jossa on matala LED-valaisin.
-  const lampAt = lampRoadIndex(data.roads);
   const walkLamps = [], roadLamps = [];
-  for (const [x, n] of (data.lamps || [])) {
+  for (const [x, n] of ((part || data).lamps || [])) {
     if (!onLand(x, n) || inReserve(x, n)) continue;
     const road = lampAt(x, n);
     (road ? roadLamps : walkLamps).push([x, n, road]);
@@ -672,6 +678,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     });
     meshes.forEach((m, i) => { m.name = ['Ajotien valaisinpylväät', 'Ajotien LED-kotelot', 'Ajotien LED-linssit'][i]; m.userData.tiles = 'near'; scene.add(m); });
   }
+
+  }
+  if (!data.regional) addDistrict(scene);
 
   // ---- Kalliot: lohkareet kalliopolygoneissa, kallioseinämillä, OSM-kivissä ja metsissä ----
   {
@@ -812,7 +821,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  const result = { flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const result = { addDistrict, flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
   const mallFoundation = mallPlan ? foundationProfile(mallPlan.outline, heightAt,
     {minX:W.minX,minN:W.minN,step:T}, drawnHeightAt) : null;
   result.saariMall = buildSaariMall(scene, result, mallPlan, {

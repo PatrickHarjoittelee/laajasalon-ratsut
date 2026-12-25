@@ -33,6 +33,15 @@
   #loading .bar i { display: block; height: 100%; width: 40%; background: #cf397c; animation: slide 1.2s infinite ease-in-out; }
   @keyframes slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
   @media (prefers-reduced-motion: reduce) { #loading .bar i { animation: none; margin-left: 30%; } }
+  #loading.choosing { touch-action:pan-y; overflow:auto; justify-content:safe center; gap:8px; }
+  #loading.choosing > * { flex-shrink:0; }
+  #loading.choosing .load-art { max-height:21dvh }
+  #loading.choosing :is(.intro,.bar,.ver) { display:none }
+  #regions { width:min(400px,100%); text-align:left; }
+  #regions label { display:flex; align-items:center; gap:10px; min-height:40px; border-bottom:1px solid #e4eced; font-size:15px; }
+  #regions input { width:20px; height:20px; accent-color:#166755; }
+  #regions button, #loading .retry { background:#126351; color:white; font:600 16px system-ui; border:none; border-radius:14px; padding:13px; width:100%; margin-top:12px; }
+  #regions small { margin-left:auto; color:#526371; }
   #status { color: #526371; min-height: 1.4em; }
 
   #hud { position: fixed; left: 12px; top: 12px; width: 210px; padding: 10px 12px; z-index: 5; }
@@ -182,7 +191,8 @@
   <h1>Laajasalon Ratsut</h1>
   <p class="intro">Ratsasta oikeassa Laajasalossa.</p>
   <div class="bar"><i></i></div>
-  <div id="status">Käynnistetään…</div>
+  <form id="regions" hidden></form>
+  <div id="status" role="status">Käynnistetään…</div>
   <div class="ver"></div>
 </div>
 
