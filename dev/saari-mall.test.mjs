@@ -41,6 +41,7 @@ test('actual mall world: one exterior hitch, physically accessible doors/three s
  // Decorative furniture fits within the real envelope and cannot be walked
  // through. Budget stays small enough for a single mall on a phone.
  assert.ok(mall.decor.islands>=8&&mall.decor.displayBays>=4);
+ assert.ok(mall.decor.arcades>=5&&mall.decor.aisleSeats>=4);
  for(const f of mall.decor.solidFixtures){
   assert.ok(mall.contains(f.x,f.n));
   assert.ok(!world.walkable(f.x,f.n,.35),'solid visible indoor fixture '+f.x+' '+f.n);

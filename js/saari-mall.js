@@ -373,6 +373,41 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
   }
   displayBays++;
  }
+ // Give the central arcade a recognisable structural rhythm and make the
+ // otherwise empty aisle edges useful. Columns and seats stay outside the
+ // 6.6 m main pedestrian band. Overhead beams keep lights visibly supported
+ // even during roof cutaway.
+ let arcades=0,aisleSeats=0;
+ for(const n of [1038,1057,1076,1095,1114,1132]){
+  if(!fit(4,n,10.05,.8))continue;
+  for(const x of [-.65,8.65]){
+   insideBox(interior,[x,n],.60,3.54,.60,1.77,'#d0ccc2',true);
+   insideBox(trim,[x,n],.74,.19,.74,.095,'#78838a');
+   insideBox(trim,[x,n],.68,.22,.68,3.42,'#567483');
+  }
+  insideBox(trim,[4,n],9.90,.26,.38,3.61,'#6b7f88');
+  insideBox(bright,[4,n],9.24,.045,.18,3.455,'#fff6dc');
+  arcades++;
+  // Alternate a compact planted bench on the quiet side of every support.
+  const x=arcades%2?-1.75:9.75;
+  if(!fit(x,n,1.08,2.85)||SAARI_SHOPS.some(s=>Math.abs(s.x-x)<5.4&&Math.abs(s.n-n)<4.0))continue;
+  insideBox(interior,[x,n],1.0,.48,2.75,.24,'#ae9277',true);
+  insideBox(trim,[x,n-.57],1.10,.09,1.68,.525,'#816851');
+  insideBox(interior,[x,n+.86],.86,.42,.90,.70,'#ae9277');
+  insideBox(trim,[x,n+.86],.91,.08,.95,.94,'#82684b');
+  for(let k=0;k<4;k++){
+   const leaf=new THREE.ConeGeometry(.26,.65,7);leaf.rotateZ((k-1.5)*.24);leaf.translate(x+Math.sin(k*2)*.19,floor+1.23,-(n+.86)+Math.cos(k*2)*.19);
+   interior.add(leaf,k%2?'#80a35f':'#437650');
+  }
+  aisleSeats++;
+ }
+ // Small feature boards alongside the main entrance, facing arriving guests.
+ if(fit(11.9,1133.5,1.1,.65)){
+  insideBox(interior,[11.9,1133.5],1.08,.12,.65,.06,'#797f80',true);
+  insideBox(trim,[11.9,1133.5],.90,1.7,.18,.91,'#547481');
+  sign('TERVETULOA','#365b6c',11.9,1133.39,floor+1.25,.78,.28,0);
+  sign('SAARI','#365b6c',11.9,1133.61,floor+1.25,.78,.28,Math.PI);
+ }
  // The central directory is readable from the main entrance but positioned
  // beside the corridor, not directly on the mapped doorway approach.
  for(const [x,n,title,col] of [[11,1138,'SAARI · SISÄÄNKÄYNTI','#365b6c'],[-3,1119,'RATSASTUSTARVIKKEET · K-SUPERMARKET','#865967'],[11,1078,'S-MARKET','#2884b5']]){
@@ -394,7 +429,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  }
  const ceiling=frames.mesh(OPAQUE,'Saaren valaisinkiskot');if(ceiling)root.add(ceiling);
  const light=lights.mesh(new THREE.MeshBasicMaterial({vertexColors:true}),'Saaren sisävalaistus');if(light)root.add(light);
- return {root,contains,entry,hitch:{...hitch,h:Math.atan2(bar.x-hitch.x,-(bar.n-hitch.n))},bar,floor,shops,plan,decor:{islands,displayBays,solidFixtures},
+ return {root,contains,entry,hitch:{...hitch,h:Math.atan2(bar.x-hitch.x,-(bar.n-hitch.n))},bar,floor,shops,plan,decor:{islands,displayBays,arcades,aisleSeats,solidFixtures},
   update(dt,p,eye=p,ring=null){
    const t=Array.from({length:13},(_,i)=>({x:p.x+(eye.x-p.x)*i/12,n:p.n+(eye.n-p.n)*i/12}));
    const hidden=t.some(v=>contains(v.x,v.n));roofGroup.visible=!hidden;
