@@ -85,18 +85,18 @@ Testit: `node --test dev/*.test.mjs`.
 
 ## Kaverit (valinnainen)
 
-Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan ohut Google Sheets -pohjainen palvelu, joka on aina käytössä vain, jos pelaaja antaa sen osoitteen.
+Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan eristetty Google Apps Script -palvelu, joka on aina käytössä vain, jos pelaaja antaa sen osoitteen.
 
 **Käyttöönotto (noin 5 min):**
-1. Luo uusi Google Sheets -taulukko, avaa Laajennukset > Apps Script ja liitä `apps-script/Code.gs`.
+1. Luo oma tyhjä projekti osoitteessa https://script.google.com/ ja liitä `apps-script/Code.gs`. Projektin Yleiskatsaus > OAuth-käyttöoikeudet ei saa vaatia Sheets-, Drive- tai muita tilitietojen käyttöoikeuksia.
 2. Deploy > New deployment > Web app (Execute as: Me, Access: Anyone). Kopioi `/exec`-osoite.
-3. Peli: `T` > Kaverit > Yhteysosoite. Taulukkoon syntyvät välilehdet `players` ja `friends`.
+3. Peli: `T` > Kaverit > Yhteysosoite. Pelidata tallentuu vain tämän projektin Script Properties -varastoon. Jaa yhteysosoite vain omalle peliporukalle; älä jaa editorilinkkiä. Pilottikäyttöön, ei suurten pelaajamäärien palvelimeksi.
 
 **Tietosuojan ja lasten turvallisuuden periaatteet:**
-- Pelissä näkyy vain **satunnainen alias** (adjektiivi + eläin, esim. "Tuulinen Hylje"). Palvelin hylkää kaiken muun nimen.
+- Pelissä näkyy vain **satunnainen alias** (adjektiivi + eläin, esim. "Tuulinen Hylje"). Palvelin korvaa muun nimen yleisnimellä Ratsastaja.
 - Oikea henkilö tunnistetaan vain pelin ulkopuolella: kaverit vaihtavat kaverikoodin ja aliaksen siellä, missä he muutenkin viestivät tai soittavat.
 - Kaveruus vaatii molemminpuolisen lisäyksen. Pelaajia ei voi hakea eikä selata, ja palvelin vastaa kaveripyyntöön aina samalla tavalla, joten se ei paljasta koodin olemassaoloa.
-- Chattiä ei ole, vain valmiita pikaviestejä (`C`), joissa ei ole numeroita. Verkon yli kulkee vain viestin järjestysnumero 0–13 (palvelin hylkää muut), ei tekstiä. Myös kutsu kulkee pelkkinä koordinaatteina, ja vastaanottaja päättelee kohteen nimen omasta datastaan.
+- Chattiä ei ole, vain valmiita pikaviestejä (`C`), joissa ei ole numeroita. Verkon yli kulkee vain viestin järjestysnumero 0–13 (palvelin ei välitä muita), ei tekstiä. Myös kutsu kulkee pelkkinä koordinaatteina, ja vastaanottaja päättelee kohteen nimen omasta datastaan.
 - Sijainti on pelimaailman sijainti (ei GPS) ja näkyy vain molemminpuolisille kavereille. Sijainnin jaon voi kytkeä pois.
 - Kotiosoitteen koordinaatit pysyvät omassa selaimessa eikä niitä jaeta.
 
@@ -149,7 +149,7 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 
 ## Alias (ratsastajan nimi)
 
-Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Apps Script varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). **Päivitä `apps-script/Code.gs` Apps Scriptiin ja julkaise uusi versio**, jotta tarkistus on käytössä.
+Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Apps Script varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). Palvelun lähdekoodi on `apps-script/Code.gs`.
 
 ## LC - Talli (Stansvik)
 
