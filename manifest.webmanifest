@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Laajasalon Ratsut",
+  "short_name": "LC Talli",
+  "description": "Ratsasta oikeassa Laajasalossa.",
+  "lang": "fi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "theme_color": "#10243a",
+  "background_color": "#ffffff",
+  "icons": [
+    { "src": "assets/app-icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

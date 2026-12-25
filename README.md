@@ -170,3 +170,14 @@ Länsiosa käyttää Helsingin kaupungin avointa geodataa (CC BY 4.0): Liikennev
 - **Elävä katukuva ja meri:** satamissa ja yksittäisten kartoitettujen laitureiden vierellä on pelillisiä moottori- ja purjeveneitä. Merellä liikkuvien koristeveneiden reitit tarkistetaan maa- ja kansigeometriaa vasten. `data/parking.json` sisältää OSM:n 24.12.2026 map API -aineistosta kartoitettuja maanpäällisiä pysäköintialueita ja nimenomaisesti merkittyjä pitkittäispysäköinnin katuosuuksia (ODbL; `tools/pack-parking.py`). Autojen paikat ovat pelillisiä arvioita, eivät pysäköintiohje tai reaaliaikainen tilanne. Staattiset autot eivät muuta kulkusääntöjä. Koiranulkoiluttajat liikkuvat kartan jalankulkureiteillä; samalla hihnalla kulkevasta koirasta ei tule erillistä törmäyssakkoa. Piirtomäärää rajataan pelaajan ympäristön ja laitteen tarkkuustason mukaan.
 - **Rakennusten perustukset:** talojen alin ikkuna- ja ovikerros nostetaan pohjan todellisen korkeimman maastokohdan yläpuolelle. Kivijalan alaosa jatkuu rinteen alle; maaston leikkaus muotoilee näkyvän sokkelin. Kartoitettu pohja, kulkuesteet ja tunnetut tornien kattokorkeudet säilyvät. Pelillinen korkeusmalli ei ole mittatarkka rakennuksen perustamis- tai sisääntulosuunnitelma.
 - **Kauppakeskus Saari:** kaksi kartoitettua rakennusosaa yhdistetään käveltäväksi pelimalliksi. Suuret lasipinnat, tasainen myymälälattia, todellinen itäisen sisäänkäynnin sijainti, porrasvapaa ramppi ja hevosen kiinnityspaikka. Ratsastustarvikkeiden osto sekä kahden ruokaliikkeen herkut, porkkanat ja vesi käyttävät olemassa olevaa pelikassaa; hevonen odottaa ulkona. Pelin ulkopuolinen karttamerkki säilyy nopean matkustamisen ja törmäyshoidon paikkana. Myymälöiden paikat ja kiinnityspiste ovat fiktiivisiä pelielementtejä, eivät oikea pohjapiirros tai ohje hevosen kanssa asiointiin. Lähteet: dev/saari-mall-sources.md.
+
+### Aloitusnäytön kuvake ja koko näyttö
+
+Laajasalon Ratsut voidaan asentaa selaimen valikon kautta ("Asenna sovellus"
+tai "Lisää aloitusnäyttöön"). Manifesti pyytää koko näytön näyttötilaa;
+selain voi käyttää sovellusnäkymää varatilana. Jo aiemmin luotu tavallinen
+pikakuvake voi vaatia poistamisen ja uuden asennuksen. Asetuksissa (ratas)
+voi myös kytkeä selaimen koko näytön päälle ja pois tuetuissa selaimissa.
+Peli käyttää samaa URL-osoitetta ja tallennustapaa kuin selaimessa; se
+tarvitsee edelleen verkkoyhteyden eikä lisää päivityksiä välimuistiin lukitsevaa
+service workeria. Sulje muut peli-ikkunat ennen uuden avaamista.

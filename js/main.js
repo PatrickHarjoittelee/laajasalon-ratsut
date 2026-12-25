@@ -33,6 +33,7 @@ import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
+import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscreen.mjs';
 import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
 import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
 
@@ -1567,9 +1568,36 @@ function riderShop(title='Kauppakeskus Saari', snacks=true) {
   }));
 }
 
+function refreshFullscreenButton() {
+  const button = $('#fullScreenButton');
+  if (!button) return;
+  const control = fullscreenControl(fullscreenState(document, window));
+  button.disabled = control.disabled;
+  button.querySelector('span').textContent = control.label;
+  button.querySelector('small').textContent = control.note;
+}
+document.addEventListener('fullscreenchange', () => { resize(); refreshFullscreenButton(); });
+document.addEventListener('webkitfullscreenchange', () => { resize(); refreshFullscreenButton(); });
+
 function settingsNode() {
   const box = document.createElement('section');
   box.className = 'game-sounds';
+  const screen = document.createElement('button');
+  screen.type = 'button'; screen.className = 'item'; screen.id = 'fullScreenButton';
+  const caption = document.createElement('div');
+  const label = document.createElement('span'), note = document.createElement('small');
+  note.setAttribute('aria-live', 'polite');
+  const initial = fullscreenControl(fullscreenState(document, window));
+  screen.disabled = initial.disabled;
+  label.textContent = initial.label; note.textContent = initial.note;
+  caption.append(label, note); screen.append(caption);
+  screen.onclick = async () => {
+    screen.disabled = true;
+    const ok = await toggleFullscreen(document, window);
+    refreshFullscreenButton();
+    if (!ok && screen.isConnected) note.textContent = 'Selaimen koko näytön pyyntö ei onnistunut. Kokeile selaimen valikosta.';
+  };
+  box.append(screen);
   for (const [key, title] of [['music', 'Tunnussävel'], ['effects', 'Peliäänet']]) {
     const onKey = key + 'On';
     const row = document.createElement('div');
