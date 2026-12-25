@@ -1,4 +1,4 @@
-// Original sound palette. Web Audio only: no downloads or recorded loops.
+import { IMPACT_RATE, impactSamples } from './impact-sound.mjs';
 import { hoofStrike, STRIKE_VARIANTS, HOOF_FILE, HOOF_SLOT, HOOF_SLOTS, HOOF_SURFACE } from './hoof-sound.mjs';
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 export function soundSettings(saved) {
@@ -185,13 +185,23 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
       tone(fx, start + .013, .26, pitch * 2.0, pitch * 1.41, .033 * level, 'sine', .035, pitch * 2.6);
     }
   }
+  const impacts = new Map();
   return {
     unlock,
-    // Reuse a single existing recorded hoof sample as a softened thump.
-    // No synthetic fallback or new audio asset.
-    impact() {
-      if (!visible || ctx?.state !== 'running' || !settings.effectsOn || !settings.effects || !recording) return false;
-      recordedHoof(ctx.currentTime+.005,.65,true,'grass',fx);
+    impact(kind='person') {
+      if (!visible || ctx?.state !== 'running' || !settings.effectsOn || !settings.effects) return false;
+      if (!impacts.has(kind)) {
+        const samples=impactSamples(kind);
+        const buffer=ctx.createBuffer(1,samples.length,IMPACT_RATE);
+        buffer.getChannelData(0).set(samples);
+        impacts.set(kind,buffer);
+      }
+      const source=ctx.createBufferSource(), gain=ctx.createGain();
+      source.buffer=impacts.get(kind);
+      source.playbackRate.value=.94+.12*random();
+      gain.gain.value=kind==='vehicle'?.74:.93;
+      source.connect(gain).connect(fx);
+      source.start(ctx.currentTime+.005);
       return true;
     },
     setSettings(value) { settings = soundSettings(value); levels(); if (!settings.effectsOn || !settings.effects) setHooves(false); },
