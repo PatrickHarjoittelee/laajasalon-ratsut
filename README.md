@@ -81,19 +81,19 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 ## Tehtävät ja kolikot
 
 - **20 tehtävää:** 8 löytöä, 8 toimitusta ja 4 aikakisaa. Valitse tehtävä kirjasta ja käytä vihjettä. E poimii lähellä olevan esineen tai luovuttaa sen oikealle vastaanottajalle. Omat löydöt jäävät kokoelmaan; yhden voi ottaa käyttöön satulan onnenkoruna.
-- **2 esterataa:** numeroidut esteet järjestyksessä, +2 s jokaisesta pudotetusta rimasta. **2 maastorataa:** 15 numeroitua porttia oikeaan suuntaan ja erillinen maali, +5 s per ohitettu portti. Aikaraja koskee korjattua loppuaikaa.
-- **Palkinnot:** kustakin tehtävästä saa kolikot kerran. Saaren kaupassa voi ostaa ratsastusvarusteita. Herkkuja ja heti syötäviä porkkanoita saa sekä kioskeilta että Saaren kaupasta. Ei oikeaa rahaa.
+- **2 esterataa:** numeroidut esteet järjestyksessä, +2 s jokaisesta pudotetusta rimasta. **2 maastorataa:** noin 3 km esteitä ja portteja kiitolaukalla, kolautus +3 s ja ohitus +10 s. Aikaraja koskee korjattua loppuaikaa.
+- **Palkinnot:** kustakin tehtävästä saa kolikot kerran, maastokisoista jokaisella tavoiteajassa ratsastetulla kerralla. Saaren kaupassa voi ostaa ratsastusvarusteita. Herkkuja ja heti syötäviä porkkanoita saa sekä kioskeilta että Saaren kaupasta. Ei oikeaa rahaa.
 
 Testit: `node --test dev/*.test.mjs`.
 
 ## Kaverit (valinnainen)
 
-Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan eristetty Google Apps Script -palvelu, joka on aina käytössä vain, jos pelaaja antaa sen osoitteen.
+Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan eristetty Google Apps Script -palvelu. Julkaistussa pelissä sen osoite on valmiina, ja yhteyden voi katkaista valikosta (`T` > Kaverit > Yhteys).
 
 **Käyttöönotto (noin 5 min):**
 1. Luo oma tyhjä projekti osoitteessa https://script.google.com/ ja liitä `apps-script/Code.gs`. Projektin Yleiskatsaus > OAuth-käyttöoikeudet ei saa vaatia Sheets-, Drive- tai muita tilitietojen käyttöoikeuksia.
 2. Deploy > New deployment > Web app (Execute as: Me, Access: Anyone). Kopioi `/exec`-osoite.
-3. Peli: `T` > Kaverit > Yhteysosoite. Pelidata tallentuu vain tämän projektin Script Properties -varastoon. Jaa yhteysosoite vain omalle peliporukalle; älä jaa editorilinkkiä. Pilottikäyttöön, ei suurten pelaajamäärien palvelimeksi.
+3. Tallenna osoite GitHubiin: Settings > Secrets and variables > Actions > New repository secret, nimi `PELIPALVELIN`. Julkaisu lisää osoitteen peliin koodattuna, joten sitä ei ole repossa eikä valikossa. Koodaus ei ole salaus: selaimen verkkoliikenteestä osoitteen voi yhä löytää. Pelidata tallentuu vain tämän projektin Script Properties -varastoon. Älä jaa editorilinkkiä. Pilottikäyttöön, ei suurten pelaajamäärien palvelimeksi.
 
 **Päivitys:** kun `apps-script/Code.gs` muuttuu, liitä uusi sisältö samaan projektiin ja valitse Deploy > Manage deployments > kynä > Version: New version > Deploy. Osoite ja tiedot säilyvät. Tulostaulu toimii vasta tämän jälkeen.
 

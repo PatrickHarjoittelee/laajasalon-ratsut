@@ -1,18 +1,31 @@
 // Kaverien löytäminen: ohut asiakas Google Apps Script -rajapintaan (eristetty pelitietovarasto).
 // Ilman rajapinnan osoitetta peli toimii normaalisti yksin.
-const KEY = 'laajasalon-ratsut-api';
-const DEFAULT_URL = ''; // voi asettaa myös pelin valikosta (Kaverit)
+import { SERVER, decodeAddress } from './server-address.mjs';
+const KEY = 'laajasalon-ratsut-api', OFF = 'off';
 
-export const getApiUrl = () => { try { return localStorage.getItem(KEY) || DEFAULT_URL; } catch { return DEFAULT_URL; } };
-export const setApiUrl = (u) => { try { u ? localStorage.setItem(KEY, u.trim()) : localStorage.removeItem(KEY); } catch { /* ei haittaa */ } };
-export const syncEnabled = () => !!getApiUrl();
+// Julkaistussa pelissä osoite on valmiina (builtIn). Muuten sen voi asettaa pelin valikosta (Kaverit).
+export function createAddress(ready) {
+  const read = () => { try { return localStorage.getItem(KEY) || ''; } catch { return ''; } };
+  const write = (v) => { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch { /* ei haittaa */ } };
+  if (ready && read() !== OFF) write('');                // aiemmin käsin syötetty osoite pois selaimen tallennuksesta
+  return {
+    builtIn: !!ready,
+    get: () => { const own = read(); return own === OFF ? '' : ready || own; },
+    set: (u) => write(ready ? OFF : (u || '').trim()),
+    connect: () => write(''),
+  };
+}
+const address = createAddress(decodeAddress(SERVER));
+export const serverBuiltIn = address.builtIn;
+export const setApiUrl = address.set, connectServer = address.connect;
+export const syncEnabled = () => !!address.get();
 
 const rid = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 export const newIdentity = () => ({ id: rid(16), secret: rid(28) });
 
 // text/plain välttää selaimen preflight-pyynnön, jota Apps Script ei tue.
 export async function api(action, body = {}) {
-  const url = getApiUrl();
+  const url = address.get();
   if (!url) throw new Error('Ei rajapintaa');
   const r = await fetch(url, {
     method: 'POST',

@@ -59,6 +59,10 @@ jobs:
           echo "export const VERSION = '$v';" > js/version.js
           echo "Versio: $v"
           echo "label=$v" >> "$GITHUB_OUTPUT"
+      - name: Lisää pelipalvelimen osoite koodattuna (repon salaisuus PELIPALVELIN)
+        env:
+          PELIPALVELIN: ${{ secrets.PELIPALVELIN }}
+        run: node tools/server-address.mjs
       - name: Poista kehitystiedostot julkaisusta
         run: rm -rf dev tools apps-script .github
       - uses: actions/configure-pages@v5

@@ -49,7 +49,7 @@ import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
 import { createBoard, normalizeQueue, queueResult, RECORD_PRIZE, BOARD_COURSES } from './leaderboard.mjs';
-import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
+import { api, syncEnabled, serverBuiltIn, connectServer, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -535,7 +535,7 @@ function boardNode(c, sent = null) {
       el.append(list);
     }
     const note = document.createElement('p'); note.className = 'note';
-    note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit > Yhteysosoite).'
+    note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit).'
       : board.outdated ? 'Palvelimella on vanha versio, joka ei vielä tunne tulostaulua.'
       : state === 'load' ? 'Haetaan tuloksia…'
       : S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.'
@@ -1228,7 +1228,7 @@ function friendsMenu() {
       { label: '➕ Lisää kaveri koodilla', run: () => addFriendMenu() },
       { label: S.share ? '📍 Sijainnin jako: päällä' : '🙈 Sijainnin jako: pois', note: 'Vain molemminpuolin lisätyt kaverit näkevät sinut', run: () => { S.share = !S.share; save(); netTick(); } },
       { label: '✏️ Vaihda alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen. Kahdella pelaajalla ei voi olla samaa.`, run: () => aliasMenu() },
-      { label: '⚙️ Yhteysosoite', run: () => connectMenu() },
+      { label: '⚙️ Yhteys', run: () => connectMenu() },
       { label: '← Takaisin', run: () => openMainMenu() },
     );
     return { title: 'Kaverit', sub: `Aliasisi: ${S.alias} · kaverikoodisi: ${net.code || (net.err ? '—' : 'haetaan…')}${net.err ? ' · ' + net.err : ''}`, items };
@@ -1286,11 +1286,11 @@ function addFriendMenu() {
 
 function connectMenu() {
   const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="au" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(getApiUrl())}" autocomplete="off"><p class="note">Kavereiden löytämiseen tarvitaan pelin oma yhteysosoite. Ilman osoitetta peli toimii yksin. Palvelussa ovat vain pelitunnus, alias, kaveruudet, hahmon ulkonäkö, valmiit pikaviestit ja jaettu pelimaailman sijainti (ei GPS:ää). Sijainnin voi piilottaa.</p>`;
+  node.innerHTML = `${serverBuiltIn ? '' : '<input type="password" id="au" placeholder="Yhteysosoite" autocomplete="off">'}<p class="note">${serverBuiltIn ? 'Ilman yhteyttä' : 'Kavereiden löytämiseen tarvitaan pelin oma yhteysosoite. Ilman osoitetta'} peli toimii yksin. Palvelussa ovat vain pelitunnus, alias, kaveruudet, maastokisojen ajat, hahmon ulkonäkö, valmiit pikaviestit ja jaettu pelimaailman sijainti (ei GPS:ää). Sijainnin voi piilottaa.</p>`;
   openMenu(() => ({
-    title: 'Yhteys kavereihin', sub: syncEnabled() ? 'Yhteysosoite on asetettu' : 'Ei yhteysosoitetta', node,
+    title: 'Yhteys kavereihin', sub: syncEnabled() ? 'Yhteys on käytössä' : 'Yhteys ei ole käytössä', node,
     items: [
-      { label: 'Tallenna ja yhdistä', run: () => { setApiUrl(node.querySelector('#au').value); toast(syncEnabled() ? 'Yhdistetään…' : 'Yhteys katkaistu'); closeMenu(); if (syncEnabled()) { netT = 5; setTimeout(friendsMenu, 400); } } },
+      { label: serverBuiltIn ? 'Yhdistä' : 'Tallenna ja yhdistä', disabled: serverBuiltIn && syncEnabled(), run: () => { const own = node.querySelector('#au')?.value.trim(); if (serverBuiltIn) connectServer(); else if (own) setApiUrl(own); toast(syncEnabled() ? 'Yhdistetään…' : 'Anna ensin yhteysosoite'); closeMenu(); if (syncEnabled()) { netT = 5; setTimeout(friendsMenu, 400); } } },
       { label: 'Katkaise yhteys', disabled: !syncEnabled(), run: () => { setApiUrl(''); for (const [c, r] of remote) dropRemote(c, r); toast('Yhteys katkaistu'); closeMenu(); } },
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
@@ -2056,7 +2056,7 @@ function openMainMenu() {
     items: [
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
-      { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota käyttöön yhteysosoitteella', run: () => friendsMenu() },
+      { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota yhteys käyttöön', run: () => friendsMenu() },
       { label: '🧭 Pikamatka', run: () => travelMenu() },
       ...(!S.home ? [
         { label: '🏠 Aseta koti tähän (H)', note: 'Rakentaa kodin ja oman tallin tähän lähelle', run: setHomeHere },
