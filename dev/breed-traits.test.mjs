@@ -24,7 +24,8 @@ test('askellajit nousevat kävelystä rodun huippunopeuteen', () => {
 });
 test('täysi vatsa riittää toimintamatkan verran, ja iso vatsa täyttyy hitaammin', () => {
   for (const t of TRAITS) {
-    assert.ok(Math.abs(foodAfter(100, 0, rangeKm(t) * 1000, t)) < 1e-9);
+    const ranges = ['walk', 'trot', 'canter', 'gallop'].map((g) => { const km = rangeKm(t, g); assert.ok(Math.abs(foodAfter(100, 0, km * 1000, t, g)) < 1e-9); return km; });
+    assert.ok(ranges[0] > ranges[1] && ranges[1] > ranges[2] && ranges[2] > ranges[3]);   // hiljempaa pääsee pidemmälle
     assert.ok(Math.abs(mealPercent(45, t) / 100 * stomachKwh(t) - 13.5) < 0.3);
   }
   assert.ok(foodAfter(100, 3600, 0, traitsOf(7)) === 90);

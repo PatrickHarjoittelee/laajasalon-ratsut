@@ -2450,7 +2450,7 @@ function updateOnFoot(dt, fwd, steer) {
 function wearStats(dt, sp, swimming=false, airborne=false) {
   const s = S.stats;
   const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi
-  s.food = foodAfter(s.food, dt, foot ? 0 : sp * dt, traits()); s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
+  s.food = foodAfter(s.food, dt, foot ? 0 : sp * dt, traits(), swimming ? 'trot' : gaitAt(sp, traits())); s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
   s.energy = energyAfterMovement(s.energy,dt,sp,{racing:!!courses?.racing,swimming,airborne,traits:traits()});
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);

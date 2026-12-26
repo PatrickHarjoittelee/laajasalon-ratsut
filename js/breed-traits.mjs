@@ -18,7 +18,9 @@ export const topKmh = (t) => t.kmh;
 export const speedGrade = (t) => 1 + [38, 46, 52, 60].filter((limit) => t.kmh > limit).length;   // 1–5
 export const stomachKwh = (t) => t.stomach * 10;
 export const useWh = (t) => t.use * 400;
-export const rangeKm = (t) => stomachKwh(t) * 1000 / useWh(t);
+// Vauhti säätelee ruoan kulutusta: hiljaa ratsastaen sama vatsallinen riittää pidemmälle
+export const GAIT_USE = Object.freeze({ walk: 0.5, trot: 0.7, canter: 1, gallop: 1.5 });
+export const rangeKm = (t, gait = 'canter') => stomachKwh(t) * 1000 / (useWh(t) * GAIT_USE[gait]);
 
 // Askellajien nopeudet (m/s): kävely, ravi, laukka, kiitolaukka
 export const gaitSpeeds = (t) => { const top = topKmh(t) / 3.6; return [3, top * 0.45, top * 0.72, top]; };
@@ -30,7 +32,7 @@ export function gaitAt(speed, t) {
 
 // Ruokamittari (0–100 % vatsan koosta): kuluu matkasta ja hitaasti levossakin
 const IDLE_KW = 3;                                       // 30 kWh:n vatsasta kuluu levossa 10 % tunnissa
-export const foodAfter = (food, dt, metres, t) => food - (metres / 1000 * useWh(t) / 1000 + IDLE_KW * dt / 3600) / stomachKwh(t) * 100;
+export const foodAfter = (food, dt, metres, t, gait = 'canter') => food - (metres / 1000 * useWh(t) * GAIT_USE[gait] / 1000 + IDLE_KW * dt / 3600) / stomachKwh(t) * 100;
 // Annos on kilowattitunteina sama kaikille, joten isoon vatsaan sitä mahtuu enemmän (30 kWh:n vatsassa pct %)
 export const mealPercent = (pct, t) => Math.round(pct * 30 / stomachKwh(t));
 
@@ -47,5 +49,6 @@ export const traitRows = (t) => [
   ['Huippunopeus', scale(speedGrade(t)), `${topKmh(t)} km/h`],
   ['Ruokavarasto', scale(t.stomach), `${stomachKwh(t)} kWh`],
   ['Energian kulutus', scale(t.use), `${useWh(t).toLocaleString('fi-FI')} Wh/km`],
-  ['Toimintamatka', '', `noin ${Math.round(rangeKm(t))} km`],
+  ['Matka ravissa', '', `noin ${Math.round(rangeKm(t, 'trot'))} km`],
+  ['Matka kiitolaukassa', '', `noin ${Math.round(rangeKm(t, 'gallop'))} km`],
 ];
