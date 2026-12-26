@@ -4,6 +4,7 @@ import { foundationProfile, foundationDatum } from './building-foundations.mjs';
 import { buildNamedBridges, bridgeInterior } from './bridges.js';
 import { buildMapFences } from './map-fences-render.js';
 import { buildMarinas } from './marinas.js';
+import { schoolPlans,buildSchool } from './school.js';
 import { saariMallPlan, mallPlan, buildMall } from './saari-mall.js';
 import { MALL_SITES } from './mall-sites.mjs';
 import { westParkFences } from './west-service-data.mjs';
@@ -274,8 +275,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // The service room is at ground level underneath the east deck, not a blocking house.
   const mappedPylon = b => !data.demo && [1205899468,1197038742].includes(Number(b.id));
   const mallPlans = [saariMallPlan(data), ...MALL_SITES.map(config=>mallPlan(data,config))].filter(Boolean);
-  const mallOwns = b => mallPlans.some(plan=>plan.owns(b));
-  const mallContains = (x,n) => mallPlans.some(plan=>plan.contains(x,n));
+  const schools=schoolPlans(data);
+  const publicPlans=[...mallPlans,...schools];
+  const mallOwns = b => publicPlans.some(plan=>plan.owns(b));
+  const mallContains = (x,n) => publicPlans.some(plan=>plan.contains(x,n));
   for (const b of data.buildings) { if (mappedPylon(b)) continue; markPoly(b.pts); if (!mallOwns(b) && !(b.mh > 3)) colliders.addPolygon(b.pts); }   // ilmassa olevan osan ali mahtuu
   for (const w of data.water) markPoly(w);
 
@@ -753,7 +756,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const inWater = (x, n, limit) => isWaterPx(x, n) && hoofGround.heightAt(x, n, limit) === -Infinity;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
-    if (r >= .7 && mallPlans.some(plan=>plan.horseBlocked(x,n,r))) return false; // Saari is pedestrians only
+    if (r >= .7 && publicPlans.some(plan=>plan.horseBlocked(x,n,r))) return false; // Saari is pedestrians only
     for (const f of fine) if (!(r < f[4]) && x + r > f[0] && x - r < f[2] && n + r > f[1] && n - r < f[3]) return false;
     return !colliders.hits(x, n, r) && !namedBridges.blocked(x,n,r);
   };
@@ -835,6 +838,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     });
   }).filter(Boolean);
   result.mallAt=(x,n)=>result.malls.find(m=>m.contains(x,n))||null;
+  result.schools=schools.map(plan=>{const foundation=foundationProfile(plan.outline,heightAt,{minX:W.minX,minN:W.minN,step:T},drawnHeightAt);return buildSchool(scene,result,plan,{block:poly=>colliders.addPolygon(poly),foundationHigh:foundation.high,foundationEdges:foundation.edges});}).filter(Boolean);
+  result.schoolAt=(x,n)=>result.schools.find(s=>s.contains(x,n))||null;
   // Compatibility for the existing Saari tests/legacy callers.
   result.saariMall=result.malls.find(m=>m.id==='saari')||null;
   return result;
