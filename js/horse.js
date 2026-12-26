@@ -273,20 +273,26 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
         if(sample)sample(target,i);else target.copy(shirtColor);
         target.lerp(skinColor,Math.max(0,Math.min(1,(-.025-shape.attributes.position.getY(i))/.035)));
       }});
-      P.E(.066,.17,.068,skin,sign*.035,-.38,.03,nb);
     } else {
       garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
-      garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
     }
-    P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
   }));
+  // Kyynärvarsi omana osanaan: kyynärpää koukistuu kävellessä vähän ja juostessa selvästi
+  const ELBOW = -.27;
+  const forearms = arms.map((arm, i) => {
+    const sign = i ? 1 : -1, g = new THREE.Group(), P = parts();
+    if (short) P.E(.066, .17, .068, skin, sign * .007, -.38 - ELBOW, .015, nb);
+    else garment(P, .066, .17, .068, shirt, sign * .007, -.38 - ELBOW, .015, shirtPattern, nb);
+    P.E(.06, .06, .06, skin, sign * .012, -.55 - ELBOW, .035, nb);
+    g.name = 'Kyynärvarsi'; g.add(P.mesh()); g.position.set(sign * .028, ELBOW, .015); arm.add(g); return g;
+  });
   arms.forEach(arm=>{arm.name='Kävelijän käsivarsi';});
-  let sit = 0, act = 0, time = 0;
+  let sit = 0, act = 0, time = 0, elbow = 0;
   return {
     group,
     // Köyttä pitelevä oikea käsi maailman koordinaateissa
-    leadHand(out) { arms[0].updateWorldMatrix(true, false); return arms[0].localToWorld(out.set(-.04, -.55, .05)); },
-    petHand(out) { arms[1].updateWorldMatrix(true, false); return arms[1].localToWorld(out.set(.04, -.55, .05)); },
+    leadHand(out) { forearms[0].updateWorldMatrix(true, false); return forearms[0].localToWorld(out.set(-.012, -.28, .035)); },
+    petHand(out) { forearms[1].updateWorldMatrix(true, false); return forearms[1].localToWorld(out.set(.012, -.28, .035)); },
     // pose: null, 'sit', 'eat' tai 'cook'; seatY = istuimen korkeus lattiasta
     animate(speed, dt, leading = false, pose = null, seatY = .6) {
       const seated = pose === 'sit' || pose === 'eat', ease = Math.min(1, dt * 9);
@@ -296,6 +302,12 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
       const {arm}=walk(speed,dt,sit);
       arms[0].rotation.x=leading ? .55+arm*.15 : arm;
       arms[1].rotation.x=-arm;
+      const pace = Math.abs(speed) / scale, run = Math.min(1, Math.max(0, (pace - 2.6) / 2.8));
+      elbow += (Math.min(1, pace * 2) * .24 + run * 1.05 + .08 - elbow) * Math.min(1, dt * 9);
+      forearms.forEach((forearm, i) => {
+        const swing = i ? -arm : arm;                 // edessä oleva käsi koukistuu enemmän
+        forearm.rotation.x = -(elbow - swing * .45) * (1 - sit) * (1 - act) * (leading && !i ? .3 : 1);
+      });
       // Seat heights are supplied in world metres; the skeleton uses rig-local units.
       body.position.y += (seatY / scale + .12 - (1.95 - FEET) - body.position.y) * sit;
       arms.forEach((arm) => { arm.rotation.x += (-.75 - arm.rotation.x) * sit; });

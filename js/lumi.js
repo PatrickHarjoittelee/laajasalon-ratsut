@@ -3,6 +3,7 @@ import data from '../assets/lumi.mjs';
 import { BREEDS, MANES, DEFAULT_LOOK, decodeLook } from './horse.js';
 import { gaitAt, traitsOf } from './breed-traits.mjs';
 import { material, bytes, proportions, horseSurface, riderModel } from './lumi-model.js';
+import { strideTable, strideAt, isStride, hoofAt, crossed, strideDrop, legAngles } from './horse-stride.mjs';
 import { createReins } from './horse-reins.mjs';
 import { riderColors } from './rider.mjs';
 import { createPetSaddlebag, normalizeTack } from './horse-tack.mjs';
@@ -15,6 +16,7 @@ const clips=Object.fromEntries(Object.entries(data.clips).map(([name,s])=>{
   return [name,{ frames, duration:(frames.length/stride-1)/25 }];
 }));
 const gaits={walk:'Kaynti',trot:'Ravi',canter:'Laukka',gallop:'Kiitolaukka'};
+const strides=strideTable(data.bones,clips);
 const clamp=T.MathUtils.clamp;
 const bit=new T.Vector3(),hand=new T.Vector3(),foot=new T.Vector3(),offset=new T.Vector3();
 const local=new T.Matrix4(),inv=new T.Matrix4(),q=new T.Quaternion(),euler=new T.Euler();
@@ -64,6 +66,16 @@ export function createHorse(options={}) {
   }
   updateTack();
   const ankles=ids.map(id=>rig[id+'2']);
+  const legs=ids.map((id,i)=>{
+    const joints=[0,1,2].map(k=>rig[id+k]),at=joints.map(b=>rest[bones.indexOf(b)]);
+    return {joints,at,upper:-at[1].y,lower:-at[2].y,knee:i<2?1:-1,slip:[0,0,0],goal:[0,0,0]};
+  });
+  // Where a hoof is now in model space, so a new gait can start from it.
+  const pitchOf=b=>2*Math.atan2(b.quaternion.x,b.quaternion.w);
+  function hoofNow(leg) {
+    local.multiplyMatrices(inv,leg.joints[2].matrixWorld);
+    return [local.elements[14],local.elements[13],leg.joints.reduce((a,b)=>a+pitchOf(b),pitchOf(rig.Body))];
+  }
   if (B.feather) for (const ankle of ankles) {
     const geo=hoof.clone(),pos=geo.attributes.position,arr=[],c=new T.Color(coat).multiplyScalar(.42);
     for(let i=0;i<pos.count;i++) {
@@ -105,7 +117,14 @@ export function createHorse(options={}) {
     if (special && clock>=clips[special].duration) {special='';idle=0;}
     const name=air?'Estehyppy':moving?gaits[gaitAt(speed,traitsOf(L.breed))]:special||'Lepo';
     const {frames,duration}=clips[name];
+    const gait=isStride(name)?strideAt(name,sp/(B.scale*length),B.scale*height):null;
+    const before=clock/duration;
+    let settle=null;
     if (name!==current) {
+      if (gait) {
+        model.updateWorldMatrix(true,true);inv.copy(model.matrixWorld).invert();
+        settle=legs.map(hoofNow);
+      }
       if (air) launch=clamp(vy+22*dt,6.2,8.8);
       clock=0;age=0;current=name;
     }
@@ -113,8 +132,7 @@ export function createHorse(options={}) {
       // The game owns vertical travel. Sample just the airborne part by vy.
       clock=duration*(.495-.24*clamp(vy/launch,-1,1));
     } else {
-      const rate=moving?clamp(sp/({Kaynti:2.6,Ravi:6.7,Laukka:12,Kiitolaukka:17}[name]*B.scale),/aukka/.test(name)?.72:.55,1.65):1;
-      clock+=dt*rate*Math.sign(speed||1);
+      clock+=dt*Math.sign(speed||1)*(gait?gait.tempo*duration:1);
     }
     const phase=air||special?clamp(clock,0,duration-.00001):T.MathUtils.euclideanModulo(clock,duration);
     const frame=phase*25, f=Math.floor(frame), t=frame-f;
@@ -125,11 +143,28 @@ export function createHorse(options={}) {
       const b=bones[i],k=f*stride+i*7;
       q.setFromEuler(euler.set(sample(k),sample(k+1),sample(k+2)));
       offset.set(sample(k+3),air && b===rig.Body?0:sample(k+4),sample(k+5)).add(rest[i]);
+      if (gait && b===rig.Body) offset.y-=strideDrop(gait.reach);
       b.position.lerp(offset,blend);b.quaternion.slerp(q,blend);
       if (b===rig.Body) b.scale.x+=(1+sample(k+6)-b.scale.x)*blend;
     }
+    if (gait) for(const [i,leg] of legs.entries()) {
+      const {joints,at,goal,slip}=leg;
+      hoofAt(strides[name][i],clock/duration,gait,goal);
+      for(let k=0;k<3;k++) {
+        slip[k]=settle?settle[i][k]-goal[k]:slip[k]*Math.exp(-dt*11);
+        goal[k]+=slip[k];
+      }
+      // Solve in the body's frame: the hoof stays put while the body bounces.
+      foot.set(0,goal[1],goal[0]).sub(rig.Body.position).applyQuaternion(q.copy(rig.Body.quaternion).invert());
+      const a=legAngles(foot.y-at[0].y,foot.z-at[0].z,leg.upper,leg.lower,leg.knee);
+      joints[0].position.copy(at[0]).z+=a.shift;
+      joints[1].position.copy(at[1]).multiplyScalar(a.stretch);
+      joints[0].rotation.set(a.hip,0,0);joints[1].rotation.set(a.bend,0,0);
+      joints[2].rotation.set(goal[2]-pitchOf(rig.Body)-a.hip-a.bend,0,0);
+      leg.stretch=a.stretch;
+    }
     // Ground offsets are applied after sampling, never fed back into a clip.
-    for(const ankle of ankles) ankle.position.copy(rest[bones.indexOf(ankle)]);
+    ankles.forEach((ankle,i)=>ankle.position.copy(rest[bones.indexOf(ankle)]).multiplyScalar(gait?legs[i].stretch:1));
     model.updateWorldMatrix(true,true);
     inv.copy(model.matrixWorld).invert();
     let lifted=0;
@@ -137,13 +172,13 @@ export function createHorse(options={}) {
       const ankle=ankles[i];
       local.multiplyMatrices(inv,ankle.matrixWorld);
       foot.set(0,-.195,.07).applyMatrix4(local);
-      if (air || foot.y>.015) lifted|=1<<i;
+      if ((air || foot.y>.015) && !(gait && crossed(strides[name][i],before,clock/duration))) lifted|=1<<i;
       if (ground && !air) {
         const rise=clamp(ground(foot.x*width,foot.z*length)/height,-.22,.22);
         if(Number.isFinite(rise) && rise) {
           local.multiplyMatrices(inv,ankle.parent.matrixWorld).invert();
           offset.set(0,rise,0).transformDirection(local).multiplyScalar(Math.abs(rise));
-          ankle.position.copy(rest[bones.indexOf(ankle)]).add(offset);
+          ankle.position.add(offset);
           ankle.updateMatrixWorld(true);
         }
       }
