@@ -1,8 +1,9 @@
-// Kaverin asu: vaatteet, hiukset ja hevosen varusteet neljänä 14 bitin palana vauhtikentässä (v).
+// Kaverin asu: vaatteet, hiukset, hevosen varusteet ja mukana oleva lemmikki neljänä 14 bitin palana vauhtikentässä (v).
 // Yksi pala synkronointia kohti. Verkossa kulkee vain valikoiman järjestysnumeroita, ei tekstiä.
 //   16 ≤ v < 24     ratsain        −40 < v < −32   jalan
 // Palan bitit: numero 2, sisältö 14, asun tunniste 5 (1–31). Tunniste kertoo, että palat ovat samaa asua.
 import { RIDER_CATALOG } from './rider.mjs';
+import { PETS, COLLARS, collarOf, coatOf } from './pet-state.mjs';
 
 const UNIT = 2 ** 18, PARTS = 4;
 const PADS = ['none', 'navy', 'rose', 'forest', 'cream'], BLANKETS = ['none', 'navy', 'rose', 'forest'];
@@ -14,23 +15,35 @@ const FIELDS = [
   { key: 'pad', bits: 3, ids: PADS }, { key: 'blanket', bits: 2, ids: BLANKETS }, { key: 'saddlebag', bits: 1, ids: [false, true] },
 ];
 export const OUTFIT_FIELDS = FIELDS;
+// Lemmikki on ylimmissä biteissä, joita edellinen peliversio ei lue: 0 = ei lemmikkiä, muuten 1 + laji, panta ja väri.
+const PET_SHIFT = 48n, COATS = 3;
+export const PET_CODES = 1 + PETS.length * COLLARS.length * COATS;
+function petCode(pets) {
+  const i = PETS.findIndex((p) => p.id === pets?.active);
+  return i < 0 ? 0 : 1 + (i * COLLARS.length + collarOf(pets, pets.active)) * COATS + coatOf(pets, pets.active);
+}
+function petOf(code) {
+  if (!code || code >= PET_CODES) return null;
+  const rest = Math.floor((code - 1) / COATS);
+  return { id: PETS[Math.floor(rest / COLLARS.length)].id, collar: rest % COLLARS.length, coat: (code - 1) % COATS };
+}
 
 const tagOf = (parts) => 1 + parts.reduce((h, p) => Math.imul(h ^ p, 16777619) >>> 0, 2166136261) % 31;
 
-export function packOutfit(rider, tack) {
-  let all = 0n;
+export function packOutfit(rider, tack, pets) {
+  let all = BigInt(petCode(pets));
   for (const { key, bits, ids } of FIELDS) all = all << BigInt(bits) | BigInt(Math.max(0, ids.indexOf((key in WIDTH ? rider : tack)?.[key])));
   const parts = Array.from({ length: PARTS }, (_, i) => Number(all >> BigInt(14 * i) & 16383n)), tag = tagOf(parts);
   return parts.map((p, i) => (i * 16384 + p) * 32 + tag);
 }
 function unpack(parts) {
   let all = parts.reduce((sum, p, i) => sum | BigInt(p) << BigInt(14 * i), 0n);
-  const rider = {}, tack = {};
+  const rider = {}, tack = {}, pet = petOf(Number(all >> PET_SHIFT));
   for (const { key, bits, ids } of [...FIELDS].reverse()) {
     (key in WIDTH ? rider : tack)[key] = ids[Number(all & (1n << BigInt(bits)) - 1n)] ?? ids[0];
     all >>= BigInt(bits);
   }
-  return { rider, tack };
+  return { rider, tack, pet };
 }
 
 export const outfitSignal = (part, onFoot) => (onFoot ? -(32 + part / UNIT) : 16 + part / UNIT);
@@ -44,8 +57,8 @@ export function readOutfitSignal(v) {
 // Lähettäjä: palat arvotussa järjestyksessä, jotta samaan tahtiin kyselevä kaveri saa ne kaikki.
 export function outfitSender(random = Math.random) {
   let queue = [];
-  return (rider, tack) => {
-    const parts = packOutfit(rider, tack);
+  return (rider, tack, pets) => {
+    const parts = packOutfit(rider, tack, pets);
     if (!queue.length) for (let i = PARTS; i--;) queue.splice(Math.floor(random() * (queue.length + 1)), 0, i);
     return parts[queue.pop()];
   };
