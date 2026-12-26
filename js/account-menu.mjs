@@ -1,3 +1,4 @@
+import { referralOnSync } from './invite-links.mjs';
 import { backups, deviceSession, forgetKey, makeDevice, readTicket, request, restored, snapshot } from './cloud.mjs';
 import { api, syncEnabled, connectServer, liveServer, setSession } from './sync.js';
 
@@ -26,7 +27,7 @@ export function createAccounts({s,saveKey,persist,openMenu,back,toast}) {
   const session=deviceSession(s);
   setSession(session);
   const local=(action,body={})=>session().then(secret=>request(action,{...body,id:s.id,secret}));
-  const cloud=backups(s,local,persist);
+  const cloud=backups(s,local,persist,n=>toast('🎁 Kutsupalkinto +'+n+' pelieuroa!'));
   let leaving=false, busy=false, mail=false, warned=false;
   const changed=()=>{
     try {
@@ -34,9 +35,9 @@ export function createAccounts({s,saveKey,persist,openMenu,back,toast}) {
       return current?.id!==s.id || current?.cloud?.device!==s.cloud?.device;
     } catch { return false; }
   };
-  const upload=async()=>{
+  const upload=async(force=false)=>{
     if (!s.cloud || leaving || changed() || !syncEnabled()) return false;
-    const ok=await cloud.save();
+    const ok=await cloud.save(force===true);
     if (!ok && !warned && ['conflict','auth'].includes(cloud.error)) {
       warned=true;
       toast(errors[cloud.error]+' Avaa Oma pelitili.');
@@ -47,7 +48,7 @@ export function createAccounts({s,saveKey,persist,openMenu,back,toast}) {
     if (!await upload()) throw new Error(cloud.error||'disabled');
   };
   if (liveServer && s.cloud) {
-    setInterval(upload,20000);
+    setInterval(()=>upload(),20000);
     document.addEventListener('visibilitychange',()=>{ if (document.hidden) void upload(); });
   }
   function swap(next) {
@@ -77,7 +78,7 @@ export function createAccounts({s,saveKey,persist,openMenu,back,toast}) {
   async function checkGuest(){
     if (s.cloud) return;
     if (!s.started) throw new Error('invalid');
-    const r=await api('sync',{id:s.id,secret:s.secret,name:s.alias,share:false,look:s.look,coat:s.coat});
+    const r=await api('sync',{id:s.id,secret:s.secret,name:s.alias,share:false,look:s.look,coat:s.coat,...referralOnSync(s)});
     if (r.aliasTaken) throw new Error('alias');
   }
   async function install(action,body,enroll=false){
