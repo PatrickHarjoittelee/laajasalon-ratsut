@@ -28,7 +28,7 @@ function petOf(code) {
   return { id: PETS[Math.floor(rest / COLLARS.length)].id, collar: rest % COLLARS.length, coat: (code - 1) % COATS };
 }
 
-const tagOf = (parts) => 1 + parts.reduce((h, p) => Math.imul(h ^ p, 16777619) >>> 0, 2166136261) % 31;
+export const tagOf = (parts) => 1 + parts.reduce((h, p) => Math.imul(h ^ p, 16777619) >>> 0, 2166136261) % 31;
 
 export function packOutfit(rider, tack, pets) {
   let all = BigInt(petCode(pets));
@@ -55,21 +55,23 @@ export function readOutfitSignal(v) {
 }
 
 // Lähettäjä: palat arvotussa järjestyksessä, jotta samaan tahtiin kyselevä kaveri saa ne kaikki.
-export function outfitSender(random = Math.random) {
+export const outfitSender = (random) => partSender(packOutfit, random);
+export function partSender(pack, random = Math.random) {
   let queue = [];
-  return (rider, tack, pets) => {
-    const parts = packOutfit(rider, tack, pets);
-    if (!queue.length) for (let i = PARTS; i--;) queue.splice(Math.floor(random() * (queue.length + 1)), 0, i);
+  return (...what) => {
+    const parts = pack(...what);
+    if (!queue.length) for (let i = parts.length; i--;) queue.splice(Math.floor(random() * (queue.length + 1)), 0, i);
     return parts[queue.pop()];
   };
 }
 // Vastaanottaja: palauttaa asun vain, kun kaikki palat ovat koossa ja asu on uusi.
-export function outfitReceiver() {
+export const outfitReceiver = () => partReceiver(PARTS, unpack);
+export function partReceiver(count, unpack) {
   let tag = 0, parts = [], shown = '';
   return (signal) => {
     if (signal.tag !== tag) { tag = signal.tag; parts = []; }
     parts[signal.index] = signal.data;
-    if (Object.keys(parts).length < PARTS || tagOf(parts) !== tag || parts.join() === shown) return null;
+    if (Object.keys(parts).length < count || tagOf(parts) !== tag || parts.join() === shown) return null;
     shown = parts.join();
     return unpack(parts);
   };

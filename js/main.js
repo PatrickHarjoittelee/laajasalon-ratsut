@@ -43,6 +43,7 @@ import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
+import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
@@ -879,18 +880,20 @@ function stepOutside(who) {
 }
 
 // ---------- Oma koti ----------
-const homeDoor = () => (homestead ? homestead.doorAt(player.x, player.n) : null);
+// Oma koti tai kaverin koti, jonka ovella tai sisällä pelaaja on
+const steadHere = () => (homestead?.doorAt(player.x, player.n) ? homestead : friendSteads().find((s) => s.doorAt(player.x, player.n)) || homestead);
+const homeDoor = () => steadHere()?.doorAt(player.x, player.n) ?? null;
 const COOK_TIME = 5, EAT_TIME = 4;   // s
 let kitchen = null;                  // { dish, left }: left > 0 = kokataan, muuten ruoka odottaa pöydässä
 // Mitä E tekee kodin ovella ja sisällä: { label, run } tai null
 function homeAction() {
-  const door = homeDoor();
-  if (door === 'in') return { label: 'Mene kotiin sisälle', run: () => useHomeDoor('in') };
+  const door = homeDoor(), here = steadHere(), own = here === homestead;
+  if (door === 'in') return { label: own ? 'Mene kotiin sisälle' : 'Mene kaverin luo kylään', run: () => useHomeDoor('in') };
   if (!door || !foot) return null;
   if (foot.cooking) return { label: `Kokataan: ${DISHES[kitchen.dish].name} ${DISHES[kitchen.dish].emoji}`, busy: true };
   if (foot.seat?.eat > 0) return { label: 'Syödään…', busy: true };
   if (foot.seat) return { label: 'Nouse ylös', run: standUp };
-  const spot = homestead.spotAt(player.x, player.n, kitchen && kitchen.left <= 0);
+  const at = here.spotAt(player.x, player.n, own && kitchen && kitchen.left <= 0), spot = own || at?.kind === 'sofa' ? at : null;
   if (spot?.kind === 'stove') return { label: 'Laita ruokaa', run: () => cookMenu(spot) };
   if (spot?.kind === 'table') return { label: `Istu syömään ${DISHES[kitchen.dish].emoji}`, run: () => {if(homeworkGuard())sitDown(spot,EAT_TIME);} };
   if (spot?.kind === 'sofa') return { label: 'Istu sohvalle', run: () => { sitDown(spot); toast('Televisiossa on heppaohjelma 📺 Hevonen lepää pihalla.'); } };
@@ -929,12 +932,13 @@ function updateHome(dt) {
   homestead.showKitchen(dt, kitchen, !!foot?.seat);
 }
 function useHomeDoor(door) {
+  const here = steadHere();
   if (door === 'in' && !foot) { dismount(); if (!foot) return; }       // hevonen jää pihalle
   if (foot.leading) setLeading(false);
   foot.calling = false;
-  Object.assign(player, door === 'in' ? homestead.inside : homestead.outside, { v: 0, y: 0, vy: 0 });
-  camOffYaw = 0; showMountMenu(false); homestead.swingDoor();
-  toast(door === 'in' ? 'Tervetuloa kotiin! Hevonen odottaa pihalla.' : 'Takaisin ulos');
+  Object.assign(player, door === 'in' ? here.inside : here.outside, { v: 0, y: 0, vy: 0 });
+  camOffYaw = 0; showMountMenu(false); here.swingDoor();
+  toast(door === 'in' ? here === homestead ? 'Tervetuloa kotiin! Hevonen odottaa pihalla.' : 'Olet kaverin luona kylässä. Hevonen odottaa pihalla.' : 'Takaisin ulos');
 }
 function toOwnStall() {
   if (courses?.active) return toast('Radan aikana pysytään satulassa');
@@ -1139,17 +1143,24 @@ let netBusy = false, aliasWarned = false;
 const seenInv = {}, seenMsg = {};
 let lastMsgSent = 0;
 
-const nextOutfitPart = outfitSender();
+const nextOutfitPart = outfitSender(), nextHomePart = homeSender();
+let partTurn = 0, seatTurn = 0;
+// Asu ja koti vuorotellen. Koti lähtee vain luvalla; kielto lähettää tyhjän, jolloin koti poistuu kavereilta.
+function detailSignal(onFoot) {
+  if (typeof S.shareHome === 'boolean' && ++partTurn % 2) return homeSignal(nextHomePart(S.shareHome ? S.home : null), onFoot);
+  return outfitSignal(nextOutfitPart(S.rider, S.tack, S.pets), onFoot);
+}
 let footSent = null;                                     // viimeksi lähetetty jalan-tila, null = ratsain
 // Ratsain kenttä kuljettaa aina asua, jalan vuorotellen asua ja hevosen paikkaa. Muuttunut tila lähtee heti.
 function motionSignal() {
-  const part = nextOutfitPart(S.rider, S.tack, S.pets);
-  if (!foot) { footSent = null; return outfitSignal(part, false); }
+  if (!foot) { footSent = null; return detailSignal(false); }
   const seat = foot.seat && { y: foot.seat.y, eat: foot.seat.eat > 0, home: !foot.seat.school };
   const state = seat ? 'istuu' + seat.eat : foot.leading ? 'talutus' : foot.calling ? 'kutsu' : 'odottaa';
-  if (footSent === state) { footSent = state + '+asu'; return outfitSignal(part, true); }
+  if (footSent === state) { footSent = state + '+tiedot'; return detailSignal(true); }
+  // Istuessa joka toinen tilaviesti kertoo hevosen paikan, jotta myöhemmin tuleva kaveri näkee senkin.
+  const seated = seat && (footSent !== state + '+tiedot' || ++seatTurn % 2);
   footSent = state;
-  if (seat) return seatSignal(seat);
+  if (seated) return seatSignal(seat);
   return footSignal(player, foot, foot.leading);
 }
 
@@ -1178,12 +1189,15 @@ async function netTick() {
 
 function applyRemote(list) {
   const live = new Set();
+  for (const code of friendHomes.keys()) if (!list.some((f) => f.code === code && f.x != null)) dropFriendHome(code);
+  askHomeShare(list);
   for (const f of list) {
     if (f.x == null || f.age > 90000) continue;
     live.add(f.code);
     let r = remote.get(f.code), outfit = outfits.get(f.code);
     if (!outfit) outfits.set(f.code, outfit = { read: outfitReceiver(), look: null });
-    const part = readOutfitSignal(f.v), fresh = part && outfit.read(part);
+    const homePart = readHomeSignal(f.v), part = homePart || readOutfitSignal(f.v), fresh = part && !homePart && outfit.read(part);
+    if (homePart) readFriendHome(f, homePart);
     if (fresh) { outfit.look = fresh; if (r) dressRemote(r, f, fresh); }
     if (!r) {
       const h = createHorse(remoteStyle(f, outfit.look));
@@ -1236,7 +1250,10 @@ function setRemoteFoot(r, foot, f) {
     r.foot = { figure, horse: r.seen ? { x: r.x, n: r.n, h: r.h, v: 0 } : null };
   }
   const at = foot.horse, h = r.foot.horse;
-  r.foot.leading = foot.leading; r.foot.seat = foot.seat || null;
+  // Hevosen paikka kesken istumisen: kaveri istuu yhä, jos hän ei ole liikkunut istuimeltaan.
+  const stays = !foot.seat && !foot.leading && r.foot.seat && Math.hypot(f.x - r.foot.seat.x, f.n - r.foot.seat.n) < .05;
+  r.foot.leading = foot.leading;
+  if (!stays) r.foot.seat = foot.seat ? { ...foot.seat, x: f.x, n: f.n } : null;
   if (at && !h) r.foot.horse = { ...at, v: 0 };
   else if (at && Math.hypot(at.x - h.x, at.n - h.n) > 2.5) h.to = at;
   if (foot.leading && !h) r.foot.horse = { x: f.x - Math.sin(f.h) * 2.7, n: f.n + Math.cos(f.h) * 2.7, h: f.h, v: 0 };
@@ -1286,6 +1303,55 @@ function updateRemote(dt) {
   }
 }
 
+// Kavereiden kodit: rakennetaan vasta, kun pelaaja on lähellä ja kartta-alue on ladattu.
+const friendHomes = new Map();                            // koodi -> { read, home, name, stead, world, label }
+const friendSteads = () => [...friendHomes.values()].flatMap((h) => h.stead || []);
+let homeAsked = false;
+function askHomeShare(list) {
+  if (homeAsked || !S.home || typeof S.shareHome === 'boolean' || !list.length || menuBuild || big.open || courses?.active || homeworkDue()) return;
+  homeAsked = true;
+  const answer = (on) => { S.shareHome = on; save(); closeMenu(); toast(on ? '🏠 Kotisi ja kotitallisi näkyvät kavereille' : '🏠 Kotisi näkyy vain sinulle'); };
+  openMenu(() => ({ title: '🏠 Näytetäänkö kotisi kavereille?', sub: 'Kaverit näkisivät kotisi ja kotitallisi paikan pelin kartalla ja voisivat tulla kylään. Jos koti on oikean kotiosoitteesi kohdalla, kysy ensin aikuiselta. Voit muuttaa tätä Kaverit-valikossa.',
+    items: [{ label: 'Älä näytä', run: () => answer(false) }, { label: 'Näytä kavereille', run: () => answer(true) }] }));
+}
+function readFriendHome(f, part) {
+  let h = friendHomes.get(f.code);
+  if (!h) friendHomes.set(f.code, h = { read: homeReceiver(), home: null });
+  h.name = f.name;
+  const fresh = h.read(part);
+  if (fresh) { clearFriendStead(h); h.home = fresh.home; }
+}
+function clearFriendStead(h) {
+  if (!h.stead) return;
+  if (foot?.seat && h.stead.inHouse(player.x, player.n)) foot.seat = null;
+  h.stead.remove(); scene.remove(h.label); h.stead = h.label = null;
+}
+function dropFriendHome(code) { clearFriendStead(friendHomes.get(code)); friendHomes.delete(code); }
+const homeSpots = (h) => [{ x: h.x, n: h.n }, { x: h.sx, n: h.sn }];
+function canBuildFriendHome(me) {
+  const spots = homeSpots(me.home), clear = (list, gap) => list.every((a) => spots.every((b) => Math.hypot(a.x - b.x, a.n - b.n) > gap));
+  return spots.every((p) => !missing(p.x, p.n) && world.onLand(p.x, p.n) && !zooVisit?.contains(p.x, p.n)) &&
+    clear([player, ...(foot ? [foot] : [])], 12) &&
+    clear([S.home, ...[...friendHomes.values()].filter((h) => h !== me && h.stead).map((h) => h.home)].filter(Boolean).flatMap(homeSpots), 17);
+}
+function updateFriendHomes(dt) {
+  const eye = friendHomes.size ? eyeOnGround() : null;
+  for (const h of friendHomes.values()) {
+    if (!h.home) continue;
+    const d = Math.hypot(h.home.x - player.x, h.home.n - player.n);
+    if (h.stead && (d > 900 || h.world !== world)) clearFriendStead(h);
+    if (!h.stead && d < 700 && canBuildFriendHome(h)) {
+      h.stead = createHomestead(scene, world, h.home, h.name); h.world = world;
+      h.stead.showKitchen(0, null, false);
+      for (const p of homeSpots(h.home)) flora?.clear(p.x, p.n, 11);
+      if (h.stead.paddock) flora?.clear(h.home.sx + h.stead.paddock * 8.5, h.home.sn, 6);
+      grass?.refresh();
+      h.label = makeLabel('🏠 ' + h.name); h.label.scale.set(8, 1.7, 1);
+      h.label.position.set(h.home.x, gh(h.home.x, h.home.n) + 8.2, -h.home.n); scene.add(h.label);
+    }
+    if (h.stead) { h.stead.update(dt, player, eye, h.name); h.label.visible = d < 160 && !h.stead.inHouse(player.x, player.n); }
+  }
+}
 // Kaverin mukana oleva lemmikki: ratsain satulalaukussa, jalan hihnassa.
 function petRemote(r, pet) {
   const p = pet && petProduct(pet.id), key = p ? `${pet.id}/${pet.collar}/${pet.coat}` : '';
@@ -1321,7 +1387,7 @@ function updateRemotePet(r, dt) {
 // Kaverin koti näkyy vain hänen omassa pelissään: sohvan tilalle piirretään yksinkertainen tuoli.
 const stoolParts = () => stoolParts.made ||= { box: new THREE.BoxGeometry(1, 1, 1), wood: new THREE.MeshStandardMaterial({ color: '#8a5a35', roughness: .8 }), cloth: new THREE.MeshStandardMaterial({ color: '#2f7f8c', roughness: .9 }) };
 function remoteStool(r, seat, y) {
-  if (!seat?.home) { if (r.stool) r.stool.visible = false; return; }
+  if (!seat?.home || friendSteads().some((s) => s.inHouse(r.x, r.n))) { if (r.stool) r.stool.visible = false; return; }
   if (!r.stool) {
     const { box, wood, cloth } = stoolParts(), part = (m, x, py, z, w, h, d) => { const b = new THREE.Mesh(box, m); b.position.set(x, py, z); b.scale.set(w, h, d); b.castShadow = true; r.stool.add(b); };
     r.stool = new THREE.Group(); r.stool.name = 'Kaverin tuoli';
@@ -1409,6 +1475,7 @@ function friendsMenu() {
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       { label: '➕ Lisää kaveri koodilla', run: () => addFriendMenu() },
       { label: S.share ? '📍 Sijainnin jako: päällä' : '🙈 Sijainnin jako: pois', note: 'Vain molemminpuolin lisätyt kaverit näkevät sinut', run: () => { S.share = !S.share; save(); netTick(); } },
+      ...(S.home ? [{ label: S.shareHome ? '🏠 Koti näkyy kavereille: kyllä' : '🏠 Koti näkyy kavereille: ei', note: 'Kaverit näkevät kotisi ja kotitallisi pelin kartalla', run: () => { S.shareHome = !S.shareHome; save(); netTick(); } }] : []),
       { label: '✏️ Vaihda alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen. Kahdella pelaajalla ei voi olla samaa.`, run: () => aliasMenu() },
       { label: '⚙️ Yhteys', run: () => connectMenu() },
       { label: '← Takaisin', run: () => openMainMenu() },
@@ -1730,7 +1797,7 @@ function travelMenu() {
 
 function addressMenu(back = openMainMenu) {
   const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="addr" placeholder="Esim. Laajasalontie 10" autocomplete="off"><p class="note">Osoite haetaan OpenStreetMapin Nominatim-hausta suoraan selaimestasi. Pelin tallennukseen jää vain koordinaatit, ja ne pysyvät tässä selaimessa.</p>`;
+  node.innerHTML = `<input type="text" id="addr" placeholder="Esim. Laajasalontie 10" autocomplete="off"><p class="note">Osoite haetaan OpenStreetMapin Nominatim-hausta suoraan selaimestasi. Pelin tallennukseen jää vain koordinaatit, ja ne pysyvät tässä selaimessa. Kaverit näkevät kodin vain, jos sallit sen Kaverit-valikossa.</p>`;
   const go = document.createElement('button');
   go.className = 'item'; go.textContent = 'Hae ja aseta kodiksi';
   go.onclick = async () => {
@@ -1742,7 +1809,7 @@ function addressMenu(back = openMainMenu) {
       const res = await (await fetch(url)).json();
       if (!res.length) { toast('Osoitetta ei löytynyt Laajasalon alueelta'); go.textContent = 'Hae ja aseta kodiksi'; return; }
       const p = project(parseFloat(res[0].lat), parseFloat(res[0].lon));
-      if (setHomeAt(p.x, p.n)) { teleport(S.home.x, S.home.n, 'koti', false, 0); }   // kodin asettaminen on ilmainen
+      if (setHomeAt(p.x, p.n)) { S.shareHome = false; save(); teleport(S.home.x, S.home.n, 'koti', false, 0); }   // kodin asettaminen on ilmainen
     } catch { toast('Haku epäonnistui — kokeile H-näppäintä paikan päällä'); }
     go.textContent = 'Hae ja aseta kodiksi';
   };
@@ -2269,7 +2336,7 @@ function updateCompanion(dt){
   }
   // Pets left at home remain in saved ownership. Show up to three in the
   // house when visiting, and keep the full roster accessible in the menu.
-  const visiting=!!(homestead&&foot&&homeDoor()==='out');
+  const visiting=!!(homestead&&foot&&homeDoor()==='out'&&homestead.inHouse(player.x,player.n));
   const guests=visiting?S.pets.owned.filter(v=>v!==id).slice(0,3):[];
   for(const [k,m] of homePetModels)if(!guests.some(g=>k===`${g}/${collarOf(S.pets,g)}/${coatOf(S.pets,g)}`)){removePetModel(m);homePetModels.delete(k);}
   const reservedHomeSpots=[];
@@ -2522,7 +2589,7 @@ function dismount() {
   // Alas vasemmalta; ahtaassa paikassa oikealta tai hevosen takaa
   const s = Math.sin(player.h), c = Math.cos(player.h);
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
-    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && !homestead?.inHouse(p.x, p.n, 0.3) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
+    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && ![homestead, ...friendSteads()].some((s) => s?.inHouse(p.x, p.n, 0.3)) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot) return toast('Tässä on liian ahdasta');
   foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0, fast: gaitSel !== 0 };
   scene.add(foot.figure.group);
@@ -2944,7 +3011,12 @@ function drawBig() {
     const p=b.sections[Math.floor(b.sections.length/2)];
     const [x,y]=toScr(p.center[0],p.center[1]);wantLabel(b.name,x,y,3,7);
   }
-  // Kaverit
+  // Kaverit ja heidän kotinsa
+  for (const h of friendHomes.values()) if (h.home) {
+    const [x, y] = toScr(h.home.x, h.home.n);
+    c.font = '18px system-ui'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🏠', x, y);
+    markRects.push([x - 10, y - 10, x + 10, y + 10]); wantLabel(h.name + ' · koti', x, y, 2, 11);
+  }
   for (const r of remote.values()) {
     const [x, y] = toScr(r.x, r.n);
     c.beginPath(); c.arc(x, y, 9, 0, 7); c.fillStyle = '#35d0ff'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = '#fff'; c.stroke();
@@ -3088,7 +3160,7 @@ function loop(now) {
       toast(animals.quest.carrying ? 'Vie apina tarhalle · seuraa keltaista viivaa' :
         'Apinatarhan ovi jäi auki! Seuraa keltaista viivaa ja ota apina selkään (E). Palautus +100 €');
     }
-    updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
+    updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); updateFriendHomes(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     for(const mall of world.malls){
       const available=!data.regional||!missing(mall.entry.x,mall.entry.n);
       const near=mall.contains(player.x,player.n)||Math.hypot(player.x-mall.entry.x,player.n-mall.entry.n)<detail().fog[1]+250;

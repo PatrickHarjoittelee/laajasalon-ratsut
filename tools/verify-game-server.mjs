@@ -1,5 +1,6 @@
 import { newIdentity } from '../js/sync.js';
 import { footSignal, readFootSignal, seatSignal } from '../js/foot-signal.mjs';
+import { homeSignal, readHomeSignal, packHome } from '../js/home-signal.mjs';
 import { outfitSignal, readOutfitSignal, packOutfit } from '../js/outfit-signal.mjs';
 
 // Kaksi kertakäyttöistä pelaajaa. Testi ei koskaan lähetä kilpailuaikoja.
@@ -53,6 +54,9 @@ export async function verifyGameServer(url, request = fetch) {
     await send(b, 'sync', { ...pos, h: 1, v: seatSignal({ y: .47, eat: true }) });
     const seat = readFootSignal((await send(a)).friends[0]?.v, 0, 0)?.seat;
     console.log(seat?.y === .47 && seat.eat ? 'Kaverin istuminen välittyy.' : '::warning::Kaverin istuminen ei välity.');
+    const homeV = homeSignal(packHome({ x: 100, n: 200, sx: 122, sn: 200 })[3], true);
+    await send(b, 'sync', { ...pos, h: 1, v: homeV });
+    console.log(readHomeSignal((await send(a)).friends[0]?.v)?.data === readHomeSignal(homeV).data ? 'Kaverin koti välittyy.' : '::warning::Kaverin koti ei välity.');
     console.log(dressed ? 'Kaverin asu välittyy.' : '::warning::Kaverin asu ei välity.');
     await send(b, 'sync', { ...pos, share: false });
     check((await send(a)).friends[0]?.x === null, 'piilotettu sijainti');
