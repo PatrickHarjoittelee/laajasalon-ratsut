@@ -350,11 +350,11 @@ function addPoi(type, name, x, n, group, extra = {}) {
   scene.add(group);
   const emoji = extra.emoji || (type === 'stable' || type === 'homestable' ? '🐴' : type === 'home' ? '🏠' : '🍦');
   const label = makeLabel(emoji + ' ' + name);
-  const labelY = extra.shop && world.saariMall ? world.saariMall.floor + 7.8 : gh(x, n) + (type === 'home' ? 12 : extra.cat === 'dog_park' ? 5 : type === 'landmark' ? 33 : 9);
+  const labelY = extra.mall ? extra.mall.floor + 7.8 : gh(x, n) + (type === 'home' ? 12 : extra.cat === 'dog_park' ? 5 : type === 'landmark' ? 33 : 9);
   label.position.set(x, labelY, -n);
   if (extra.shop) label.scale.set(7.5, 7.5 * 112 / 512, 1);
   scene.add(label);
-  const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true };
+  const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true, mallId: extra.mall?.id || null };
   pois.push(p);
   return p;
 }
@@ -423,31 +423,43 @@ function placePois() {
     });
   }
 
-  // Prefer the mapped Saari; keep it playable even without fresh OSM data.
+  // The actual ground-floor mall footprints share the same shopping
+  // functions. Preserve existing discovery keys and the old demo fallback.
   const landmarks = [...(data.landmarks || [])];
-  // Karttahaku ottaa vain osan kouluista; tämä on toivottu mukaan (Linnanrakentajantie 16)
   if (!data.demo && !landmarks.some((l) => /deger/i.test(l.name || ''))) landmarks.push({ cat: 'school', name: 'Degerö lågstadieskola', ...project(60.18681, 25.04394) });
-  const saari = landmarks.find((l) => l.cat === 'mall' && (data.demo || /\bsaari\b/i.test(l.name || '')));
-  let placedSaari = false;
+  const saari = landmarks.find(l => l.cat==='mall' && (data.demo || /\bsaari\b/i.test(l.name || '')));
+  const placed=new Set();
   for (const l of landmarks) {
     const def = LM[l.cat]; if (!def) continue;
-    const shop = l === saari;
-    const mall = shop ? world.saariMall : null;
-    const f = mall?.hitch || world.findFree(l.x, l.n, 150, 5);
+    const landmarkName=(l.name||'').toLocaleLowerCase('fi');
+    const mall=l.cat==='mall'?world.malls.find(m=>m.contains(l.x,l.n)||
+      m.name.toLocaleLowerCase('fi')===landmarkName||
+      landmarkName.includes(m.id.toLocaleLowerCase('fi'))||
+      m.plan?.landmarkNames?.some(name=>name.toLocaleLowerCase('fi')===landmarkName)):null;
+    const shop = !!mall || l===saari;
+    if(mall&&placed.has(mall.id))continue;
+    const f = mall?.hitchValid ? mall.hitch : world.findFree(l.x,l.n,150,5);
     if (!f) continue;
-    addPoi('landmark', shop ? 'Kauppakeskus Saari' : l.name || def.name, f.x, f.n, mall ? new THREE.Group() : makeBeacon(def.color), {
-      r: shop ? 20 : 18, emoji: def.emoji, color: def.color, cat: l.cat, shop,
-      key: `lm|${l.cat}|${l.name || ''}|${Math.round(l.x / 25)},${Math.round(l.n / 25)}`,
+    addPoi('landmark', mall?.name || (l===saari?'Kauppakeskus Saari':l.name||def.name), f.x,f.n, mall?new THREE.Group():makeBeacon(def.color),{
+      r:shop?20:18,emoji:def.emoji,color:def.color,cat:l.cat,shop,mall,
+      key:`lm|${l.cat}|${l.name||''}|${Math.round(l.x/25)},${Math.round(l.n/25)}`,
     });
-    if (shop) placedSaari = true;
+    if(mall)placed.add(mall.id);
+    else if(l===saari)placed.add('saari');
   }
-  if (!placedSaari) {
-    // City's service-map location: Yliskylän puistokatu 4. In demo, keep the same game destination.
-    const pos = data.demo ? { x: 50, n: -300 } : project(60.1793, 25.0514);
-    const mall = world.saariMall;
-    const f = mall?.hitch || world.findFree(pos.x, pos.n, 500, 5);
-    if (f) addPoi('landmark', 'Kauppakeskus Saari', f.x, f.n, mall ? new THREE.Group() : makeBeacon(LM.mall.color), {
-      r: 20, emoji: LM.mall.emoji, color: LM.mall.color, cat: 'mall', shop: true, key: 'lm|mall|saari',
+  for(const mall of world.malls){
+    if(placed.has(mall.id))continue;
+    const f=mall.hitchValid?mall.hitch:world.findFree(mall.entry.x,mall.entry.n,75,1.5);if(!f)continue;
+    addPoi('landmark',mall.name,f.x,f.n,new THREE.Group(),{
+      r:20,emoji:LM.mall.emoji,color:LM.mall.color,cat:'mall',shop:true,mall,key:'lm|mall|'+mall.id,
+    });
+    placed.add(mall.id);
+  }
+  if (!placed.has('saari')) {
+    const pos = data.demo ? { x: 50, n: -300 } : project(60.1793,25.0514);
+    const f=world.findFree(pos.x,pos.n,500,5);
+    if(f)addPoi('landmark','Kauppakeskus Saari',f.x,f.n,makeBeacon(LM.mall.color),{
+      r:20,emoji:LM.mall.emoji,color:LM.mall.color,cat:'mall',shop:true,key:'lm|mall|saari',
     });
   }
   // Esteradat ja maastoradat
@@ -680,6 +692,7 @@ async function loadCity(file) {
 function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
   clearings.push(...(lc?.paddocks?.clearings || []));
+  for(const mall of world.malls)for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
     const path = [c.start, ...c.items, c.start].filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
@@ -1260,21 +1273,32 @@ function zooGateAction() {
   })) };
 }
 
-function saariAction() {
-  const mall=world?.saariMall, action=mallInteraction(mall,player,foot);
+function mallContext(){
+  if(!world)return null;
+  const inside=world.mallAt(player.x,player.n);
+  if(inside)return {mall:inside,action:mallInteraction(inside,player,foot)};
+  for(const mall of world.malls){
+    const action=mallInteraction(mall,player,foot);
+    if(action)return {mall,action};
+  }
+  return null;
+}
+function currentMallName(){return mallContext()?.mall.name||nearest?.name||'Kauppakeskus';}
+function mallAction() {
+  const match=mallContext(),mall=match?.mall,action=match?.action;
   if (!action) return null;
   return { label:action.label, run: () => {
     if (action.type === 'guide') return toast(action.label);
-    if (action.type === 'tie' && foot) {
+    if (action.type === 'tie' && foot && !foot.tiedMall) {
       setLeading(false);
-      Object.assign(foot,{x:mall.hitch.x,n:mall.hitch.n,h:mall.hitch.h,v:0,calling:false,tiedSaari:true});
-      toast('Hevonen on kiinni. Voit kävellä Saaren lasiovista sisään.'); showMountButton();
-    } else if (action.type === 'untie' && foot?.tiedSaari) {
-      foot.tiedSaari=false; setLeading(true,'Hevonen irrotettu. Voit taluttaa sen tai nousta satulaan.');
-    } else if (action.type === 'equipment') riderShop('Ratsastustarvikkeet · Saari',false);
+      Object.assign(foot,{x:mall.hitch.x,n:mall.hitch.n,h:mall.hitch.h,v:0,calling:false,tiedMall:mall.id});
+      toast('Hevonen on kiinni. Voit kävellä kauppakeskukseen lasiovista.'); showMountButton();
+    } else if (action.type === 'untie' && foot?.tiedMall===mall.id) {
+      foot.tiedMall=null; setLeading(true,'Hevonen irrotettu. Voit taluttaa sen tai nousta satulaan.');
+    } else if (action.type === 'equipment') riderShop('Ratsastustarvikkeet · '+mall.name,false);
     else if (action.type === 'pets') petStore();
     else if (action.type === 'food') openMenu(() => ({
-      title: '🛒 '+action.shop.name+' · Saari',
+      title: '🛒 '+action.shop.name+' · '+mall.name,
       sub: 'Herkkuja, porkkanoita ja vettä. Sama pelikassa kuin kioskeilla.',
       items: [...snackItems(), { label: 'Takaisin käytävälle', run: closeMenu }],
     }));
@@ -1301,11 +1325,12 @@ function interact() {
   if (home) return home.run?.();
   const task = questInteraction();
   if (task) return doQuestInteraction(task);
-  const mall=saariAction(); if (mall) return mall.run();
+  const mall=mallAction(); if (mall) return mall.run();
+  if (world.mallAt(player.x,player.n)) return toast('Kulje keskikäytävältä haluamasi myymälän ovelle.');
   if (!nearest) return;
   if (nearest.type === 'stable' || nearest.type === 'homestable') stableMenu(nearest);
   else if (nearest.shop) {
-    if (world.saariMall) return toast('Ratsastusliike on Saaren sisällä. Kulje sisään jalan.');
+    if (nearest.mallId) return toast('Ratsastusliike on kauppakeskuksen sisällä. Kulje sisään jalan.');
     riderShop();
   }
   else if (nearest.type === 'kiosk' || nearest.type === 'landmark') hangoutMenu(nearest);
@@ -1604,7 +1629,7 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
           Object.assign(view, draft);
           status.textContent = 'Tallenna ottaaksesi muutokset käyttöön.';
         } else {
-          status.textContent = `${opt.label} on myynnissä Kauppakeskus Saaressa (${opt.price} 🪙).`;
+          status.textContent = `${opt.label} on myynnissä kauppakeskusten ratsastusliikkeissä (${opt.price} 🪙).`;
           return;
         }
         draw();
@@ -1661,19 +1686,19 @@ function riderShop(title='Kauppakeskus Saari', snacks=true) {
     title: '🛍️ '+title,
     sub: 'Sovita vaatteita, varusteita ja hiustyylejä. Maksa pelissä ansaituilla kolikoilla.',
     node: ed.node,
-    items: [{ label: '🐴 Satulahuovat, loimet ja satulalaukut', run: () => tackMenu(true) }, ...(!world.saariMall?[{label:'🐾 Lemmikkikauppa',run:petStore}]:[]), ...(snacks ? snackItems() : []), { label: 'Poistu kaupasta', run: closeMenu }],
+    items: [{ label: '🐴 Satulahuovat, loimet ja satulalaukut', run: () => tackMenu(true) }, ...(!world.mallAt(player.x,player.n)?[{label:'🐾 Lemmikkikauppa',run:petStore}]:[]), ...(snacks ? snackItems() : []), { label: 'Poistu kaupasta', run: closeMenu }],
   }));
 }
 
 // ---------- Hevosen varusteet ja lemmikit (sama pelikassa) ----------
 const atPetHome = () => !!(S.home && homestead && (homestead.inHouse(player.x,player.n,0) || Math.hypot(player.x-homestead.houseFront.x,player.n-homestead.houseFront.n)<5));
 function atPetStore(){
-  if(!world?.saariMall)return !!nearest?.shop;
-  return mallInteraction(world.saariMall,player,foot)?.type==='pets';
+  const match=mallContext();
+  return match?match.action?.type==='pets':!!nearest?.shop&&!nearest.mallId;
 }
 function atTackStore(){
-  if(!world?.saariMall)return !!nearest?.shop;
-  return mallInteraction(world.saariMall,player,foot)?.type==='equipment';
+  const match=mallContext();
+  return match?match.action?.type==='equipment':!!nearest?.shop&&!nearest.mallId;
 }
 function petResult(result,success){
   if(result==='ok'){horse?.setTack?.(S.tack,!foot);save();refreshHud();toast(success);return true;}
@@ -1687,7 +1712,7 @@ function petResult(result,success){
 function tackMenu(shop=false){
   openMenu(()=>({title:shop?'Hevosen varustekauppa':'Hevosen omat varusteet',sub:`Satulahuopa, loimi ja lemmikkilaukku · ${Math.floor(S.coins)} 🪙`,items:[
     ...Object.entries(TACK_CATALOG).map(([key,g])=>({label:g.label,run:()=>tackOptions(key,shop)})),
-    {label:'← Takaisin',run:()=>shop?riderShop('Ratsastustarvikkeet · Saari',false):openMainMenu()},
+    {label:'← Takaisin',run:()=>shop?riderShop('Ratsastustarvikkeet · '+currentMallName(),false):openMainMenu()},
   ]}));
 }
 function tackOptions(key,shop){
@@ -1721,7 +1746,7 @@ function tackOptions(key,shop){
     const blocked=key==='saddlebag'&&selected.id==='none'&&!!S.pets.active;
     const affordable=S.coins>=selected.cost;
     const balance=`Kolikoita: ${Math.floor(S.coins)}. `;
-    status.textContent=balance+(equipped?'Käytössä.':blocked?'Jätä mukana oleva lemmikki ensin kotiin.':owned?'Omistat jo tämän.':!shop?'Sovitus on ilmainen. Osta varuste Saaren ratsastusliikkeestä.':affordable?'Sovitus on ilmainen.':'Tähän ei vielä riitä kolikoita.')+
+    status.textContent=balance+(equipped?'Käytössä.':blocked?'Jätä mukana oleva lemmikki ensin kotiin.':owned?'Omistat jo tämän.':!shop?'Sovitus on ilmainen. Osta varuste kauppakeskuksen ratsastusliikkeestä.':affordable?'Sovitus on ilmainen.':'Tähän ei vielä riitä kolikoita.')+
       (key==='blanket'?' Loimi näkyy vain ilman ratsastajaa.':'');
     buy.disabled=equipped||blocked||(!owned&&(!shop||!affordable));
     buy.textContent=equipped?'Käytössä':owned?'Ota käyttöön':`Osta ja ota käyttöön · ${selected.cost} 🪙`;
@@ -1733,7 +1758,7 @@ function tackOptions(key,shop){
   buy.onclick=()=>{
     const owned=ownsTack(S.tack,key,selected.id);
     if(equippedId()===selected.id)return;
-    if(!owned&&(!shop||!atTackStore()))return toast('Osta varuste Saaren ratsastusliikkeestä.');
+    if(!owned&&(!shop||!atTackStore()))return toast('Osta varuste kauppakeskuksen ratsastusliikkeestä.');
     if(petResult(owned?selectTack(S,key,selected.id):buyTack(S,key,selected.id),selected.label+' valittu.'))draw();
     updateSelection();
   };
@@ -1743,8 +1768,8 @@ function tackOptions(key,shop){
   ]}));
 }
 function petStore(){
-  if(!atPetStore())return toast('Lemmikkikauppa on Saaren sisällä. Kulje sisään jalan.');
-  openMenu(()=>({title:'🐾 Lemmikkikauppa · Saari',sub:`Valitse uusi kaveri tai juhlapanta · ${Math.floor(S.coins)} 🪙`,items:[
+  if(!atPetStore())return toast('Lemmikkikauppa on kauppakeskuksen sisällä. Kulje sisään jalan.');
+  openMenu(()=>({title:'🐾 Lemmikkikauppa · '+currentMallName(),sub:`Valitse uusi kaveri tai juhlapanta · ${Math.floor(S.coins)} 🪙`,items:[
     ...Object.entries(PET_TYPES).map(([kind,t])=>({label:t.emoji+' '+t.name,note:'Kolme vaihtoehtoa',run:()=>petSpecies(kind)})),
     {label:'🎀 Lemmikkien juhlapannat',run:()=>collarStore()},
     {label:'Omat lemmikit',run:()=>petMenu()}, {label:'Poistu kaupasta',run:closeMenu},
@@ -1843,14 +1868,14 @@ function petCollarMenu(id){
   openMenu(()=>({title:petDisplayName(id)+' · pannat',sub:'Vaihda omistamasi juhlapanta.',node:fitting.node,items:[{label:'← Omat lemmikit',run:petMenu}]}));
 }
 function petMenu(){
-  openMenu(()=>({title:'🐾 Omat lemmikit',sub:S.pets.active?`${petDisplayName(S.pets.active)} · ${foot?'Hihnassa':'Satulalaukussa'}`:'Lemmikit odottavat kotona tai voit ostaa ensimmäisen Saaren lemmikkikaupasta.',items:[
+  openMenu(()=>({title:'🐾 Omat lemmikit',sub:S.pets.active?`${petDisplayName(S.pets.active)} · ${foot?'Hihnassa':'Satulalaukussa'}`:'Lemmikit odottavat kotona tai voit ostaa ensimmäisen kauppakeskuksen lemmikkikaupasta.',items:[
     ...(S.pets.active?[{label:'🏠 Jätä lemmikki kotiin',note:atPetHome()?'Jää odottamaan kotiin':'Mene ensin oman kodin luo',disabled:!atPetHome(),run:()=>petResult(choosePetAtHome(S,null,atPetHome()),'Lemmikki jäi kotiin.')}]:[]),
     ...S.pets.owned.flatMap(id=>{const p=petProduct(id);return [
       ...(S.pets.active!==id?[{label:p.emoji+' '+petDisplayName(id)+' · Ota mukaan',note:atPetHome()?'Odottaa kotona':'Hae kotoa',disabled:!atPetHome(),run:()=>petResult(choosePetAtHome(S,id,atPetHome()),p.name+' tulee mukaasi!')}]:[]),
       {label:'🎨 '+petDisplayName(id)+' · Turkin väri',run:()=>petDetail(id,petMenu)},
       {label:'🎀 '+petDisplayName(id)+' · Pannat',run:()=>petCollarMenu(id)}];}),
     ...(atPetStore()?[{label:'🛍️ Lemmikkikauppa',run:petStore}]:[]),
-    ...pois.filter(p=>p.shop).slice(0,1).map(p=>({label:'🛍️ Pikamatka: Kauppakeskus Saari',note:'Lemmikkikauppa on sisällä',cost:TRAVEL_COST,run:()=>teleport(p.x,p.n,p.name,true)})),
+    ...pois.filter(p=>p.shop).map(p=>({label:'🛍️ Pikamatka: '+p.name,note:'Lemmikkikauppa on sisällä',cost:TRAVEL_COST,run:()=>teleport(p.x,p.n,p.name,true)})),
     {label:'← Pelivalikko',run:openMainMenu},
   ]}));
 }
@@ -2003,8 +2028,8 @@ function openMainMenu() {
       ] : []),
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
       { label: '🐴 Hevosen varusteet', run: () => tackMenu() },
-      { label: '🐾 Omat lemmikit', note: S.pets.active ? petDisplayName(S.pets.active) : 'Lemmikkikauppa Saaren sisällä', run: petMenu },
-      ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
+      { label: '🐾 Omat lemmikit', note: S.pets.active ? petDisplayName(S.pets.active) : 'Lemmikkikauppa kauppakeskuksessa', run: petMenu },
+      ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: '+p.name, note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
     ],
   }));
 }
@@ -2080,8 +2105,8 @@ function toggleMount() {
   if (!started || menuBuild || big.open) return;
   if (!foot) return dismount();
   if (homeDoor() === 'out') return toast('Mene ensin ulos ovesta (E)');
-  if (world.saariMall?.contains(player.x,player.n)) return toast('Hevonen odottaa ulkona. Kävele ulos lasiovista.');
-  if (foot.tiedSaari) return toast('Irrota hevonen ensin kiinnityspaikassa (toimintopainike / E).');
+  if (world.mallAt(player.x,player.n)) return toast('Hevonen odottaa ulkona. Kävele ulos lasiovista.');
+  if (foot.tiedMall) return toast('Irrota hevonen ensin kiinnityspaikassa (toimintopainike / E).');
   if (horseAway() <= MOUNT_REACH) { showMountMenu($('#mountMenu').hidden); return; }   // valinta: ylös tai taluta / irrota
   if (S.recovery) return toast('Palaa hevosen luo ja valitse Taluta');
   foot.calling = true; foot.t = 0;
@@ -2100,7 +2125,7 @@ function showMountMenu(open) {
 
 function mountFromGround() {
   if (S.recovery) return needCare();
-  if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH || foot.tiedSaari || world.saariMall?.contains(player.x,player.n)) return;
+  if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH || foot.tiedMall || world.mallAt(player.x,player.n)) return;
   if (zooVisit && !zooVisit.allows(player, foot.x, foot.n, S)) return toast('Ratsasta tästä lipunmyynnin kautta.');
   mountUp();
   toast('Selkään!');
@@ -2109,7 +2134,7 @@ function mountFromGround() {
 let leadRope = null;
 const ropeHand = new THREE.Vector3(), ropeRing = new THREE.Vector3();
 function toggleLead() {
-  if (!foot || menuBuild || homeDoor() === 'out' || foot.tiedSaari || world.saariMall?.contains(player.x,player.n)) return;
+  if (!foot || menuBuild || homeDoor() === 'out' || foot.tiedMall || world.mallAt(player.x,player.n)) return;
   if (foot.leading) setLeading(false, 'Päästit hevosen irti. Se odottaa tässä.');
   else if (horseAway() <= MOUNT_REACH) setLeading(true, 'Talutat hevosta');
 }
@@ -2157,7 +2182,7 @@ function mountUp() {
 }
 
 function showMountButton() {
-  const [icon, label] = foot?.tiedSaari ? ['near','Hevonen kiinni'] : S.recovery && foot ? ['lead',foot.leading?'Irrota':'Taluta'] : !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
+  const [icon, label] = foot?.tiedMall ? ['near','Hevonen kiinni'] : S.recovery && foot ? ['lead',foot.leading?'Irrota':'Taluta'] : !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
   setIcon($('#tMount'), ICON[icon], label);
   if (!$('#mountMenu').hidden && (!foot || menuBuild || horseAway() > MOUNT_REACH || performance.now() > mountMenuUntil)) showMountMenu(false);
 }
@@ -2166,7 +2191,7 @@ function showMountButton() {
 function updateWaitingHorse(dt) {
   const oldX=foot.x,oldN=foot.n;
   const d = horseAway();
-  if (foot.tiedSaari || world.saariMall?.contains(player.x,player.n)) { foot.calling=false; foot.v=0; }
+  if (foot.tiedMall || world.mallAt(player.x,player.n)) { foot.calling=false; foot.v=0; }
   else if (foot.leading) {
     const s = leadStep(foot, player, Math.abs(player.v), dt);
     foot.h = s.h; foot.v = s.v;
@@ -2213,7 +2238,7 @@ function updateOnFoot(dt, fwd, steer) {
     if (player.y <= 0) { player.y = 0; player.vy = 0; }
   }
   const from = { x: player.x, n: player.n };
-  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && !(foot.leading && world.saariMall?.contains(x,n)) && (!zooVisit || zooVisit.allows(from, x, n, S)),
+  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && !(foot.leading && world.mallAt(x,n)) && (!zooVisit || zooVisit.allows(from, x, n, S)),
     player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
   if (step) { zooVisit?.moved(from, step); player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
@@ -2383,7 +2408,7 @@ function updatePlayer(dt) {
 }
 
 let camGround = 0;
-const camReach = () => (world?.saariMall?.contains(player.x,player.n) ? Math.min(camDist,7.5) : homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
+const camReach = () => (world?.mallAt(player.x,player.n) ? Math.min(camDist,7.5) : homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
 // Kameran normaali paikka maan tasossa hevosen takana
 const eyeOnGround = () => { const yaw = player.h + camOffYaw, r = camReach() * Math.cos(camPitch); return { x: player.x - Math.sin(yaw) * r, n: player.n + Math.cos(yaw) * r }; };
 function updateCamera(dt) {
@@ -2413,7 +2438,7 @@ function updatePois(dt) {
     const d = Math.hypot(p.x - player.x, p.n - player.n);
     p.label.visible = d < (p.type === 'landmark' ? 420 : 260);
     if (p.shop && p.label.visible) {
-      const inside = world.saariMall?.contains(player.x,player.n);
+      const inside = world.mallAt(player.x,player.n);
       const depth = labelDelta.copy(p.label.position).sub(camera.position).dot(camera.getWorldDirection(labelForward));
       const size = saariLabelSize(depth,camera.fov,camera.aspect);
       p.label.visible = !inside && !!size;
@@ -2427,7 +2452,7 @@ function updatePois(dt) {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  const task = questInteraction(), home = zooGateAction() || animals?.action(player) || homeAction(), mall=saariAction();
+  const task = questInteraction(), home = zooGateAction() || animals?.action(player) || homeAction(), mall=mallAction();
   if (S.recovery && !menuBuild) {
     el.textContent = recoveryHint();
     el.style.display = 'block';
@@ -2441,8 +2466,11 @@ function updatePois(dt) {
   } else if (mall && !menuBuild) {
     el.textContent = (isTouch ? 'Toimintopainike · ' : 'E · ') + mall.label;
     el.style.display = 'block';
+  } else if (world.mallAt(player.x,player.n) && !menuBuild) {
+    el.textContent = 'Myymälät keskikäytävän varrella';
+    el.style.display = 'block';
   } else if (nearest && !menuBuild) {
-    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (world.saariMall ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
+    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (nearest.mallId ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
@@ -2564,6 +2592,7 @@ function drawBig() {
   for (const p of pois) if (p.type !== 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, true); }
   // Rakennus- ja eläintarhanimet ovat karttatekstejä, eivät pikamatkakohteita.
   for (const item of westLandmarkLabels(data)) {
+    if(pois.some(p=>p.mallId&&p.name===item.name))continue;
     if (item.overview === showAll) continue;
     const [x,y] = toScr(item.x,item.n);
     wantLabel(item.name,x,y,item.overview ? 1 : 3, 5);
@@ -2727,7 +2756,12 @@ function loop(now) {
         'Apinatarhan ovi jäi auki! Seuraa keltaista viivaa ja ota apina selkään (E). Palautus +100 €');
     }
     updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
-    world.saariMall?.update(dt,player,eyeOnGround(),foot?.tiedSaari?horse.leadRing(ropeRing):null);
+    for(const mall of world.malls){
+      const available=!data.regional||!missing(mall.entry.x,mall.entry.n);
+      const near=mall.contains(player.x,player.n)||Math.hypot(player.x-mall.entry.x,player.n-mall.entry.n)<detail().fog[1]+250;
+      mall.root.visible=available&&near;
+      if(mall.root.visible)mall.update(dt,player,eyeOnGround(),foot?.tiedMall===mall.id?horse.leadRing(ropeRing):null);
+    }
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
     netT += dt; if (netT > 6) { netT = 0; netTick(); }
@@ -2789,7 +2823,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     await new Promise((r) => setTimeout(r, 0));
     const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
-    if (world.saariMall) parkingAvoid.push(world.saariMall.entry,world.saariMall.hitch,world.saariMall.bar);
+    for(const mall of world.malls)parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
     for (const c of courses.list) {
       const path = [c.start, ...c.items, c.start].filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.n));
       for (let i=1;i<path.length;i++) {

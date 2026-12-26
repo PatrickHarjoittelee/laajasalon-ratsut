@@ -49,9 +49,18 @@ test('actual mall world: one exterior hitch, physically accessible doors/four st
  let vertices=0,meshes=0;
  mall.root.traverse(o=>{if(o.isMesh){vertices+=o.geometry.attributes.position.count;meshes++;}});
  assert.ok(vertices<74000&&meshes<52,'mall geometry budget');
- for(let n=1031;n<=1141;n+=.5){
-  assert.ok(mall.contains(4,n),'centre walkway inside '+n);
-  assert.ok(world.walkable(4,n,.35),'centre walkway clear '+n);
+ const {layout}=mall.plan;
+ for(let t=-layout.length/2+.5;t<=layout.length/2-.5;t+=.5){
+  const [x,n]=layout.at(0,t);
+  assert.ok(mall.contains(x,n),'centre walkway inside '+n);
+  assert.ok(world.walkable(x,n,.35),'centre walkway clear '+n);
+ }
+ assert.ok(mall.hitchValid);
+ for(const shop of mall.shops){
+  const local=layout.shops.find(s=>s.id===shop.id),start=layout.at(0,local.along),end=local.center;
+  for(let t=0;t<=1.001;t+=.04){const x=start[0]+(end[0]-start[0])*t,n=start[1]+(end[1]-start[1])*t;assert.ok(world.walkable(x,n,.35),shop.name+' aisle door approach '+t);}
+  assert.ok(Math.hypot(shop.door.x-start[0],shop.door.n-start[1])<layout.half+.01);
+  assert.equal(mallInteraction(mall,{x:local.center[0],n:local.center[1]},{tiedMall:mall.id}).shop.id,shop.id);
  }
 
  for(let a=4;a>=-5;a-=.25){
@@ -101,6 +110,6 @@ test('actual mall world: one exterior hitch, physically accessible doors/four st
  assert.equal(mallInteraction(mall,mall.hitch,{...foot,tiedSaari:true}).type,'untie');
  assert.equal(mallInteraction(mall,mall.entry,{tiedSaari:true}).type,'guide');
  const roof=mall.root.getObjectByName('Saaren katot'),rope=mall.root.getObjectByName('Saaren kiinnitysköysi');
- const s=mall.shops[0];mall.update(.1,s,s,new Vector3(mall.hitch.x,mall.floor+1,-mall.hitch.n));assert.equal(roof.visible,false);assert.equal(rope.visible,true);
- mall.update(.1,{x:200,n:1200},{x:200,n:1200});assert.equal(roof.visible,true);assert.equal(rope.visible,false);
+ const s=mall.shops[0];mall.update(.1,s,s,new Vector3(mall.hitch.x,mall.floor+1,-mall.hitch.n));assert.equal(roof.visible,false);assert.equal(rope.visible,true);assert.equal(mall.root.getObjectByName('Saaren aktiivinen sisävalo').visible,true);
+ mall.update(.1,{x:200,n:1200},{x:200,n:1200});assert.equal(roof.visible,true);assert.equal(rope.visible,false);assert.equal(mall.root.getObjectByName('Saaren aktiivinen sisävalo').visible,false);
 });

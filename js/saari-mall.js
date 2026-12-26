@@ -32,8 +32,26 @@ export function saariMallPlan(data){
  let outline=[...a.slice(tailA),a[0],...b.slice(tailB+1).reverse()];
  if(area(outline)<0)outline.reverse();
  if(Math.abs(Math.abs(area(outline))-Math.abs(area(a))-Math.abs(area(b)))>20)return null;
- const nearest=outline.map((p,i)=>({...edgeDist(MAIN_DOOR,p,outline[(i+1)%outline.length]),i})).sort((u,v)=>u.d-v.d)[0];
- if(nearest.d>1.3)return null;
+ return finishPlan({id:'saari',name:'Kauppakeskus Saari',parts,outline,entry:MAIN_DOOR,seam:a.slice(0,tailA+1),a,b});
+}
+
+// An OSM envelope supplies the real walls and entrance; the shared floor
+// is a fictional single public shopping level at every location.
+export function mallPlan(data,config){
+ if(data.demo||!config)return null;
+ if(config.id==='saari')return saariMallPlan(data);
+ const parts=(config.partIds||[]).map(id=>data.buildings.find(b=>Number(b.id)===Number(id)));
+ if(!parts.length||parts.some(b=>!b||b.pts?.length<3))return null;
+ const outline=clean(config.outline||parts[0].pts);
+ if(area(outline)<0)outline.reverse();
+ const exclusions=(config.excludeIds||[]).map(id=>data.buildings.find(b=>Number(b.id)===Number(id))?.pts).filter(Boolean);
+ return finishPlan({...config,parts,outline,entry:config.entry,seam:[],a:outline,b:null,exclusions});
+}
+function finishPlan(config){
+ const {id,name,parts,outline,entry,a,b,seam}=config;
+ if(!entry||outline.length<3)return null;
+ const nearest=outline.map((p,i)=>({...edgeDist(entry,p,outline[(i+1)%outline.length]),i})).sort((u,v)=>u.d-v.d)[0];
+ if(nearest.d>2.0)return null;
  const i=nearest.i,p=outline[i],q=outline[(i+1)%outline.length],len=Math.hypot(q[0]-p[0],q[1]-p[1]);
  const tangent=[(q[0]-p[0])/len,(q[1]-p[1])/len],out=[tangent[1],-tangent[0]];
  const half=Math.min(2.15,nearest.t*len-.25,(1-nearest.t)*len-.25);
@@ -43,15 +61,60 @@ export function saariMallPlan(data){
  const nearby=(x,n,r=0)=>x>=minX-r&&x<=maxX+r&&n>=minN-r&&n<=maxN+r;
  const contains=(x,n)=>nearby(x,n)&&pip(x,n,outline);
  const horseBlocked=(x,n,r)=>nearby(x,n,r)&&(contains(x,n)||outline.some((p,i)=>edgeDist([x,n],p,outline[(i+1)%outline.length]).d<r));
- return {parts,outline,door,contains,horseBlocked,owns:b=>SAARI_PART_IDS.includes(Number(b.id)),seam:a.slice(0,tailA+1),a,b};
+ const partIds=new Set(parts.map(p=>Number(p.id)));
+ const plan={...config,id,name,parts,outline,door,contains,horseBlocked,owns:b=>partIds.has(Number(b.id)),seam,a,b};
+ plan.layout=interiorLayout(plan);
+ return plan.layout?plan:null;
 }
 
 export const SAARI_SHOPS=Object.freeze([
- {id:'rider',name:'Ratsastustarvikkeet',x:-8,n:1135,frontN:1130,color:'#713e65'},
- {id:'pets',name:'Lemmikkikauppa',x:17,n:1120,frontN:1115,color:'#478b79'},
- {id:'kmarket',name:'K-Supermarket',x:-12,n:1104,frontN:1100,color:'#e68125'},
- {id:'smarket',name:'S-market',x:15,n:1068,frontN:1064,color:'#2884b5'},
+ {id:'rider',name:'Ratsastustarvikkeet',color:'#713e65'},
+ {id:'pets',name:'Lemmikkikauppa',color:'#478b79'},
+ {id:'kmarket',name:'K-Supermarket',color:'#e68125'},
+ {id:'smarket',name:'S-market',color:'#2884b5'},
 ]);
+
+// Search a fitted, uninterrupted arcade in the true polygon. Coordinates are
+// local to a rigid frame, so all four shops face the central aisle. Reserve a
+// cross-aisle at the midpoint and open passages around both ends.
+export function interiorLayout(plan){
+ const {outline,contains,door}=plan;
+ const inside=p=>contains(...p)&&outline.every((q,i)=>edgeDist(p,q,outline[(i+1)%outline.length]).d>.45)&&!(plan.exclusions||[]).some(poly=>pip(...p,poly)||poly.some((q,i)=>edgeDist(p,q,poly[(i+1)%poly.length]).d<.6));
+ const validRect=(at,w,l)=>{for(let x=-w/2;x<=w/2+.001;x+=Math.min(w/2,1.8))for(let n=-l/2;n<=l/2+.001;n+=Math.min(l/2,1.8))if(!inside(at(x,n)))return false;return [[-w/2,-l/2],[w/2,-l/2],[w/2,l/2],[-w/2,l/2]].every(p=>inside(at(...p)));};
+ const finish=(center,angle,half,length,depth,bay)=>{
+  const at=(x,n)=>[center[0]+x*Math.cos(angle)-n*Math.sin(angle),center[1]+x*Math.sin(angle)+n*Math.cos(angle)];
+  const shops=SAARI_SHOPS.map((spot,i)=>{
+   const side=i%2?1:-1,along=i<2?length*.24:-length*.24;
+   const front=at(side*half,along),center=at(side*(half+depth/2),along);
+   // Original local storefront faces -n; rotate so its normal points into aisle.
+   const heading=angle-side*Math.PI/2;
+   return {...spot,name:plan.shopNames?.[spot.id]||spot.name,side,along,w:bay,depth,heading,center,front,trigger:at(side*(half-.8),along)};
+  });
+  return {center,angle,half,length,depth,bay,at,shops};
+ };
+ // Saari's old central path already spans the full building. Keep that axis
+ // but turn all new stores towards it instead of arranging them in the lobby.
+ if(plan.id==='saari'){
+  const l=finish([4,1092],0,3.3,96,7,10);
+  if(l.shops.every(s=>validRect((x,n)=>plus(plus(s.center,[Math.cos(s.heading),Math.sin(s.heading)],x),[-Math.sin(s.heading),Math.cos(s.heading)],n),s.w,s.depth)))return l;
+ }
+ const minX=Math.min(...outline.map(p=>p[0])),maxX=Math.max(...outline.map(p=>p[0]));
+ const minN=Math.min(...outline.map(p=>p[1])),maxN=Math.max(...outline.map(p=>p[1]));
+ const angles=[0,Math.PI/2,...outline.map((p,i)=>{const q=outline[(i+1)%outline.length];return Math.atan2(q[1]-p[1],q[0]-p[0]);})];
+ const seen=new Set(),centres=[];
+ const step=Math.max(2.5,Math.min(maxX-minX,maxN-minN)/14);
+ for(let x=minX+2;x<maxX-1;x+=step)for(let n=minN+2;n<maxN-1;n+=step)if(contains(x,n))centres.push([x,n]);
+ centres.push([(minX+maxX)/2,(minN+maxN)/2]);
+ centres.sort((p,q)=>Math.hypot(p[0]-(minX+maxX)/2,p[1]-(minN+maxN)/2)-Math.hypot(q[0]-(minX+maxX)/2,q[1]-(minN+maxN)/2));
+ const orientations=angles.filter(a=>{const k=Math.round(((a%Math.PI+Math.PI)%Math.PI)*18/Math.PI);if(seen.has(k))return false;seen.add(k);return true;});
+ for(const [half,length,depth,bay] of [[3.3,42,7,10],[3,32,6,9],[2.5,26,5,7],[2,21,4.2,6]]){
+  for(const center of centres)for(const angle of orientations){
+   const l=finish(center,angle,half,length,depth,bay);
+   if(validRect(l.at,half*2+depth*2,length))return l;
+  }
+ }
+ return null;
+}
 
 // Runtime controls are independent of graphics and use a true distance to
 // the tether and storefront. No menu opens while someone is mounted.
@@ -60,12 +123,15 @@ export function mallInteraction(mall,player,foot){
  const {entry,hitch,shops}=mall;
  if(mall.contains(player.x,player.n)){
   if(!foot)return {type:'guide',label:'Kauppakeskukseen vain jalan'};
-  const shop=shops.find(s=>dist(s,player)<4.0);
+  const inShop=shops.find(s=>{const x=player.x-s.center[0],n=player.n-s.center[1],u=x*Math.cos(s.heading)+n*Math.sin(s.heading),v=-x*Math.sin(s.heading)+n*Math.cos(s.heading);return Math.abs(u)<s.w/2&&Math.abs(v)<s.depth/2;});
+  const nearest=shops.map(s=>({s,d:dist(s,player)})).sort((a,b)=>a.d-b.d)[0];
+  const shop=inShop||(nearest&&nearest.d<Math.min(3.2,mall.plan.layout.half+0.2)?nearest.s:null);
   return shop?{type:shop.id==='rider'?'equipment':shop.id==='pets'?'pets':'food',shop,label:'Avaa '+shop.name}:null;
  }
- if(dist(player,hitch)<4.8){
+ if(mall.hitchValid!==false&&dist(player,hitch)<4.8){
   if(!foot)return {type:'guide',label:'Nouse satulasta ja kiinnitä hevonen'};
-  if(foot.tiedSaari)return {type:'untie',label:'Irrota hevonen kiinnityspaikasta'};
+  if(foot.tiedMall===mall.id||(!foot.tiedMall&&foot.tiedSaari&&mall.id==='saari'))return {type:'untie',label:'Irrota hevonen kiinnityspaikasta'};
+  if(foot.tiedMall)return {type:'guide',label:'Hevonen on kiinnitetty toiseen kauppakeskukseen'};
   if(dist(foot,hitch)<4.2&&dist(foot,player)<4.5)return {type:'tie',label:'Kiinnitä hevonen'};
   return {type:'guide',label:'Taluta hevonen kiinnityspaikalle'};
  }
@@ -113,24 +179,27 @@ const blockPoly=(cx,cn,w,l,heading=0)=>{
 };
 const floorGeo=(poly,y)=>{const g=new THREE.ShapeGeometry(new THREE.Shape(poly.map(([x,n])=>new THREE.Vector2(x,n))));g.rotateX(-Math.PI/2);g.translate(0,y,0);return g;};
 
-export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,foundationEdges=null}){
+export function buildSaariMall(scene,world,plan,options){return buildMall(scene,world,plan,options);}
+export function buildMall(scene,world,plan,{block,foundationHigh=-Infinity,foundationEdges=null}){
  if(!plan)return null;
- const {a,b,outline,door,contains}=plan, root=new THREE.Group();root.name='Kauppakeskus Saari';scene.add(root);
+ const {a,b,outline,door,contains}=plan, root=new THREE.Group();root.name=plan.name;scene.add(root);
  const support=(x,n)=>Math.max(world.heightAt(x,n)+.05,world.roadHeightAt(x,n)+.02);
  const xs=outline.map(p=>p[0]),ns=outline.map(p=>p[1]);
  let floor=-Infinity;
  for(let x=Math.min(...xs);x<=Math.max(...xs);x+=1.2)for(let n=Math.min(...ns);n<=Math.max(...ns);n+=1.2)if(contains(x,n))floor=Math.max(floor,support(x,n));
  for(const [x,n] of outline)floor=Math.max(floor,support(x,n));
  floor=Math.max(floor,foundationHigh+.05)+.14;
- const high=floor+6.8,low=floor+3.9;
+ const high=floor+(plan.id==='saari'?6.8:Math.max(3.9,Number(plan.height)||Number(plan.parts[0].h)||5.6)),low=floor+3.9;
+ const label=plan.id==='saari'?'Saaren':plan.name;
  const OPAQUE=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
  const GLASS=new THREE.MeshPhongMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:.38,depthWrite:false,shininess:85,specular:'#e7f3ff'});
  const base=new THREE.MeshLambertMaterial({color:'#dedbd0',side:THREE.DoubleSide});
- const tileMat=new THREE.MeshLambertMaterial({color:'#fffdf8',map:mallFloorTexture(),side:THREE.DoubleSide,emissive:'#191818'});
- const floorMesh=new THREE.Mesh(floorGeo(outline,floor),tileMat);floorMesh.name='Saaren kävelylattia';floorMesh.receiveShadow=true;root.add(floorMesh);
- const roofGroup=new THREE.Group();roofGroup.name='Saaren katot';root.add(roofGroup);
+ const tile=mallFloorTexture();
+ const tileMat=new THREE.MeshLambertMaterial({color:'#fffdf8',map:tile,side:THREE.DoubleSide,emissive:'#4b4842',emissiveMap:tile});
+ const floorMesh=new THREE.Mesh(floorGeo(outline,floor),tileMat);floorMesh.name=label+' kävelylattia';floorMesh.receiveShadow=true;root.add(floorMesh);
+ const roofGroup=new THREE.Group();roofGroup.name=label+' katot';root.add(roofGroup);
  const roofmat=new THREE.MeshLambertMaterial({color:'#545d66',side:THREE.DoubleSide});
- for(const [p,y] of [[a,high],[b,low]]){const m=new THREE.Mesh(floorGeo(p,y),roofmat);m.castShadow=true;m.receiveShadow=true;roofGroup.add(m);}
+ for(const [p,y] of [[a,high],...(b?[[b,low]]:[])]){const m=new THREE.Mesh(floorGeo(p,y),roofmat);m.castShadow=true;m.receiveShadow=true;roofGroup.add(m);}
  // Keep the taller wing's seam closed only above the lower roof.
  const dec=collector();
  const box=(c,p,w,height,depth,y,color,h=0,solid=false)=>{
@@ -146,7 +215,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  const collectors=Array.from({length:4},()=>({solid:collector(),glass:collector(),edges:[]}));
  const wallGroups=collectors.map(()=>new THREE.Group());wallGroups.forEach(g=>root.add(g));
  const direction=(u)=>Math.abs(u[0])>Math.abs(u[1])?(u[0]>0?0:1):(u[1]>0?2:3);
- const edgeTop=(p,q)=>{const m=mix(p,q,.5);return a.some((r,i)=>edgeDist(m,r,a[(i+1)%a.length]).d<.25)?high:low;};
+ const edgeTop=(p,q)=>{if(!b)return high;const m=mix(p,q,.5);return a.some((r,i)=>edgeDist(m,r,a[(i+1)%a.length]).d<.25)?high:low;};
  const sign=(text,col,x,n,y,w,h,heading=0)=>{
   const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({map:signTexture(text,col),side:THREE.DoubleSide}));
   m.name=text;m.position.set(x,y,-n);m.rotation.y=heading;root.add(m);return m;
@@ -192,20 +261,27 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
     segment(C,at(pos-.055),at(pos+.055),floor+.06,dtop-.13,.19,'#384b55');
    }
    const center=plus(door.point,u,.2),heading=Math.atan2(u[0],-u[1]);
-   const s=sign('KAUPPAKESKUS SAARI','#284a5d',center[0],center[1],floor+3.53,door.half*2-.25,.53,heading);
+   const s=sign(plan.name.toUpperCase(),'#284a5d',center[0],center[1],floor+3.53,door.half*2-.25,.53,heading);
    wallGroups[direction(u)].attach(s);
    const canopy=plus(door.point,u,.9);
    box(C,canopy,door.half*2+.8,.18,2.0,floor+3.2,'#536b75',Math.atan2(t[1],t[0]));
   } else glaze(0,L);
  }
  for(let i=1;i<plan.seam.length;i++)segment(dec,plan.seam[i-1],plan.seam[i],low,high,.24,'#dbe0de');
- for(let i=0;i<4;i++){const c=collectors[i],g=wallGroups[i];for(const m of [c.solid.mesh(OPAQUE,'Saaren julkisivu'),c.glass.mesh(GLASS,'Saaren näyteikkunat')])if(m){m.castShadow=m.material===OPAQUE;g.add(m);}}
+ for(let i=0;i<4;i++){const c=collectors[i],g=wallGroups[i];for(const m of [c.solid.mesh(OPAQUE,label+' julkisivu'),c.glass.mesh(GLASS,label+' näyteikkunat')])if(m){m.castShadow=m.material===OPAQUE;g.add(m);}}
  // Entry ramp tied to actual exterior ground/sidewalk height. No road or tram
  // geometry is moved. Its outer end is before the east traffic lane.
- const rampLen=3.0,rampHalf=door.half-.14;
+ const rampHalf=door.half-.14;
  const rampPoint=(side,along)=>plus(plus(door.point,door.tangent,side),door.out,along);
+ // Keep the actual mapped entrance and extend the slope only when the
+ // local ground needs it. The geometry and physical support share this length.
+ let rampLen=3;
+ for(;rampLen<7;rampLen+=.5){
+  const rise=Math.max(...[-rampHalf,0,rampHalf].map(s=>floor-support(...rampPoint(s,rampLen))));
+  if(rise/rampLen<=.63)break;
+ }
  const rampY=(s,d)=>{const e=rampPoint(s,rampLen),y=Math.min(floor,support(...e)+.04);return floor+(y-floor)*d/rampLen;};
- const pos=[];for(let j=0;j<6;j++){const v=[[ -rampHalf,j*.5],[rampHalf,j*.5],[-rampHalf,(j+1)*.5],[rampHalf,(j+1)*.5]].map(([s,d])=>{const [x,n]=rampPoint(s,d);return [x,rampY(s,d),-n];});pos.push(...v[0],...v[2],...v[1],...v[1],...v[2],...v[3]);}
+ const pos=[],rampSteps=Math.round(rampLen/.5);for(let j=0;j<rampSteps;j++){const v=[[ -rampHalf,j*.5],[rampHalf,j*.5],[-rampHalf,(j+1)*.5],[rampHalf,(j+1)*.5]].map(([s,d])=>{const [x,n]=rampPoint(s,d);return [x,rampY(s,d),-n];});pos.push(...v[0],...v[2],...v[1],...v[1],...v[2],...v[3]);}
  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geom.computeVertexNormals();root.add(new THREE.Mesh(geom,base));
  world.addFloor((x,n)=>{
   if(contains(x,n))return floor+.018;
@@ -215,7 +291,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  const entry=xy(rampPoint(0,rampLen+.6));
  const alongNorth=door.tangent[1]>0?door.tangent:door.tangent.map(v=>-v);
  let hitch=null,bar=null;
- for(const along of [8,10,12,-8,-10,-12,14,-14])for(const out of [2.8,3.3,3.8]){
+ for(const along of [8,10,12,-8,-10,-12,14,-14,5,-5,18,-18,22,-22])for(const out of [2.8,3.3,3.8,4.5,5.5,6.5]){
   if(hitch)break;
   const p=plus(plus(door.point,alongNorth,along),door.out,out);
   const b=plus(p,door.out,-1.45);
@@ -224,223 +300,182 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
   hitch=xy(p);bar=xy(b);
  }
  // Fallback remains on the same plaza: no horse teleport through a wall.
- if(!hitch){const p=world.findFree(entry.x,entry.n+8,15,1.15)||entry;hitch=p;bar=p;}
+ if(!hitch){
+  for(const radius of [10,14,18,22,28,34]){
+   for(let i=0;i<32&&!hitch;i++){const a=i*Math.PI/16,p=[entry.x+Math.cos(a)*radius,entry.n+Math.sin(a)*radius],b=plus(p,door.out,-1.45);
+    if(contains(...p)||contains(...b)||!world.onLand(...p)||!world.walkable(...p,1.15)||!world.rideable(...p,1.05)||!world.walkable(...b,.35)||['asphalt','gravel'].includes(world.hoofSurface(...p)))continue;
+    hitch=xy(p);bar=xy(b);
+   }
+   if(hitch)break;
+  }
+ }
+ const hitchValid=!!hitch;
+ if(!hitch){console.warn('No walkable outdoor hitch for '+plan.name);hitch=entry;bar=entry;}
  const hy=support(bar.x,bar.n),heading=Math.atan2(door.out[0],-door.out[1]);
  for(const x of [-1,1])box(dec,plus([bar.x,bar.n],alongNorth,x*1.35),.16,1.28,.16,hy+.64,'#79543d',heading);
  box(dec,[bar.x,bar.n],2.9,.13,.15,hy+1.15,'#926745',heading);
  sign('🐴 HEVOSEN KIINNITYS','#765337',bar.x,bar.n,hy+1.95,4,0.65,heading);
  const hitchRing=new THREE.Vector3(bar.x,hy+1.15,-bar.n);
- const rope=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,1,6),new THREE.MeshLambertMaterial({color:'#9c3e31'}));rope.name='Saaren kiinnitysköysi';rope.visible=false;root.add(rope);
+ const rope=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,1,6),new THREE.MeshLambertMaterial({color:'#9c3e31'}));rope.name=label+' kiinnitysköysi';rope.visible=false;root.add(rope);
  const up=new THREE.Vector3(0,1,0),dv=new THREE.Vector3();
 
- // The real envelope is larger than the four playable shop counters.
- // Create a continuous fitted-out fictional interior, leaving generous
- // unobstructed walking routes between the entry and the shop triggers.
- const interior=collector(),trim=collector(),bright=collector(),solidFixtures=[];
- const fit=(x,n,w,l,margin=.4)=>blockPoly(x,n,w+margin*2,l+margin*2).every(p=>contains(...p));
- const insideBox=(c,p,w,h,l,y,color,solid=false)=>{
-  if(!fit(...p,w,l))return false;
-  box(c,p,w,h,l,floor+y,color,0,solid);
+ // The same retail arcade is fitted to every envelope. No floorplan is
+ // presented as a claim about these real shops' actual interior.
+ const interior=collector(),trim=collector(),bright=collector(),glazed=collector(),solidFixtures=[];
+ const {layout}=plan,{at,angle,half,length,shops:spots}=layout;
+ const paints=['#d39251','#80a75e','#bd6952','#ede1b6','#547993','#b8c2c7','#a53d4d'];
+ const fit=(p,w,l,h=angle,margin=.4)=>blockPoly(p[0],p[1],w+margin*2,l+margin*2,h).every(v=>contains(...v)&&!(plan.exclusions||[]).some(poly=>pip(...v,poly)));
+ const fixture=(c,p,w,h,l,y,color,heading=angle,solid=false)=>{
+  if(!fit(p,w,l,heading))return false;
+  box(c,p,w,h,l,floor+y,color,heading,solid);
   if(solid)solidFixtures.push({x:p[0],n:p[1],w,l});
   return true;
  };
- const carpet=(x,n,w,l,color,y=.024)=>{
-  if(fit(x,n,w,l))interior.add(floorGeo(blockPoly(x,n,w,l),floor+y),color);
+ const carpet=(p,w,l,color,y=.024,h=angle)=>{
+  if(fit(p,w,l,h))interior.add(floorGeo(blockPoly(p[0],p[1],w,l,h),floor+y),color);
  };
- // Directional floor bands: wide pedestrian corridor with narrow accent edges,
- // split into checked segments so no material extends outside the irregular wall.
- for(let n=1031;n<=1141;n+=8){
-  carpet(4,n,6.6,8,'#dedfda');
-  carpet(.62,n,.22,8,'#7898a3',.026);
-  carpet(7.38,n,.22,8,'#7898a3',.026);
+ // Bright wide tile strips, with coloured edge lines, from end to end.
+ for(let n=-length/2+2;n<length/2;n+=4){
+  const len=Math.min(4,length/2-n+2);
+  carpet(at(0,n),half*2,len,'#dedfda');
+  for(const side of [-1,1])carpet(at(side*(half-.15),n),.19,len,'#7898a3',.027);
  }
- carpet(14,1130,12,4.0,'#e0e1dc');
- carpet(21.3,1130.5,2.4,3.8,'#465966',.035);
  const shops=[];
- const paints=['#d39251','#80a75e','#bd6952','#ede1b6','#547993','#b8c2c7','#a53d4d'];
- for(const spot of SAARI_SHOPS){
-  const {x,n,color}=spot;
-  const w=spot.id==='rider'||spot.id==='pets'?8:10,depth=7;
-  const corners=blockPoly(x,n,w,depth);
-  if(corners.some(p=>!contains(...p)))continue;
-  const pad=new THREE.Mesh(floorGeo(corners,floor+.035),new THREE.MeshLambertMaterial({color:spot.id==='rider'?'#d9bfc4':spot.id==='pets'?'#c5dfd1':'#d4ddd9',side:THREE.DoubleSide,emissive:'#161616'}));root.add(pad);
-  box(dec,[x,n+3.1],w,2.9,.22,floor+1.45,'#ebebe4',0,true);
-  box(dec,[x,n+2.9],w,.42,.3,floor+2.7,color);
-  box(dec,[x+w/2-.22,n],.35,2.6,6.6,floor+1.3,'#d0d5cd',0,true);
-  // Real storefront silhouette: coloured columns and illuminated lintel.
+ for(const spot of spots){
+  const {w,depth,color,heading,center}=spot;
+  const p=(x,n)=>[center[0]+x*Math.cos(heading)-n*Math.sin(heading),center[1]+x*Math.sin(heading)+n*Math.cos(heading)];
+  const f=(c,x,n,W,H,L,y,col,solid=false)=>fixture(c,p(x,n),W,H,L,y,col,heading,solid);
+  carpet(center,w,depth,spot.id==='rider'?'#d9bfc4':spot.id==='pets'?'#c5dfd1':'#d4ddd9',.04,heading);
+  const front=-depth/2;
+  f(dec,0,depth/2-.15,w,2.85,.22,1.425,'#e4e6df',true);
   for(const side of [-1,1]){
-   insideBox(trim,[x+side*(w/2-.30),n-2.95],.40,2.9,.40,1.45,color,true);
-   insideBox(trim,[x+side*(w/2-.65),n-2.65],.32,.08,.28,.08,'#52616a');
+   f(dec,side*(w/2-.12),0,.22,2.85,depth,1.425,'#d0d5cd',true);
+   // Internal show windows face the aisle; an open central doorway.
+   const span=(w-2.65)/2;
+   f(glazed,side*(1.325+span/2),front,span,2.02,.06,1.29,'#99c9d6');
+   f(dec,side*(1.325+span/2),front,span,.30,.18,.15,color,true);
+   f(trim,side*1.35,front,.15,2.64,.24,1.32,color,true);
   }
-  insideBox(trim,[x,n-2.95],w-.22,.68,.44,2.89,color);
-  insideBox(bright,[x,n-2.95],w-.55,.08,.45,2.54,'#fff1c8');
-  sign(spot.name,color,x,n-3.19,floor+2.89,w-.72,.52,0);
-  // Checkout with plinth, differentiated counter trim and register.
-  box(dec,[x-w/2+1.0,n-1.6],1.7,1.05,1.05,floor+.53,'#777e83',0,true);
-  box(trim,[x-w/2+1.0,n-1.6],1.76,.10,1.08,floor+1.08,color);
-  box(dec,[x-w/2+1.1,n-1.47],.45,.32,.28,floor+1.26,'#282e33');
-  box(bright,[x-w/2+1.1,n-1.62],.32,.20,.035,floor+1.30,'#a5e8ec');
-  // Proper display shelving, including distinct products instead of bare boxes.
-  for(let i=0;i<3;i++){
-   const sx=x-2.35+i*2.35,sn=n+1.9;
-   box(dec,[sx,sn+.20],1.9,1.78,.14,floor+.89,'#a8a397');
-   box(dec,[sx,sn],1.9,.18,.80,floor+.09,'#79766d',0,true);
-   for(const side of [-1,1])box(dec,[sx+side*.91,sn],.09,1.78,.80,floor+.89,'#b7b2a5');
+  f(trim,0,front,w,.65,.38,2.85,color);
+  f(bright,0,front,w-.3,.07,.39,2.50,'#fff5d5');
+  const sg=p(0,front-.22);sign(spot.name,color,...sg,floor+2.86,w-.3,.48,heading);
+  // Checkout and richly stocked side/rear shelving leave the doorway clear.
+  f(dec,-w/2+.85,front+1.15,1.35,.96,.8,.48,'#797e82',true);
+  f(trim,-w/2+.85,front+1.15,1.4,.09,.85,1.01,color);
+  f(dec,-w/2+.85,front+1.15,.42,.29,.26,1.18,'#252e32');
+  f(bright,-w/2+.85,front+1.0,.30,.16,.03,1.19,'#ade0eb');
+  const bays=Math.min(3,Math.max(2,Math.floor(w/2.5)));
+  for(let i=0;i<bays;i++){
+   const sx=(-.5+(i+.5)/bays)*w,sn=depth/2-.76,sw=Math.min(1.9,w/bays-.20);
+   f(dec,sx,sn,sw,1.68,.78,.84,'#a5a097',true);
    for(let j=0;j<3;j++){
-    const shelf=floor+.23+j*.5;
-    box(dec,[sx,sn],1.9,.07,.8,shelf,'#eee8dc');
-    box(trim,[sx,sn-.41],1.9,.065,.035,shelf+.016,color);
+    const shelf=.18+j*.48;
+    f(trim,sx,sn-.4,sw,.06,.10,shelf,color);
     for(let k=0;k<4;k++){
-     const px=sx-.65+k*.43,p=[px,sn-.12],y=shelf+.22,col=paints[(i+k+j)%paints.length];
-     if(spot.id==='rider'){
-      if(j===0){ // a pair of tall boots, toe and cuff
-       for(const off of [-.068,.068]){
-        box(dec,[px+off,p[1]],.115,.35,.16,shelf+.21,'#62432f');
-        box(dec,[px+off,p[1]-.06],.12,.10,.27,shelf+.10,'#4d3327');
-       }
-      } else if(j===1){
-       const g=new THREE.SphereGeometry(.16,8,6,0,Math.PI*2,0,Math.PI*.66);g.scale(1,.85,1.12);g.translate(px,shelf+.13,-p[1]);dec.add(g,['#343c43','#8a5c45','#566970'][k%3]);
-       box(dec,[px,p[1]-.12],.29,.04,.16,shelf+.13,'#343c43');
-      }else{
-       for(let l=0;l<3;l++)box(dec,p,.32,.06,.30,shelf+.085+l*.06,l===2?col:'#d6c6b8');
-      }
-     }else if(spot.id==='pets'){
-      if(j===0){const bowl=new THREE.CylinderGeometry(.13,.10,.085,10);bowl.translate(px,shelf+.093,-p[1]);dec.add(bowl,col);}
-      else if(j===1){const ring=new THREE.TorusGeometry(.105,.025,5,12);ring.translate(px,shelf+.16,-p[1]);dec.add(ring,col);}
-      else {box(dec,p,.30,.32,.24,y,col);box(trim,[px,p[1]-.12],.21,.09,.015,y,'#faf3d8');}
-     }else{
-      if((j+k)%3===0){ // bottles and caps
-       const bottle=new THREE.CylinderGeometry(.075,.085,.29,7);bottle.translate(px,shelf+.18,-p[1]);dec.add(bottle,col);
-       const cap=new THREE.CylinderGeometry(.046,.046,.045,7);cap.translate(px,shelf+.35,-p[1]);dec.add(cap,'#f1e8da');
-      }else {
-       box(dec,p,.29,.34,.23,y,col);
-       box(trim,[px,p[1]-.118],.225,.075,.011,y+.025,'#eae5d5');
-      }
-     }
+     const px=sx+(-.5+(k+.5)/4)*sw,pp=p(px,sn-.32),col=paints[(i+j+k)%paints.length];
+     if(spot.id==='rider'&&j===1){const g=new THREE.SphereGeometry(.14,8,6,0,Math.PI*2,0,Math.PI*.66);g.scale(1,.85,1.1);g.rotateY(heading);g.translate(pp[0],floor+shelf+.12,-pp[1]);dec.add(g,col);}
+     else if(spot.id==='pets'&&j===1){const g=new THREE.TorusGeometry(.09,.022,5,10);g.rotateY(heading);g.translate(pp[0],floor+shelf+.14,-pp[1]);dec.add(g,col);}
+     else if(spot.id==='pets'&&j===0){const g=new THREE.CylinderGeometry(.11,.08,.08,9);g.translate(pp[0],floor+shelf+.06,-pp[1]);dec.add(g,col);}
+     else {f(dec,px,sn-.32,.26,j===2?.18:.34,.23,shelf+.17,col);f(trim,px,sn-.445,.19,.075,.015,shelf+.17,'#f3edda');}
     }
    }
   }
-  // Small centre display, out of the doorway and interaction trigger.
-  const table=[x+.45,n-.25];
-  insideBox(interior,table,1.45,.78,1.20,.39,'#b8a892',true);
-  insideBox(trim,table,1.52,.07,1.28,.815,color);
-  if(spot.id==='rider'){
-   const saddle=new THREE.SphereGeometry(.4,10,6);saddle.scale(1.0,.33,.68);saddle.translate(table[0],floor+.99,-table[1]);interior.add(saddle,'#745039');
-   insideBox(trim,[table[0],table[1]-.25],.70,.09,.38,.96,'#553b29');
-  }else if(spot.id==='pets'){
-   const bed=new THREE.SphereGeometry(.42,12,8);bed.scale(1,.32,.72);bed.translate(table[0],floor+.965,-table[1]);interior.add(bed,'#e1b5b0');
-   const rim=new THREE.TorusGeometry(.37,.055,6,16);rim.rotateX(Math.PI/2);rim.scale(1,1,.75);rim.translate(table[0],floor+1.01,-table[1]);trim.add(rim,'#9b615f');
-  }else{
-   for(let k=0;k<5;k++){
-    const g=new THREE.SphereGeometry(.13,7,5);g.translate(table[0]-.48+k*.23,floor+.99,-table[1]);interior.add(g,k%2?'#deab35':'#b95135');
-   }
-  }
-  shops.push({...spot,x,n:spot.frontN});
+  shops.push({...spot,...xy(spot.trigger),door:xy(spot.front)});
  }
- // Lobby islands and places to sit in the broad vacant wings. Nothing is
- // presented as an additional interactive shop. Keep centres away from storefronts
- // and the main walking corridor; every ground-level object gets a collider.
- const clearIsland=(x,n,w,l)=>fit(x,n,w,l,1)&&SAARI_SHOPS.every(s=>Math.abs(s.x-x)>w/2+6.6||Math.abs(s.n-n)>l/2+5.4)
-  &&Math.hypot(x-door.point[0],n-door.point[1])>9&&Math.abs(x-4)>w/2+4.1;
- let islands=0;
- for(const [x,n] of [[-16,1140],[-20,1121],[-20,1091],[-17,1077],[-15,1057],[-9,1036],[17,1028],[26,1042],[29,1082],[25,1107],[13,1143]]){
-  if(!clearIsland(x,n,3.5,3.0))continue;
-  carpet(x,n,4.0,3.65,'#d6ccc0',.037);
-  insideBox(interior,[x,n],1.25,.78,1.25,.39,'#a68364',true);
-  insideBox(trim,[x,n],1.35,.10,1.35,.80,'#8e7359');
-  insideBox(interior,[x,n],1.11,.06,1.11,.86,'#564c3c');
-  for(let k=0;k<5;k++){
-   const g=new THREE.ConeGeometry(.37,.88,7);g.rotateZ((k-2)*.24);g.translate(x+Math.sin(k*2)*.26,floor+1.20+(k%2)*.16,-n+Math.cos(k*2)*.26);interior.add(g,['#3d7953','#749351','#558866'][k%3]);
+ // Pillars, seating and signs remain above/outside the clear walking strip.
+ let islands=0,displayBays=0,arcades=0,aisleSeats=0;
+ const shopFree=(p,w,l)=>spots.every(s=>{const dx=p[0]-s.center[0],dn=p[1]-s.center[1],u=dx*Math.cos(s.heading)+dn*Math.sin(s.heading),v=-dx*Math.sin(s.heading)+dn*Math.cos(s.heading);return Math.abs(u)>s.w/2+w/2+1||Math.abs(v)>s.depth/2+l/2+1;});
+ for(let n=-length/2+3;n<length/2-1;n+=Math.max(4,Math.min(10,length/6))){
+  const y=3.56;
+  if(fixture(trim,at(0,n),half*2+.6,.18,.35,y,'#6b7f88')){
+   fixture(bright,at(0,n),half*2,.055,.23,y-.12,'#fff6dc');arcades++;
   }
   for(const side of [-1,1]){
-   const p=[x+side*1.25,n];
-   insideBox(interior,p,.53,.45,2.15,.225,'#a18265',true);
-   insideBox(trim,p,.66,.095,2.2,.475,'#745b4e');
+   const pp=at(side*(half+1.1),n);
+   if(!shopFree(pp,1.1,2.5)||Math.hypot(pp[0]-door.point[0],pp[1]-door.point[1])<8)continue;
+   if(fixture(interior,pp,1.0,.43,2.3,.215,'#ac8c6f',angle,true)){
+    fixture(trim,pp,1.06,.08,2.34,.47,'#796354');aisleSeats++;islands++;
+    const cap=at(side*(half+1.1),n+.72);
+    fixture(interior,cap,.66,.48,.66,.74,'#927558');
+    if(fit(cap,.7,.7)){const g=new THREE.ConeGeometry(.32,.68,9);g.translate(cap[0],floor+1.27,-cap[1]);interior.add(g,'#518455');}
+   }
   }
-  islands++;
  }
- // Identity through wall-side showcase bays and colourful low display fixtures.
- // These are fictional decoration, not another shop menu or floor-plan claim.
- const showcases=[
-  [-24,1133,'NÄYTTELY','#846c6e'],[-18,1067,'NÄYTEIKKUNAT','#6e8793'],
-  [18,1019,'SAARI','#536e80'],[29,1069,'OLESKELU','#6c937c'],[15,1095,'AULA','#8c7970'],
- ];
- let displayBays=0;
- for(const [x,n,title,color] of showcases){
-  if(!clearIsland(x,n,6.2,2.4))continue;
-  carpet(x,n,6.2,3.8,'#e0d9ce',.037);
-  insideBox(interior,[x,n+.85],6.1,2.45,.22,1.225,'#e2ddd4',true);
-  insideBox(trim,[x,n+.7],6.1,.42,.25,2.27,color);
-  sign(title,color,x,n+.55,floor+2.27,5.6,.37,0);
-  for(let i=0;i<3;i++){
-   const p=[x-2+i*2,n];
-   insideBox(interior,p,1.50,.90,1.36,.45,'#b6ada2',true);
-   insideBox(trim,p,1.56,.075,1.4,.93,color);
-   const v=new THREE.CylinderGeometry(.24,.32,.43,10);
-   v.translate(p[0],floor+1.17,-p[1]);interior.add(v,paints[(i+displayBays)%paints.length]);
+ for(const side of [-1,1])for(const n of [-length*.43,0,length*.43]){
+  const pp=at(side*(half+2.6),n);
+  if(!shopFree(pp,1.8,2.4)||Math.hypot(pp[0]-door.point[0],pp[1]-door.point[1])<9||Math.abs(n)<2)continue;
+  if(fixture(interior,pp,1.65,.90,1.65,.45,'#b6ada2',angle,true)){
+   fixture(trim,pp,1.72,.075,1.72,.93,'#5e7d86');
+   const g=new THREE.CylinderGeometry(.24,.32,.43,10);g.translate(pp[0],floor+1.17,-pp[1]);interior.add(g,paints[displayBays++%paints.length]);
   }
-  displayBays++;
  }
- // Give the central arcade a recognisable structural rhythm and make the
- // otherwise empty aisle edges useful. Columns and seats stay outside the
- // 6.6 m main pedestrian band. Overhead beams keep lights visibly supported
- // even during roof cutaway.
- let arcades=0,aisleSeats=0;
- for(const n of [1038,1057,1076,1095,1114,1132]){
-  if(!fit(4,n,10.05,.8))continue;
-  for(const x of [-.65,8.65]){
-   insideBox(interior,[x,n],.60,3.54,.60,1.77,'#d0ccc2',true);
-   insideBox(trim,[x,n],.74,.19,.74,.095,'#78838a');
-   insideBox(trim,[x,n],.68,.22,.68,3.42,'#567483');
+ // Find an actual unobstructed indoor route from the mapped door, including
+ // irregular wings or retained tower bases. Direction markers follow this
+ // route, not a straight arrow pointing through walls or shop inventory.
+ const waypoints=[];
+ const start=plus(door.point,door.out,-1.7),ddx=start[0]-layout.center[0],ddn=start[1]-layout.center[1];
+ const end=at(0,Math.max(-length/2+1,Math.min(length/2-1,-ddx*Math.sin(angle)+ddn*Math.cos(angle))));
+ const step=1.2,key=(x,n)=>x+':'+n,origin=start;
+ const cells=[[0,0]],came=new Map([[key(0,0),null]]);
+ let found=null;
+ for(let i=0;i<cells.length&&i<40000;i++){
+  const [x,n]=cells[i],p=[origin[0]+x*step,origin[1]+n*step];
+  if(Math.hypot(p[0]-end[0],p[1]-end[1])<1.6){found=[x,n];break;}
+  for(const [a,b] of [[1,0],[-1,0],[0,1],[0,-1]]){
+   const u=x+a,v=n+b,q=[origin[0]+u*step,origin[1]+v*step],k=key(u,v);
+   if(came.has(k)||!contains(...q)||!world.walkable(...q,.42)||!world.walkable((p[0]+q[0])/2,(p[1]+q[1])/2,.42))continue;
+   came.set(k,[x,n]);cells.push([u,v]);
   }
-  insideBox(trim,[4,n],9.90,.26,.38,3.61,'#6b7f88');
-  insideBox(bright,[4,n],9.24,.045,.18,3.455,'#fff6dc');
-  arcades++;
-  // Alternate a compact planted bench on the quiet side of every support.
-  const x=arcades%2?-1.75:9.75;
-  if(!fit(x,n,1.08,2.85)||SAARI_SHOPS.some(s=>Math.abs(s.x-x)<5.4&&Math.abs(s.n-n)<4.0))continue;
-  insideBox(interior,[x,n],1.0,.48,2.75,.24,'#ae9277',true);
-  insideBox(trim,[x,n-.57],1.10,.09,1.68,.525,'#816851');
-  insideBox(interior,[x,n+.86],.86,.42,.90,.70,'#ae9277');
-  insideBox(trim,[x,n+.86],.91,.08,.95,.94,'#82684b');
-  for(let k=0;k<4;k++){
-   const leaf=new THREE.ConeGeometry(.26,.65,7);leaf.rotateZ((k-1.5)*.24);leaf.translate(x+Math.sin(k*2)*.19,floor+1.23,-(n+.86)+Math.cos(k*2)*.19);
-   interior.add(leaf,k%2?'#80a35f':'#437650');
+ }
+ for(let v=found;v;v=came.get(key(...v)))waypoints.push([origin[0]+v[0]*step,origin[1]+v[1]*step]);
+ waypoints.reverse();
+ if(waypoints.length>1){
+  const first=waypoints[0],aim=waypoints[Math.min(3,waypoints.length-1)],heading=Math.atan2(first[0]-aim[0],aim[1]-first[1]);
+  sign('↑ RATSASTUS · LEMMIKIT · RUOKA','#365d6f',...first,floor+2.88,3.8,.46,heading);
+  const arrow=[[-.26,-.7],[.26,-.7],[.26,.08],[.57,.08],[0,.68],[-.57,.08],[-.26,.08]];
+  for(let i=2;i<waypoints.length-1;i+=3){
+   const p=waypoints[i],q=waypoints[i+1],dx=q[0]-p[0],dn=q[1]-p[1],l=Math.hypot(dx,dn)||1;
+   const poly=arrow.map(([x,n])=>[p[0]+x*dn/l+n*dx/l,p[1]-x*dx/l+n*dn/l]);
+   if(poly.every(v=>contains(...v)&&world.walkable(...v,.18)))interior.add(floorGeo(poly,floor+.050),'#518498');
+   if(i%18===2)sign('↑ MYYMÄLÄT','#365d6f',...p,floor+2.89,2.4,.36,Math.atan2(-dx,dn));
   }
-  aisleSeats++;
  }
- // Small feature boards alongside the main entrance, facing arriving guests.
- if(fit(11.9,1133.5,1.1,.65)){
-  insideBox(interior,[11.9,1133.5],1.08,.12,.65,.06,'#797f80',true);
-  insideBox(trim,[11.9,1133.5],.90,1.7,.18,.91,'#547481');
-  sign('TERVETULOA','#365b6c',11.9,1133.39,floor+1.25,.78,.28,0);
-  sign('SAARI','#365b6c',11.9,1133.61,floor+1.25,.78,.28,Math.PI);
+ // Larger malls have enough vacant envelope for additional repeated planter
+ // benches and overhead lights. They remain well outside the arcade, mapped
+ // entry and checked wayfinding corridor, avoiding retained structures.
+ const bb=[Math.min(...outline.map(v=>v[0])),Math.max(...outline.map(v=>v[0])),Math.min(...outline.map(v=>v[1])),Math.max(...outline.map(v=>v[1]))];
+ let lobbyFixtures=0;
+ for(let x=bb[0]+8;x<bb[1]-5;x+=18)for(let n=bb[2]+8;n<bb[3]-5;n+=18){
+  const p=[x,n],lx=(x-layout.center[0])*Math.cos(angle)+(n-layout.center[1])*Math.sin(angle),ln=-(x-layout.center[0])*Math.sin(angle)+(n-layout.center[1])*Math.cos(angle);
+  if(lobbyFixtures>=18||!fit(p,3,3,0,2)||Math.hypot(x-door.point[0],n-door.point[1])<8||Math.abs(lx)<half+layout.depth+3&&Math.abs(ln)<length/2+4||waypoints.some(v=>Math.hypot(x-v[0],n-v[1])<5)||!world.walkable(x,n,2.0))continue;
+  if(fixture(interior,p,2.35,.44,1.05,.22,'#ac8c6f',0,true)){
+   fixture(trim,p,2.42,.09,1.10,.48,'#796354',0);
+   const v=[x+.65,n],g=new THREE.ConeGeometry(.38,.82,8);g.translate(v[0],floor+1.23,-v[1]);interior.add(g,'#588557');
+   fixture(trim,p,3.1,.12,.43,3.59,'#687782',0);fixture(bright,p,2.9,.07,.34,3.49,'#fff3d4',0);
+   lobbyFixtures++;
+  }
  }
- // The central directory is readable from the main entrance but positioned
- // beside the corridor, not directly on the mapped doorway approach.
- for(const [x,n,title,col] of [[11,1138,'SAARI · LEMMIKKIKAUPPA','#365b6c'],[-3,1119,'RATSASTUSTARVIKKEET · K-SUPERMARKET','#865967'],[11,1078,'S-MARKET','#2884b5']]){
-  if(!fit(x,n,2.8,.65))continue;
-  insideBox(interior,[x,n],2.65,.16,.68,.08,'#a0a6a4',true);
-  insideBox(trim,[x,n],2.4,1.72,.23,.96,'#526570');
-  sign(title,col,x,n-.13,floor+1.43,2.15,.42,0);
-  sign(title,col,x,n+.13,floor+1.43,2.15,.42,Math.PI);
- }
- for(const [collector,mat,name] of [[interior,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#252525'}),'Saaren aulat ja käytävät'],[trim,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#252525'}),'Saaren sisusteiden korostevärit'],[bright,new THREE.MeshBasicMaterial({vertexColors:true}),'Saaren myymälöiden valot']]){
-  const m=collector.mesh(mat,name);if(m)root.add(m);
- }
- const fixtures=dec.mesh(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#222222'}),'Saaren myymälät, sisusteet ja kiinnityspaikka');if(fixtures)root.add(fixtures);
- // Recessed overhead light strips, visible from inside even with roof cut away.
+ // Free space between shops and around the mapped entrance stays open.
+ // Light strips and window material make each mall visibly lit at night too.
  const lights=collector(),frames=collector();
- for(let n=1028;n<1149;n+=9)for(let x=-22;x<40;x+=12)if(fit(x,n,6,.45)){
-  box(frames,[x,n],5.8,.12,.43,floor+3.58,'#687782');
-  box(lights,[x,n],5.6,.07,.34,floor+3.49,'#fff3d4');
+ for(let n=-length/2+2;n<length/2;n+=5)for(const x of [0,-half-1.6,half+1.6]){
+  fixture(frames,at(x,n),2.8,.12,.43,3.59,'#687782');
+  fixture(lights,at(x,n),2.6,.07,.34,3.49,'#fff3d4');
  }
- const ceiling=frames.mesh(OPAQUE,'Saaren valaisinkiskot');if(ceiling)root.add(ceiling);
- const light=lights.mesh(new THREE.MeshBasicMaterial({vertexColors:true}),'Saaren sisävalaistus');if(light)root.add(light);
- return {root,contains,entry,hitch:{...hitch,h:Math.atan2(bar.x-hitch.x,-(bar.n-hitch.n))},bar,floor,shops,plan,decor:{islands,displayBays,arcades,aisleSeats,solidFixtures},
+ for(const [c,mat,n] of [[interior,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#45423e'}),label+' aulat ja käytävät'],[trim,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#45423e'}),label+' sisusteet'],[bright,new THREE.MeshBasicMaterial({vertexColors:true}),label+' myymälöiden valot'],[glazed,GLASS,label+' myymälöiden ikkunat'],[dec,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide,emissive:'#38342f'}),label+' myymälät ja kiinnityspaikka'],[frames,OPAQUE,label+' valaisinkiskot'],[lights,new THREE.MeshBasicMaterial({vertexColors:true}),label+' sisävalaistus']]){
+  const m=c.mesh(mat,n);if(m)root.add(m);
+ }
+ // One non-shadow-casting ceiling lamp nearest the player is enabled only
+ // indoors; it lights rider and pet at night without keeping all malls'
+ // point lights active on mobile. Strip meshes and emissive surfaces remain
+ // visible through the glazing from outside.
+ const indoorLamp=new THREE.PointLight('#fff1d2',30,14,2);indoorLamp.name=label+' aktiivinen sisävalo';indoorLamp.visible=false;root.add(indoorLamp);
+ return {id:plan.id,name:plan.name,hitchValid,rampLen,root,contains,entry,hitch:{...hitch,h:Math.atan2(bar.x-hitch.x,-(bar.n-hitch.n))},bar,floor,shops,plan,decor:{islands,displayBays,arcades,aisleSeats,solidFixtures,waypoints,lobbyFixtures},
   update(dt,p,eye=p,ring=null){
    const t=Array.from({length:13},(_,i)=>({x:p.x+(eye.x-p.x)*i/12,n:p.n+(eye.n-p.n)*i/12}));
    const hidden=t.some(v=>contains(v.x,v.n));roofGroup.visible=!hidden;
+   indoorLamp.visible=contains(p.x,p.n);
+   if(indoorLamp.visible)indoorLamp.position.set(p.x,floor+3.42,-p.n);
    // Hide only the facade nearest the eye when the camera is outside the room.
    for(let i=0;i<4;i++){const g=wallGroups[i];g.visible=!(hidden&&contains(p.x,p.n)&&!contains(eye.x,eye.n)&&collectors[i].edges.some(([a,b])=>t.some(v=>edgeDist([v.x,v.n],a,b).d<1.15)));}
    rope.visible=!!ring;
