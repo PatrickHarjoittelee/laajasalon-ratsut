@@ -47,13 +47,24 @@ function removeFriend(req) {
   for (let i = friends.length - 1; i >= 0; i--) { const f = friends[i]; if ((f.owner === a.p.code && f.friend === target) || (f.owner === target && f.friend === a.p.code)) friends.splice(i, 1); }
   return { ok: true };
 }
+const RACE_MIN_MS = { tullisaari: 120000, jollas: 120000 }, races = [];
+const board = (course, id) => races.filter((r) => r.course === course).sort((a, b) => a.ms - b.ms || a.t - b.t).slice(0, 10).map((r) => ({ name: players.get(r.id)?.name || 'Ratsastaja', ms: r.ms, me: r.id === id }));
+function race(req) {
+  const a = auth(req); if (!a.p) throw new Error('sync first');
+  if (!Object.hasOwn(RACE_MIN_MS, req.course)) return { error: 'bad course' };
+  if (!Number.isInteger(req.ms) || req.ms < RACE_MIN_MS[req.course] || req.ms > 900000) return { error: 'bad time' };
+  const first = board(req.course, a.id)[0], record = !first || req.ms < first.ms, own = races.find((r) => r.course === req.course && r.id === a.id);
+  if (!own) races.push({ course: req.course, id: a.id, ms: req.ms, t: Date.now() }); else if (req.ms < own.ms) Object.assign(own, { ms: req.ms, t: Date.now() });
+  return { ok: true, record, board: board(req.course, a.id) };
+}
+function boardOf(req) { const a = auth(req); if (!a.p) throw new Error('sync first'); return Object.hasOwn(RACE_MIN_MS, req.course) ? { ok: true, board: board(req.course, a.id) } : { error: 'bad course' }; }
 http.createServer((rq, rs) => {
   const h = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Content-Type': 'application/json' };
   if (rq.method === 'OPTIONS') { rs.writeHead(204, h); return rs.end(); }
   let b = ''; rq.on('data', (d) => (b += d));
   rq.on('end', () => {
     let res;
-    try { const req = JSON.parse(b || '{}'); res = { sync, addFriend, removeFriend }[req.action]?.(req) ?? { error: 'unknown action' }; } catch (e) { res = { error: String(e.message || e) }; }
+    try { const req = JSON.parse(b || '{}'); res = { sync, addFriend, removeFriend, race, board: boardOf }[req.action]?.(req) ?? { error: 'unknown action' }; } catch (e) { res = { error: String(e.message || e) }; }
     rs.writeHead(200, h); rs.end(JSON.stringify(res));
   });
 }).listen(8790, () => console.log('mock-api http://localhost:8790'));

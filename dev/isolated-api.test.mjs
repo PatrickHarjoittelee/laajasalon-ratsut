@@ -25,7 +25,20 @@ out=request('sync',...a,{name:'Nopea Kettu',x:10,n:20,share:true});assert.equal(
 request('sync',...b,{name:'Iloinen Pöllö',x:30,n:40,share:false});
 out=request('sync',...a,{name:'Nopea Kettu',x:10,n:20,share:true});assert.equal(out.friends[0].x,null);
 assert.ok(request('removeFriend',...a,{code:B.code}).ok);assert.equal(request('sync',...a,{name:'Nopea Kettu',share:true}).friends.length,0);
+// Tulostaulu: vain rekisteröitynyt pelaaja, vain uskottavat ajat, yksi paras aika pelaajaa kohti
+assert.equal(request('race','lcccc12345','lctestsecret33333333',{course:'jollas',ms:130000}).error,'sync first');
+for(const bad of [{course:'jollas',ms:119999},{course:'jollas',ms:900001},{course:'jollas',ms:'130000'},{course:'jollas',ms:130000.5}])assert.equal(request('race',...a,bad).error,'bad time');
+assert.equal(request('race',...a,{course:'__proto__',ms:130000}).error,'bad course');
+let R=request('race',...a,{course:'jollas',ms:140000});assert.equal(R.record,true);
+R=request('race',...b,{course:'jollas',ms:141000});assert.equal(R.record,false);
+R=request('race',...b,{course:'jollas',ms:140000});assert.equal(R.record,false);
+R=request('race',...b,{course:'jollas',ms:138500});assert.equal(R.record,true);
+R=request('race',...b,{course:'jollas',ms:150000});assert.equal(R.record,false);
+assert.deepEqual(R.board,[{name:'Iloinen Pöllö',ms:138500,me:true},{name:'Nopea Kettu',ms:140000,me:false}]);
+assert.deepEqual(request('board',...a,{course:'jollas'}).board.map(r=>r.me),[false,true]);
+assert.deepEqual(request('board',...a,{course:'tullisaari'}).board,[]);
 assert.ok(request('deletePlayer',...a).ok);
+assert.deepEqual(request('board',...b,{course:'jollas'}).board.map(r=>r.name),['Iloinen Pöllö']);
 assert.ok(request('deletePlayer',...b).ok);
 assert.equal(map.size,0);
 });

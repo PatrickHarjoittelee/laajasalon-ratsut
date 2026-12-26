@@ -70,7 +70,8 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 - **Kotitalli:** sisään voi ratsastaa tai taluttaa. Hevosella on oma karsina nimikyltteineen, ja tallin valikosta sen voi viedä sinne suoraan (`js/homestead.js`).
 - **Uupumus:** kun energia loppuu, hevonen ei suostu liikkumaan ratsastaja selässä. Laskeudu alas (R) ja anna sen levätä.
 - **Pikamatka** maksaa 3 kolikkoa.
-- **Kilparadat:** maahan piirretty punainen lanka ja nuolet näyttävät reitin.
+- **Kilparadat:** maahan piirretty punainen lanka ja nuolet näyttävät reitin. Lanka näkyy vasta, kun kisa on käynnissä, silloin myös minikartalla.
+- **Maastokisat (Tullisaari ja Jollas):** noin 3 km ja vähintään 2 minuuttia kiitolaukkaa. Hevonen laukkaa itse, pelaaja ohjaa ja hyppää puunrunkojen, tukkipinojen, kukkapenkkien, pensasaitojen ja parkkeeratun auton yli. Kolautus lisää 3 s, ohitettu este tai portti 10 s. Tavoiteajassa (2:30) ratsastettu kisa tuo joka kerta 30 kolikkoa ja yhteisen listan ykkösajan rikkominen 200. Reitit: `js/xc-routes.mjs` (`node tools/xc-routes.mjs` etsii uudet), esteet: `js/xc-course.mjs`.
 - **Kolikot** tulevat ratsastamisesta ja 24 kultaisesta hevosenkengästä.
 - **Oma ratsastaja:** valitse tyttö tai poika, ihon sävy, silmien väri, kasvonpiirteet, hiusten väri, pituus ja leikkaus, lasit sekä paita, housut ja varusteet. Kampaukset ja kuosit (esimerkiksi raidat, ruudut, vinoruudut ja sivupaneelit) ovat valittavissa kummallekin hahmolle. Kasvojen ja hiusten valinnoissa esikatselu tarkentuu hahmoon; ratsastuskypärä pysyy käytössä pelissä. Omistamiaan tuotteita voi vaihtaa ilmaiseksi valikosta.
 - **Kauppakeskukset:** Saari, Hertsin nykyinen kartoitettu Megahertsi-liikesiipi, REDI ja Kulosaaren ostoskeskuksen itäinen liikesiipi käyttävät samaa käveltävää, valaistua keskikäytävä- ja myymälärunkoa. Rakennusten ulkorajat ja korkeus perustuvat kartta-aineistoon; ulko-ovet on sovitettu tunnettuihin OSM-sisäänkäynteihin. REDIn tornit ja muut erilliset rakennusosat säilyvät. Keskikäytävän molemmin puolin on kaksi myymälää avoimin lasiovin: ratsastustarvikkeet, lemmikkikauppa ja kaksi ruoka-/herkkukauppaa. Sisätilan katto ja kameraa peittävä julkisivu väistyvät näkymästä mutta törmäykset säilyvät. Hevonen jää ulkopuolelle kauppakeskuskohtaiseen kiinnityspaikkaan. Pikamatka ja ulkopuolinen törmäyshoito ovat käytettävissä joka keskuksessa alkuperäisellä pelikassalla. Sisätilat, myymälöiden valikoima, kulkujärjestely ja hevosen kiinnityspaikat ovat fiktiivisiä pelielementtejä, eivät oikeita pohjapiirroksia tai ohjeita hevosen kanssa asiointiin. Lähteet: dev/saari-mall-sources.md ja dev/mall-sites-sources.md.
@@ -94,12 +95,15 @@ Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan er
 2. Deploy > New deployment > Web app (Execute as: Me, Access: Anyone). Kopioi `/exec`-osoite.
 3. Peli: `T` > Kaverit > Yhteysosoite. Pelidata tallentuu vain tämän projektin Script Properties -varastoon. Jaa yhteysosoite vain omalle peliporukalle; älä jaa editorilinkkiä. Pilottikäyttöön, ei suurten pelaajamäärien palvelimeksi.
 
+**Päivitys:** kun `apps-script/Code.gs` muuttuu, liitä uusi sisältö samaan projektiin ja valitse Deploy > Manage deployments > kynä > Version: New version > Deploy. Osoite ja tiedot säilyvät. Tulostaulu toimii vasta tämän jälkeen.
+
 **Tietosuojan ja lasten turvallisuuden periaatteet:**
 - Pelissä näkyy vain **satunnainen alias** (adjektiivi + eläin, esim. "Tuulinen Hylje"). Palvelin korvaa muun nimen yleisnimellä Ratsastaja.
 - Oikea henkilö tunnistetaan vain pelin ulkopuolella: kaverit vaihtavat kaverikoodin ja aliaksen siellä, missä he muutenkin viestivät tai soittavat.
 - Kaveruus vaatii molemminpuolisen lisäyksen. Pelaajia ei voi hakea eikä selata, ja palvelin vastaa kaveripyyntöön aina samalla tavalla, joten se ei paljasta koodin olemassaoloa.
 - Chattiä ei ole, vain valmiita pikaviestejä (`C`), joissa ei ole numeroita. Verkon yli kulkee vain viestin järjestysnumero 0–13 (palvelin ei välitä muita), ei tekstiä. Myös kutsu kulkee pelkkinä koordinaatteina, ja vastaanottaja päättelee kohteen nimen omasta datastaan.
 - Sijainti on pelimaailman sijainti (ei GPS) ja näkyy vain molemminpuolisille kavereille. Sijainnin jaon voi kytkeä pois.
+- Maastokisojen tulostaulussa (10 parasta rataa kohti) näkyvät kaikille palveluun yhdistäneille vain alias ja aika, ei kaverikoodia, sijaintia eikä tunnistetta. Aika tulee pelaajan omasta selaimesta, joten lista sopii tutun porukan leikkimieliseen kisaan; palvelin hylkää vain mahdottomat ajat.
 - Kotiosoitteen koordinaatit pysyvät omassa selaimessa eikä niitä jaeta.
 
 Paikallinen testipalvelin: `node dev/mock-api.js` (osoite `http://localhost:8790`).

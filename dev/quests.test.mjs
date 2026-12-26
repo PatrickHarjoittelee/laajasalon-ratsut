@@ -38,11 +38,21 @@ test('delivery waits for the correct recipient across save and quest changes', (
   assert.equal(deliverQuestItem(state, 'kiosk-key', true), null);
 });
 
-test('timed payout checks corrected time and cannot be farmed by replay', () => {
+test('show jumping pays once, cross-country pays every ride within the target time', () => {
+  const state = normalizeQuests();
+  assert.equal(recordQuestRace(state, 'poikkilaakso', 90).reward, 30);
+  assert.equal(recordQuestRace(state, 'poikkilaakso', 80).reward, 0);
+  for (const time of [149, 150, 140]) assert.equal(recordQuestRace(state, 'jollas', time).reward, 30);
+  assert.equal(recordQuestRace(state, 'jollas', 151).reward, 0);
+  assert.equal(recordQuestRace(state, 'jollas', 60), null);
+  assert.deepEqual(normalizeQuests({ best: { tullisaari: 48, jollas: 141, poikkilaakso: 48 } }).best, { jollas: 141, poikkilaakso: 48 });
+});
+
+test('timed payout checks corrected time', () => {
   const state = normalizeQuests();
   assert.deepEqual(recordQuestRace(state, 'tullisaari', 150.01), { record: true, passed: false, best: 150.01, reward: 0 });
   assert.equal(questStage(state, 'race-tullisaari'), 'new');
-  assert.deepEqual(recordQuestRace(state, 'tullisaari', 150), { record: true, passed: true, best: 150, reward: 40 });
-  assert.deepEqual(recordQuestRace(state, 'tullisaari', 149.99), { record: true, passed: true, best: 149.99, reward: 0 });
+  assert.deepEqual(recordQuestRace(state, 'tullisaari', 150), { record: true, passed: true, best: 150, reward: 30 });
+  assert.deepEqual(recordQuestRace(state, 'tullisaari', 149.99), { record: true, passed: true, best: 149.99, reward: 30 });
   assert.equal(recordQuestRace(state, 'tullisaari', -1000), null);
 });

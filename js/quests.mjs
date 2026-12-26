@@ -1,8 +1,10 @@
 // Stable quest IDs are part of the local save format.
 const find = (id, title, item, icon, color, anchor, offset, clue, reward, deliver) =>
   Object.freeze({ id, title, item, icon, color, anchor, offset, clue, reward, deliver, kind: deliver ? 'deliver' : 'find' });
-const race = (id, course, title, target, reward) =>
-  Object.freeze({ id, course, title, target, reward, kind: 'race' });
+const race = (id, course, title, target, reward, extra = {}) =>
+  Object.freeze({ id, course, title, target, reward, kind: 'race', ...extra });
+// Pitkät maastoradat: palkinto joka kerta tavoiteajassa. Alle min sekunnin ajat ovat vanhoilta lyhyiltä radoilta.
+const LONG = Object.freeze({ repeat: true, min: 120 });
 
 export const QUESTS = Object.freeze([
   find('red-rosette', 'Rannan punainen ruusuke', 'Punainen ruusuke', '🏵️', '#e34b59', 'beach', [26, 19], 'Pyyhe jäi rannalle, mutta tuuli vei ruusukkeen vähän kauemmas rantakyltistä.', 12),
@@ -23,8 +25,8 @@ export const QUESTS = Object.freeze([
   find('shop-sign', 'Kauppiaan kyltti', 'Pieni aukiolokyltti', '🪧', '#b48dec', 'stable', [31, -23], 'Kauppias lainasi kylttiä tallin avoimiin oviin. Etsi tallin lähistöltä ja palauta se kauppaan.', 24, 'mall'),
   race('race-poikkilaakso', 'poikkilaakso', 'Poikkilaakson estekisa', 100, 30),
   race('race-urheilupuisto', 'urheilupuisto', 'Urheilupuiston estekisa', 110, 34),
-  race('race-tullisaari', 'tullisaari', 'Tullisaaren porttikisa', 150, 40),
-  race('race-jollas', 'jollas', 'Jollaksen porttikisa', 165, 46),
+  race('race-tullisaari', 'tullisaari', 'Tullisaaren maastokisa', 150, 30, LONG),
+  race('race-jollas', 'jollas', 'Jollaksen maastokisa', 150, 30, LONG),
 ]);
 
 const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));
@@ -41,9 +43,9 @@ export function normalizeQuests(raw) {
   }));
   const active = ['hunting', 'carrying'].includes(progress[raw?.active]) ? raw.active : null;
   const equipped = QUEST_BY_ID.get(raw?.equipped)?.kind === 'find' && progress[raw.equipped] === 'done' ? raw.equipped : null;
-  const best = Object.fromEntries([...RACES_BY_COURSE.keys()].flatMap((key) => {
+  const best = Object.fromEntries([...RACES_BY_COURSE].flatMap(([key, q]) => {
     const time = raw?.best?.[key];
-    return Number.isFinite(time) && time >= 0 ? [[key, time]] : [];
+    return Number.isFinite(time) && time >= (q.min || 0) ? [[key, time]] : [];
   }));
   return { active, equipped, progress, best };
 }
@@ -80,10 +82,12 @@ export function deliverQuestItem(state, id, validRecipient) {
 
 export function recordQuestRace(state, course, total) {
   const q = raceQuest(course);
-  if (!q || !Number.isFinite(total) || total < 0) return null;
+  if (!q || !Number.isFinite(total) || total < (q.min || 0)) return null;
   const best = state.best[course] ?? Infinity;
   const record = total < best;
   if (record) state.best[course] = total;
   const passed = total <= q.target + 1e-9;
-  return { record, passed, best: state.best[course], reward: passed && questStage(state, q.id) !== 'done' ? complete(state, q) : 0 };
+  const first = questStage(state, q.id) !== 'done';
+  if (passed && first) complete(state, q);
+  return { record, passed, best: state.best[course], reward: passed && (first || q.repeat) ? q.reward : 0 };
 }

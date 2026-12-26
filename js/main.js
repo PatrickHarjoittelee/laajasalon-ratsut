@@ -48,6 +48,7 @@ let zooVisit = null, animals = null, zooIntro = false;
 import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
+import { createBoard, normalizeQueue, queueResult, RECORD_PRIZE, BOARD_COURSES } from './leaderboard.mjs';
 import { api, syncEnabled, getApiUrl, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
@@ -69,6 +70,7 @@ const wardrobe = normalizeWardrobe(S.rider, S.riderOwned);
 S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
+S.raceQueue = normalizeQueue(S.raceQueue);
 Object.assign(S,normalizeEquipment(S.tack,S.pets));
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
@@ -498,6 +500,8 @@ function startRace(c) {
   roofRide=null;
   mountUp();
   Object.assign(player, { ...c.start, v: 0, y: 0, vy: 0 });
+  cameraJump = true;
+  if (c.kind === 'xc') { gaitSel = 3; refreshSpeedButton(); }
   gallopCharge = 0;
   camOffYaw = 0;
   jumpReq = -1e9;
@@ -510,16 +514,50 @@ function recordPractice(id, total) {
   if (record) S.best[id] = total;
   return { record, passed: true, best: S.best[id], reward: 0 };
 }
-function courseFinished({ c, time, faults, total, penaltySeconds }) {
-  const practice = !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
+const board = createBoard({
+  api, identity: () => ({ id: S.id, secret: S.secret }), queue: S.raceQueue,
+  onRecord(course, prize) { S.coins += prize; save(); refreshHud(); toast(`🏆 Listan ykkösaika: ${courses.list.find((c) => c.id === course)?.name || ''}! +${prize} 🪙`); },
+});
+// Tulostaulu valikkoon; täyttyy, kun palvelin vastaa
+function boardNode(c, sent = null) {
+  const el = document.createElement('div');
+  const draw = (state) => {
+    el.replaceChildren();
+    const head = document.createElement('p'), b = document.createElement('b'); b.textContent = '🏆 Tulostaulu'; head.append(b); el.append(head);
+    const rows = board.boards[c.id];
+    if (syncEnabled() && !board.outdated && rows?.length) {
+      const list = document.createElement('ol'); list.className = 'board';
+      for (const r of rows) {
+        const li = document.createElement('li'), name = document.createElement('span'), t = document.createElement('span');
+        name.textContent = r.me ? `${r.name} (sinä)` : r.name; t.textContent = raceTime(r.ms / 1000); if (r.me) li.className = 'me';
+        li.append(name, t); list.append(li);
+      }
+      el.append(list);
+    }
+    const note = document.createElement('p'); note.className = 'note';
+    note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit > Yhteysosoite).'
+      : board.outdated ? 'Palvelimella on vanha versio, joka ei vielä tunne tulostaulua.'
+      : state === 'load' ? 'Haetaan tuloksia…'
+      : S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.'
+      : rows?.length ? `Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.` : rows ? `Lista on tyhjä. Ensimmäinen ykkösaika tuo ${RECORD_PRIZE} 🪙.` : 'Tuloksia ei saatu haettua.';
+    el.append(note);
+  };
+  draw('load');
+  if (syncEnabled()) Promise.resolve(sent || board.send(c.id)).then((res) => res || board.load(c.id)).then(() => draw('done'));
+  return el;
+}
+function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
+  const practice = c.fallback || !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
   const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total);
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
   save(); refreshHud();
   const lines = document.createElement('div');
-  const cause = c.kind === 'show' ? 'Pudotuksia' : 'Ohitettuja portteja';
-  lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause}: ${faults} (+${penaltySeconds} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
+  const cause = c.kind === 'show' ? `Pudotuksia: ${faults}` : `Kolautuksia: ${hits} · ohitettuja: ${faults}`;
+  if (c.long && !practice && queueResult(S.raceQueue, c.id, total)) save();
+  lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause} (+${penaltySeconds.toFixed(0)} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
+  if (c.long && !practice) lines.append(boardNode(c));
   openMenu(() => ({
     title: practice ? 'Rata ratsastettu! 🎉' : result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
     items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
@@ -531,9 +569,11 @@ function courseMenu(c) {
   const node = document.createElement('div');
   node.innerHTML = `<p>${c.kind === 'show'
     ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
-    : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 5 sekuntia.'}</p>
-    <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ensimmäisestä läpäisystä saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
+    : c.long ? `Maastokisa: ${(c.length / 1000).toFixed(1).replace('.', ',')} km kiitolaukkaa. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Seuraa punaista viivaa maaliin. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
+    : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
+    <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
+  if (c.long && quest) node.append(boardNode(c));
   openMenu(() => ({
     title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
     items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
@@ -689,13 +729,15 @@ function refreshQuestWorld(dt) {
 async function loadCity(file) {
   try { const r = await fetch(`./data/${file}.json`, { cache: 'no-cache' }); return r.ok ? await r.json() : null; } catch { return null; }
 }
+// Radan kulku kasvien ja parkkeerattujen autojen raivausta varten
+const coursePath = (c) => (c.long ? c.route.filter((_, i) => i % 4 === 0) : [c.start, ...c.items, c.start]).filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
 function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
   clearings.push(...(lc?.paddocks?.clearings || []));
   for(const mall of world.malls)for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
-    const path = [c.start, ...c.items, c.start].filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
+    const path = coursePath(c);
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i], steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.n - a.n) / 4));
       for (let k = 0; k <= steps; k++) clearings.push([a.x + (b.x - a.x) * k / steps, a.n + (b.n - a.n) * k / steps, 6]);
@@ -1066,6 +1108,7 @@ async function netTick() {
     if (res.aliasTaken && !aliasWarned) { aliasWarned = true; if (isAlias(res.alias)) S.alias = res.alias; save(); toast('Aliasisi on jo toisella pelaajalla – valitse uusi'); setTimeout(() => { if (!menuBuild) aliasMenu(); }, 1200); }
     net.code = res.code; net.friends = res.friends || []; net.incoming = res.incoming || []; net.outgoing = res.outgoing || [];
     net.ok = true; net.err = '';
+    void board.flush();                                  // aiemmin lähettämättä jääneet kisatulokset
     applyRemote(net.friends);
   } catch (e) { net.ok = false; net.err = String(e.message || e).slice(0, 60); }
   netBusy = false;
@@ -2254,11 +2297,12 @@ function updateOnFoot(dt, fwd, steer) {
 
 function wearStats(dt, sp) {
   if (S.recovery) return;
-  const s = S.stats;
+  const s = S.stats, was = s.energy;
   const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi (energian palautuminen levossa ennallaan)
   s.food -= dt * 0.1 * WEAR; s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
   s.energy -= dt * (sp > 15 ? 1.1 * WEAR : sp > 9.5 ? 0.55 * WEAR : sp > 2 ? 0.12 * WEAR : -0.12);
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
+  if (courses?.racing) s.energy = Math.max(Math.min(was, 8), was - (was - s.energy) * 0.4);   // maastokisa ei saa katketa uupumiseen
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 }
 
@@ -2277,6 +2321,7 @@ function leadAfterCrash() {
 }
 
 function trafficStep(ground,speed,prevX,prevN) {
+  if (courses?.racing) { roofRide = null; return false; }   // maastokisan ajan rata on suljettu liikenteeltä: ei sakkoja eikä kolareita
   const h = foot || player;
   const contact = detectTraffic({ x:h.x, n:h.n, h:h.h, scale:horse.group.scale.x,
     ground, speed, prevX, prevN, y:foot ? 0 : player.y, vy:foot ? 0 : player.vy }, saariTraffic, trams, dogWalkers);
@@ -2333,7 +2378,10 @@ function updatePlayer(dt) {
   let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
   exhausted = isExhausted(S.stats.energy, exhausted);
   if (foot) return updateOnFoot(dt, fwd, steer);
-  const tired = 0.55 + 0.45 * (S.stats.energy / 100);
+  const racing = !!courses?.racing, gait = racing ? 3 : gaitSel;
+  if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
+  if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
+  const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kaikilla sama vauhti
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
   player.swim = player.y < 0.3 && world.inWater(player.x, player.n, stepLimit(player));
   if (exhausted && !player.swim) {   // uiden pääsee aina rantaan
@@ -2341,8 +2389,8 @@ function updatePlayer(dt) {
     if (fwd || steer || performance.now() - jumpReq < 220) refuseRide();
     fwd = steer = 0; jumpReq = -1e9;
   }
-  gallopCharge = gaitSel === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
-  const base = player.swim ? SWIM_SPEED : [3, SWIM_SPEED, 12.5, 12.5 + 11.5 * gallopCharge][gaitSel];   // uinti = täysi ravi
+  gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
+  const base = player.swim ? SWIM_SPEED : [3, SWIM_SPEED, 12.5, 12.5 + 11.5 * gallopCharge][gait];   // uinti = täysi ravi
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
@@ -2352,7 +2400,7 @@ function updatePlayer(dt) {
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
   if (!locked && !player.swim && (player.y <= 0.001 || roofRide) && performance.now() - jumpReq < 220) {
     roofRide = null;
-    player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; addStat('energy', -1.2);
+    player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; if (!racing) addStat('energy', -1.2);
   }
   if (player.y > 0 || player.vy > 0) {
     player.vy -= 22 * dt; player.y += player.vy * dt;
@@ -2368,6 +2416,7 @@ function updatePlayer(dt) {
   // Esteet: ylitys vaatii riittävän korkeuden, muuten hevonen pysähtyy (ja rima putoaa)
   const cr = courses && Math.abs(player.v) > 0.05 ? courses.collide(player.x, player.n, nx, nn, player.y) : null;
   if (cr && cr.hit) { player.v *= 0.2; nx = player.x; nn = player.n; }
+  if (cr?.hop) { player.v *= 0.45; gallopCharge *= 0.3; player.vy = Math.max(player.vy, cr.hop); }   // kolautus hidastaa, mutta hevonen kömpii yli
   // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
   const from = { x: player.x, n: player.n };
   const zooSwimming = !!zooVisit && player.swim && world.isSea(player.x, player.n);
@@ -2407,7 +2456,7 @@ function updatePlayer(dt) {
   }
 }
 
-let camGround = 0;
+let camGround = 0, cameraJump = false;                   // cameraJump: kamera siirtyy lähtöön heti, ei lentämällä
 const camReach = () => (world?.mallAt(player.x,player.n) ? Math.min(camDist,7.5) : homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
 // Kameran normaali paikka maan tasossa hevosen takana
 const eyeOnGround = () => { const yaw = player.h + camOffYaw, r = camReach() * Math.cos(camPitch); return { x: player.x - Math.sin(yaw) * r, n: player.n + Math.cos(yaw) * r }; };
@@ -2420,7 +2469,7 @@ function updateCamera(dt) {
   const g0 = swimY(player.gy ?? gh(player.x, player.n), 0, player.sink);
   camGround += (g0 - camGround) * Math.min(1, dt * 5);
   const cy = Math.max(camGround + (foot ? 2.0 : 2.6) + Math.sin(camPitch) * d + player.y * 0.55, gh(cx, -cz) + 1.4);
-  camera.position.lerp(new THREE.Vector3(cx, cy, cz), Math.min(1, dt * 6));
+  camera.position.lerp(new THREE.Vector3(cx, cy, cz), cameraJump ? 1 : Math.min(1, dt * 6)); cameraJump = false;
   camera.lookAt(tx, camGround + (foot ? 1.25 : 2.2) + player.y * 0.5, tz);
   animals?.view(camera,player);
   const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
@@ -2507,6 +2556,10 @@ function drawMini() {
     c.fillStyle = p.color || (p.type === 'kiosk' ? '#f2b84b' : p.type === 'home' ? '#4aa3df' : '#d6453d');
     c.beginPath(); c.arc(x, y, 5 / miniZoom, 0, 7); c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 1.5 / miniZoom; c.stroke();
+  }
+  if (courses?.active) {                                 // käynnissä olevan radan ohjeviiva
+    const { route, line } = courses.active;
+    if (line.visible) { c.strokeStyle = '#ff3b3b'; c.lineWidth = 3 / miniZoom; c.beginPath(); route.forEach((p, i) => { if (i % 5 && i < route.length - 1) return; const [x, y] = pt(p.x, p.n); i ? c.lineTo(x, y) : c.moveTo(x, y); }); c.stroke(); }
   }
   c.fillStyle = '#f2c14e';
   for (const s of shoes) if (s.group.visible) { const [x, y] = pt(s.x, s.n); c.fillRect(x - 1.5, y - 1.5, 3 / miniZoom + 1, 3 / miniZoom + 1); }
@@ -2825,7 +2878,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
     for(const mall of world.malls)parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
     for (const c of courses.list) {
-      const path = [c.start, ...c.items, c.start].filter(p => Number.isFinite(p?.x) && Number.isFinite(p?.n));
+      const path = coursePath(c);
       for (let i=1;i<path.length;i++) {
         const a=path[i-1], b=path[i], steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.n-a.n)/4));
         for (let j=0;j<=steps;j++) parkingAvoid.push({x:a.x+(b.x-a.x)*j/steps,n:a.n+(b.n-a.n)*j/steps});
@@ -2837,7 +2890,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
+    window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, startRace, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
     status('Virhe: ' + e.message);

@@ -47,7 +47,8 @@ test('each missed checkpoint is charged once; out-of-order bypasses are not free
   s = advanceCrossCountry(gates, finish, s, ...crossing(50));
   assert.equal(s.finished, true);
   assert.equal(s.faults, 2);
-  assert.equal(correctedTime('xc', 34, s.faults), 44);
+  assert.equal(correctedTime('xc', 34, s.faults), 54);
+  assert.equal(correctedTime('xc', 34, s.faults, 3), 63);
   assert.equal(advanceCrossCountry(gates, finish, s, ...crossing(50)), s);
 });
 
@@ -67,7 +68,7 @@ test('a rider can bypass every gate and the result includes 15 missed gates', ()
   assert.equal(done.finished, true);
   assert.equal(done.faults, 15);
   assert.equal(done.passed, 0);
-  assert.equal(correctedTime('xc', 50, done.faults), 125);
+  assert.equal(correctedTime('xc', 50, done.faults), 200);
 });
 
 test('raw time is based on the race clock; every fallen rail adds two seconds', () => {
@@ -88,7 +89,7 @@ const scenes = {
 };
 
 for (const [mode, load] of Object.entries(scenes)) {
-  test(`all courses build in ${mode}; both 15-gate paths can be ridden`, () => {
+  test(`all courses build in ${mode}; both cross-country paths can be ridden`, () => {
     let time = 0, result;
     const scene = new THREE.Scene();
     const data = load();
@@ -117,15 +118,20 @@ for (const [mode, load] of Object.entries(scenes)) {
       }
     }
     for (const c of races.list.filter((r) => r.kind === 'xc')) {
-      assert.equal(c.items.length, XC_GATE_COUNT);
-      assert.deepEqual(c.items.map((g) => g.idx), Array.from({ length: 15 }, (_, i) => i + 1));
+      assert.equal(!!c.long, mode === 'map');
+      if (!c.long) assert.equal(c.items.length, XC_GATE_COUNT);
+      assert.deepEqual(c.items.map((g) => g.idx), c.items.map((_, i) => i + 1));
+      assert.equal(c.group.visible || c.line.visible, false);
       assert.ok(world.walkable(c.start.x, c.start.n));
       races.start(c);
+      assert.ok(c.group.visible && c.line.visible && races.waiting);
+      time += 3000;
+      assert.ok(!races.waiting);
       let prev = c.start;
       result = undefined;
       // Ride each geometric segment in small increments, through each gate,
       // and then a few metres beyond the finish.
-      for (const p of [...c.items, c.finish, { x: c.finish.x + c.finish.dx * 4, n: c.finish.n + c.finish.dn * 4 }]) {
+      for (const p of [...(c.long ? c.route.slice(0, c.length - 4) : c.items), c.finish, { x: c.finish.x + c.finish.dx * 4, n: c.finish.n + c.finish.dn * 4 }]) {
         const steps = Math.ceil(Math.hypot(p.x - prev.x, p.n - prev.n));
         for (let i = 1; i <= steps && races.active; i++) {
           const point = { x: prev.x + (p.x - prev.x) * i / steps, n: prev.n + (p.n - prev.n) * i / steps };
@@ -135,9 +141,10 @@ for (const [mode, load] of Object.entries(scenes)) {
         }
         prev = p;
       }
-      assert.equal(result?.passed, XC_GATE_COUNT, `${c.name} should complete; ${JSON.stringify(c.state)}`);
+      assert.equal(c.group.visible || c.line.visible, false);
+      assert.equal(result?.passed, c.items.length, `${c.name} should complete; ${JSON.stringify(c.state)}`);
       assert.equal(result.faults, 0);
-      assert.equal(result.penalty, 5);
+      assert.equal(result.penalty, 10);
       assert.equal(result.total, result.time);
     }
 

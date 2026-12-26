@@ -1,11 +1,14 @@
 // Esteradat, pujottelun maastoradat ja ajanotto. Paikat valitaan OSM-datasta tai varasijainneista.
-// Radat: kaksi esterataa (Poikkilaakso, urheilupuisto) ja kaksi maastorataa (Tullisaari, Jollaksen kartanonpuisto).
+// Radat: kaksi esterataa (Poikkilaakso, urheilupuisto) ja kaksi noin 3 km:n maastorataa (Tullisaari, Jollas), joiden reitit ovat tiedostossa xc-routes.mjs.
+// Maastoradan portit ja esteet ovat paikoillaan vain kisan aikana. Punainen ohjeviiva näkyy kaikilla radoilla vain kisan aikana.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { project } from './geo.js';
 import { raceRoute, makeRaceLine } from './race-line.mjs';
 import { courseMarkColors, gateSides, gateFlag, finishStrip } from './race-decor.mjs';
-import { RACE_PENALTY, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
+import { XC_ROUTES } from './xc-routes.mjs';
+import { planCourse, buildJump, routeDistance, JUMPS, JUMP_WIDTH } from './xc-course.mjs';
+import { RACE_PENALTY, XC_COUNTDOWN, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
 // re = nimi OSM:ssä. fb = arvioitu paikka (lat, lon), jos nimeä ei löydy. demoFb = paikka demoalueella (x, n metreinä).
 export const COURSE_DEFS = [
@@ -261,37 +264,66 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     return null;
   }
 
+  // Portin tolpat, liput ja numero
+  function addGate(c, col, p, idx) {
+    const color = idx % 2 ? '#ee5753' : '#367fe5';
+    for (const { side, x, n, color: mark, angle } of gateSides(p)) {
+      const g = ground(x, n);
+      // Timber-style post, metal socket, contrast cap and an outward flag.
+      // Right is red and left is white in the direction of travel.
+      col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n, angle);
+      col.put(box(0.32, 0.16, 0.36), '#635c4b', x, g + 0.08, n, angle);
+      col.put(box(0.22, 0.14, 0.22), color, x, g + 0.85, n, angle);
+      col.put(box(0.22, 0.14, 0.22), color, x, g + 1.52, n, angle);
+      col.put(box(0.30, 0.12, 0.30), '#504c42', x, g + 3.03, n, angle);
+      col.put(box(0.27, 0.46, 0.23), mark, x, g + 2.50, n, angle);
+      col.put(gateFlag(side), mark, x, g + 2.93, n, angle);
+      // Paint a small contrast border below the flag, without a solid crossbar.
+      col.put(box(0.30, 0.08, 0.26), '#524b3e', x, g + 2.25, n, angle);
+    }
+    const label = makeLabel(String(idx), { accent: color });
+    label.scale.set(3.1, 0.8, 1);
+    label.position.set(p.x, ground(p.x, p.n) + 3.25, -p.n);
+    c.group.add(label);
+    return { ...p, type: 'gate', idx, label };
+  }
+
+  // Pitkä maastorata valmiista reitistä. null, jos reitti ei ole tällä kartalla ratsastettava (esim. demoalue).
+  function buildLong(def) {
+    if (data.demo || !XC_ROUTES[def.id]) return null;
+    const plan = planCourse(XC_ROUTES[def.id]);
+    const wide = (p, w) => [-1, 1].every((s) => world.walkable(p.x - s * p.dn * w, p.n + s * p.dx * w, 0.8));
+    if (plan.route.some((p, i) => i % 3 === 0 && !world.walkable(p.x, p.n, 1.4)) || plan.items.some((p) => !wide(p, 3))) { console.warn(`[rata] ${def.name}: pitkä reitti ei ole vapaa`); return null; }
+    const c = newCourse(def, { cx: plan.route[plan.route.length >> 1].x, cn: plan.route[plan.route.length >> 1].n, found: true });
+    const col = collector();
+    Object.assign(c, { long: true, route: plan.route, length: plan.length, start: plan.start });
+    const halfWidth = (p) => [4.1, 3.4].find((w) => wide(p, w)) ?? 3;
+    c.finish = { ...plan.finish, halfWidth: halfWidth(plan.finish) };
+    c.items = plan.items.map((p, k) => {
+      if (p.type === 'gate') return addGate(c, col, { ...p, halfWidth: halfWidth(p) }, p.idx);
+      const ang = Math.atan2(p.dx, -p.dn), g = ground(p.x, p.n), w = JUMP_WIDTH / 2, ax = Math.cos(ang), an = Math.sin(ang);
+      const tilt = Math.max(-0.2, Math.min(0.2, Math.atan2(ground(p.x + ax * w, p.n + an * w) - ground(p.x - ax * w, p.n - an * w), 2 * w)));   // rinteessä este myötäilee maata
+      buildJump(p.kind, (geom, color, x, y, z) => { geom.translate(x, y, z).rotateZ(tilt); col.put(geom, color, p.x, g, p.n, ang); }, k);
+      const label = makeLabel(String(p.idx), { accent: '#ffc337' });
+      label.scale.set(2.8, 0.72, 1); label.position.set(p.x, g + 2.9, -p.n); c.group.add(label);
+      return { ...p, halfWidth: w, ang, h: JUMPS[p.kind].h, A: [p.x - ax * w, p.n - an * w], B: [p.x + ax * w, p.n + an * w], rails: [], down: false, label };
+    });
+    const m = col.mesh(); m.name = 'Maastoradan esteet'; c.group.add(m);
+    return c;
+  }
+
   function buildXc(def, place) {
+    const long = buildLong(def);
+    if (long) return long;
     const track = makeXcTrack(place);
     if (!track) return null;
     const c = newCourse(def, place);
+    c.fallback = true;                                   // lyhyt varakierros: ei palkintoja
     const { ctr, gates: pts } = track;
     const col = collector();
     c.center = ctr;
-    const addGate = (p, idx = 0) => {
-      const color = idx % 2 ? '#ee5753' : '#367fe5';
-      for (const { side, x, n, color: mark, angle } of gateSides(p)) {
-        const g = ground(x, n);
-        // Timber-style post, metal socket, contrast cap and an outward flag.
-        // Right is red and left is white in the direction of travel.
-        col.put(box(0.17, 3, 0.17), '#f9f5ef', x, g + 1.5, n, angle);
-        col.put(box(0.32, 0.16, 0.36), '#635c4b', x, g + 0.08, n, angle);
-        col.put(box(0.22, 0.14, 0.22), color, x, g + 0.85, n, angle);
-        col.put(box(0.22, 0.14, 0.22), color, x, g + 1.52, n, angle);
-        col.put(box(0.30, 0.12, 0.30), '#504c42', x, g + 3.03, n, angle);
-        col.put(box(0.27, 0.46, 0.23), mark, x, g + 2.50, n, angle);
-        col.put(gateFlag(side), mark, x, g + 2.93, n, angle);
-        // Paint a small contrast border below the flag, without a solid crossbar.
-        col.put(box(0.30, 0.08, 0.26), '#524b3e', x, g + 2.25, n, angle);
-      }
-      const label = makeLabel(String(idx), { accent: color });
-      label.scale.set(3.1, 0.8, 1);
-      label.position.set(p.x, ground(p.x, p.n) + 3.25, -p.n);
-      c.group.add(label);
-      return { ...p, type: 'gate', idx, label };
-    };
     c.finish = { ...pts[0], type: 'gate', idx: 0 };
-    c.items = pts.slice(1).map((p, i) => addGate(p, i + 1));
+    c.items = pts.slice(1).map((p, i) => addGate(c, col, p, i + 1));
     const sp = along(pts[0], pts[1], 0.32);
     c.start = { ...sp, h: Math.atan2(pts[1].x - sp.x, -(pts[1].n - sp.n)) };
     // polku
@@ -333,8 +365,8 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     return c;
   }
   const drawLine = (c) => {
-    c.route = raceRoute(c.start, c.items, c.finish, (x, n) => world.walkable(x, n, 1.3));
-    if (!c.fixed) { const p = c.route[Math.min(3, c.route.length - 1)]; c.start.h = Math.atan2(p.x - c.start.x, -(p.n - c.start.n)); }   // lähtö langan suuntaan
+    if (!c.long) c.route = raceRoute(c.start, c.items, c.finish, (x, n) => world.walkable(x, n, 1.3));
+    if (!c.fixed && !c.long) { const p = c.route[Math.min(3, c.route.length - 1)]; c.start.h = Math.atan2(p.x - c.start.x, -(p.n - c.start.n)); }   // lähtö langan suuntaan
     // main.js positions the start POI. The finish stays on the timing plane:
     // the separate XC gate or the final jump, including both LC courses.
     c.gate = banner('LÄHTÖ', 2.4, c.color, 3.65, c.start, c.start.h);
@@ -347,13 +379,16 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     c.group.add(finish);
     const surface = (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity);
     c.group.add(finishStrip(end, c.finish ? end.halfWidth : end.w / 2, angle, surface));
-    c.group.add(makeRaceLine(c.route, surface));
+    c.line = makeRaceLine(c.long ? c.route.slice(0, c.length + 2) : c.route, surface);
+    c.line.visible = false;                              // ohjeviiva vasta, kun kisa on käynnissä
+    c.group.add(c.line);
+    if (c.kind === 'xc') c.group.visible = false;
   };
   for (const def of extraDefs) {
     try {
       const c = buildFixed(def);
       scene.add(c.group);
-      c.fences = c.items.filter((o) => o.type === 'fence');
+      c.fences = c.items.filter((o) => o.A);
       drawLine(c);
       list.push(c);
     } catch (e) { console.warn('Harjoitusrata ei rakentunut', def.id, e); }
@@ -367,8 +402,8 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       const c = build(def, place) || (place.found ? build(def, fallback) : null);
       if (c) {
         scene.add(c.group);
-        c.fences = c.items.filter((o) => o.type === 'fence');
-      drawLine(c);
+        c.fences = c.items.filter((o) => o.A);
+        drawLine(c);
         list.push(c);
         if (!c.found) console.warn(`[rata] ${def.name}: paikkaa ei löytynyt OSM-nimillä, käytetään arviota`);
       }
@@ -376,7 +411,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   }
 
   const reset = (c) => {
-    c.state = { t: 0, startedAt: now(), faults: 0, next: 0, passed: 0, from: c.start, finished: false };
+    c.state = { t: 0, startedAt: now() + (c.kind === 'xc' ? XC_COUNTDOWN * 1000 : 0), hits: 0, faults: 0, next: 0, passed: 0, from: c.start, finished: false };
     for (const o of c.fences) { o.down = false; o.rails.forEach((h) => { h.position.y = h.userData.y; h.rotation.x = 0; h.position.x = o.x; h.position.z = -o.n; }); }
   };
   const knock = (o) => {
@@ -393,23 +428,38 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     return t >= 0 && t <= 1 && u >= 0 && u <= 1;
   };
 
+  const show = (c, on) => { c.line.visible = on; if (c.kind === 'xc') c.group.visible = on; };
+  const waiting = () => (active ? Math.max(0, (active.state.startedAt - now()) / 1000) : 0);
+  const corrected = (c) => correctedTime(c.kind, c.state.t, c.state.faults, c.state.hits);
+
   return {
     list,
+    // Maastokisassa laukataan koko ajan; lähtölaskennan aikana seistään
+    get racing() { return active?.kind === 'xc'; },
+    get waiting() { return waiting() > 0; },
     get active() { return active; },
     start(c) {
       if (!list.includes(c)) return false;
+      if (active) show(active, false);
       reset(c);
       active = c;
-      toast(c.kind === 'show' ? `${c.name}: matkaan! Hyppää esteet järjestyksessä.` : `${c.name}: matkaan! Ratsasta porttien 1–${c.items.length} välistä.`);
+      show(c, true);
+      toast(c.kind === 'show' ? `${c.name}: matkaan! Hyppää esteet järjestyksessä.` : c.long ? 'Seuraa punaista viivaa ja hyppää esteiden yli!' : `${c.name}: matkaan! Ratsasta porttien 1–${c.items.length} välistä.`);
       return true;
     },
-    cancel(msg) { if (active && msg) toast(msg); active = null; nextMarker.visible = false; },
-    // Palauttaa null (ei estettä) tai { hit: boolean, ob }
+    cancel(msg) { if (active && msg) toast(msg); if (active) show(active, false); active = null; nextMarker.visible = false; },
+    // Palauttaa null (ei estettä) tai { hit: boolean, ob }. Maastoeste ei pysäytä: hop = vauhti, jolla hevonen kömpii yli.
     collide(px, pn, qx, qn, y) {
       for (const c of list) {
-        if (Math.hypot(c.center.x - px, c.center.n - pn) > 400) continue;
+        if (c.kind === 'xc' ? active !== c : Math.hypot(c.center.x - px, c.center.n - pn) > 400) continue;
         for (const o of c.fences) {
           if (!inter([px, pn], [qx, qn], o.A, o.B)) continue;
+          if (c.kind === 'xc') {
+            if (o.down || y > o.h + 0.08) return null;
+            o.down = true; c.state.hits++;
+            toast(`${JUMPS[o.kind].name} kolahti! +${RACE_PENALTY.hit} s`);
+            return { hit: false, ob: o, c, hop: Math.sqrt(2 * 22 * (o.h + 0.35)) };
+          }
           const effH = o.down ? 0.25 : o.h;
           if (y > effH + 0.08) {
             if (active === c && c.items[c.state.next] === o) { c.state.next++; c.state.passed++; }
@@ -429,22 +479,23 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       const c = active;
       let s = c.state;
       s.t = raceElapsed(s.startedAt, now());
-      if (Math.hypot(c.center.x - player.x, c.center.n - player.n) > 320 || s.t > 900) {
+      if ((c.long ? routeDistance(c.route, player) > 120 : Math.hypot(c.center.x - player.x, c.center.n - player.n) > 320) || s.t > 900) {
         this.cancel('Rata keskeytyi'); return;
       }
       if (c.kind === 'xc') {
         const advanced = advanceCrossCountry(c.items, c.finish, s, s.from, player);
         if (advanced.faults > s.faults) {
           const n = advanced.faults - s.faults;
-          toast(n === 1 ? `Portti jäi väliin. +${c.penalty} s` : `${n} porttia jäi väliin. +${n * c.penalty} s`);
+          toast(n === 1 ? `${c.items[advanced.next - 1].type === 'jump' ? 'Este' : 'Portti'} jäi väliin. +${c.penalty} s` : `${n} kohtaa jäi väliin. +${n * c.penalty} s`);
         }
         s = c.state = { ...advanced, from: { x: player.x, n: player.n } };
       }
       if (c.kind === 'show' ? s.next >= c.items.length : s.finished) {
-        const total = correctedTime(c.kind, s.t, s.faults);
+        const total = corrected(c);
+        show(c, false);
         active = null;
         nextMarker.visible = false;
-        onFinish({ c, time: s.t, faults: s.faults, total, penalty: c.penalty, penaltySeconds: s.faults * c.penalty, passed: s.passed });
+        onFinish({ c, time: s.t, faults: s.faults, hits: s.hits, total, penalty: c.penalty, penaltySeconds: total - s.t, passed: s.passed });
         return;
       }
       const it = c.items[s.next] || c.finish;
@@ -453,11 +504,12 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     },
     hud(player) {
       if (!active) return '';
+      if (waiting()) return `${active.emoji} Lähtö ${Math.ceil(waiting())}…`;
       const c = active, s = c.state, it = c.items[s.next] || c.finish;
       const d = it ? Math.round(Math.hypot(it.x - player.x, it.n - player.n)) : 0;
-      const what = c.kind === 'show' ? 'Este' : 'Portti';
+      const what = it?.type === 'gate' ? 'Portti' : 'Este';
       const progress = s.next < c.items.length ? `${what} ${s.next + 1}/${c.items.length}` : 'Maali';
-      return `${c.emoji} ${progress} · ${fmt(correctedTime(c.kind, s.t, s.faults))}${c.target ? ' / ' + fmt(c.target) : ''} · +${s.faults * c.penalty} s · ${d} m`;
+      return `${c.emoji} ${progress} · ${fmt(corrected(c))}${c.target ? ' / ' + fmt(c.target) : ''} · +${s.faults * c.penalty + s.hits * RACE_PENALTY.hit} s · ${d} m`;
     },
     // Kept for older callers, which only knew one penalty.
     PENALTY: RACE_PENALTY.show,

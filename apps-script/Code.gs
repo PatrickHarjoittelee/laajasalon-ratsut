@@ -4,6 +4,10 @@ var ALIAS_ADJ = ['Nopea', 'Utelias', 'Rohkea', 'Iloinen', 'Hiljainen', 'Tuulinen
 var ALIAS_ANI = ['Kettu', 'Pöllö', 'Saukko', 'Hylje', 'Joutsen', 'Siili', 'Kärppä', 'Lokki', 'Ilves', 'Majava', 'Hirvi', 'Orava', 'Kotka', 'Sorsa', 'Jänis', 'Kurki', 'Näätä', 'Peura', 'Susi', 'Karhu', 'Metso', 'Varis', 'Pöllönen', 'Taimen', 'Delfiini', 'Lunni'];
 var MAX_EDGES = 2000;
 var MAX_FRIENDS = 50;
+// Maastokisojen tulostaulu: lyhin uskottava aika (ms) rataa kohti
+var RACE_MIN_MS = {tullisaari:120000, jollas:120000};
+var RACE_MAX_MS = 900000;
+var BOARD_SIZE = 10;
 function doPost(e) {
 var lock = LockService.getScriptLock();
 if (!lock.tryLock(8000)) return json_({ error: 'palvelu varattu' });
@@ -18,6 +22,8 @@ case 'sync': res = sync_(req, db); break;
 case 'addFriend': res = addFriend_(req, db); break;
 case 'removeFriend': res = removeFriend_(req, db); break;
 case 'deletePlayer': res = deletePlayer_(req, db); break;
+case 'race': res = race_(req, db); break;
+case 'board': res = boardOf_(req, db); break;
 default: res = { error: 'unknown action' };
 }
 return json_(res);
@@ -35,12 +41,13 @@ return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentSer
 // Database belongs exclusively to this script. No external data services.
 function database_() {
   var store = PropertiesService.getScriptProperties(), data = store.getProperties();
-  var players = [], edges = [];
+  var players = [], edges = [], races = [];
   Object.keys(data).forEach(function(k) {
     if (k.indexOf('p:') === 0) players.push(JSON.parse(data[k]));
     else if (k.indexOf('f:') === 0) edges.push(JSON.parse(data[k]));
+    else if (k.indexOf('r:') === 0) races.push(JSON.parse(data[k]));
   });
-  return {store:store, players:players, edges:edges};
+  return {store:store, players:players, edges:edges, races:races};
 }
 function writePlayer_(db, row) {
   db.store.setProperty('p:' + row[0], JSON.stringify(row));
@@ -150,6 +157,43 @@ function deletePlayer_(req,db) {
   db.edges.forEach(function(r){
     if (r[0]===my||r[1]===my) db.store.deleteProperty(edgeKey_(r[0],r[1]));
   });
+  db.races.forEach(function(r){ if (r[1]===a.id) db.store.deleteProperty(raceKey_(r[0],r[1])); });
   db.store.deleteProperty('p:'+a.id);
   return {ok:true};
+}
+// Tulos = [rata, pelaajan id, aika ms, ajanhetki]. Listalla näkyvät vain alias ja aika, ei koodia eikä tunnistetta.
+function raceKey_(course,id) { return 'r:' + course + ':' + id; }
+function raceRider_(req,db) {
+  var a=auth_(req,db);
+  if (!a.p) throw new Error('sync first');
+  return a;
+}
+function board_(db,course,id) {
+  return db.races.filter(function(r){return r[0]===course;})
+    .sort(function(a,b){return a[2]-b[2]||a[3]-b[3];}).slice(0,BOARD_SIZE)
+    .map(function(r){
+      var p=db.players.find(function(q){return q[0]===r[1];});
+      return {name:p?p[3]:'Ratsastaja', ms:r[2], me:r[1]===id};
+    });
+}
+function course_(req) {
+  var c=String(req.course||'');
+  return Object.prototype.hasOwnProperty.call(RACE_MIN_MS,c) ? c : '';
+}
+function race_(req,db) {
+  var a=raceRider_(req,db), course=course_(req), ms=req.ms;
+  if (!course) return {error:'bad course'};
+  if (!Number.isInteger(ms)||ms<RACE_MIN_MS[course]||ms>RACE_MAX_MS) return {error:'bad time'};
+  var first=board_(db,course,a.id)[0], record=!first||ms<first.ms;
+  var i=db.races.findIndex(function(r){return r[0]===course&&r[1]===a.id;});
+  if (i<0||ms<db.races[i][2]) {
+    var row=[course,a.id,ms,Date.now()];
+    db.store.setProperty(raceKey_(course,a.id),JSON.stringify(row));
+    if (i<0) db.races.push(row); else db.races[i]=row;
+  }
+  return {ok:true, record:record, board:board_(db,course,a.id)};
+}
+function boardOf_(req,db) {
+  var a=raceRider_(req,db), course=course_(req);
+  return course ? {ok:true, board:board_(db,course,a.id)} : {error:'bad course'};
 }
