@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { energyAfterMovement } from '../js/stamina.mjs';
+import { gaitSpeeds, traitsOf } from '../js/breed-traits.mjs';
 
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
 test('seisominen ja kävely palauttavat 10 prosenttiyksikköä minuutissa',()=>{
@@ -14,11 +15,14 @@ test('seisominen ja kävely palauttavat 10 prosenttiyksikköä minuutissa',()=>{
   assert.equal(energyAfterMovement(92,60,3),100);
   assert.equal(energyAfterMovement(100,60,0),100);
 });
-test('ravi ja laukka kuluttavat energiaa kuten ennen, uinti ja hyppy eivät palauta',()=>{
-  near(energyAfterMovement(80,60,7.5),80-60*.12/3);
-  near(energyAfterMovement(80,60,12.5),80-60*.55/3);
-  near(energyAfterMovement(80,60,24),80-60*1.1/3);
-  near(energyAfterMovement(80,60,24,{racing:true}),80-60*1.1/3*.4);
+test('energiaa kuluu matkan ja rodun kulutuksen mukaan, uinti ja hyppy eivät palauta',()=>{
+  for(const breed of [1,4,7]){
+    const traits=traitsOf(breed),[,trot,canter,top]=gaitSpeeds(traits);
+    for(const [speed,perKm] of [[trot,5.3],[canter,14.7],[top,15.3]]){
+      near(energyAfterMovement(80,1000/speed,speed,{traits}),80-perKm*traits.use/3);
+      near(energyAfterMovement(80,1000/speed,speed,{traits,racing:true}),80-perKm*traits.use/3*.4);
+    }
+  }
   for(const opts of [{swimming:true},{airborne:true}]){
     assert.ok(energyAfterMovement(50,1,1,opts)<50);
   }

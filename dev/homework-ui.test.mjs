@@ -33,7 +33,7 @@ function harness(s){
     const sitDown=(spot)=>{foot.seat={y:spot.y,back:{...player}};Object.assign(player,spot);};
     const setLeading=(v)=>foot.leading=v,showMountButton=()=>{},mountUp=()=>{foot=null;};
     const courses={active:null,cancel(){}},homestead=null,toOwnStall=()=>{};
-    const addStat=(k,v)=>S.stats[k]+=v;
+    const addStat=(k,v)=>S.stats[k]+=v,feed=v=>addStat('food',v),mealPercent=v=>v,traits=()=>null;
     ${section}
     ${payCode}
     ${careCode}

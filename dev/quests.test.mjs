@@ -44,7 +44,8 @@ test('show jumping pays once, cross-country pays every ride within the target ti
   assert.equal(recordQuestRace(state, 'poikkilaakso', 80).reward, 0);
   for (const time of [149, 150, 140]) assert.equal(recordQuestRace(state, 'jollas', time).reward, 30);
   assert.equal(recordQuestRace(state, 'jollas', 151).reward, 0);
-  assert.equal(recordQuestRace(state, 'jollas', 60), null);
+  assert.equal(recordQuestRace(state, 'jollas', 119), null);
+  assert.equal(recordQuestRace(state, 'jollas', 240, 280).reward, 30);
   assert.deepEqual(normalizeQuests({ best: { tullisaari: 48, jollas: 141, poikkilaakso: 48 } }).best, { jollas: 141, poikkilaakso: 48 });
 });
 

@@ -10,6 +10,7 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context);
 }});
 const { createHorse, createWalker, BREEDS, encodeLook, decodeLook } = await import('../js/lumi.js');
+const { gaitSpeeds, traitsOf } = await import('../js/breed-traits.mjs');
 const { Vector3 } = await import('three');
 const { botHorse, BOTS } = await import('../js/lctalli.js');
 
@@ -35,7 +36,8 @@ test('each stable ID round-trips and binds an independent horse and rider',()=>{
         assert.equal(mesh.visible,true);
       }
       h.group.position.set(11,2,37);h.group.rotation.y=1.2;
-      for(const [speed,air,vy,clip] of [[0,0,0,'Lepo'],[2,0,0,'Kaynti'],[6,0,0,'Ravi'],[12,0,0,'Laukka'],[18,0,0,'Kiitolaukka'],[13,1,7,'Estehyppy'],[13,1,0,'Estehyppy'],[13,1,-7,'Estehyppy']]) {
+      const gaits=gaitSpeeds(traitsOf(BREEDS.findIndex(b=>b.name===h.breed)));
+      for(const [speed,air,vy,clip] of [[0,0,0,'Lepo'],[2,0,0,'Kaynti'],[gaits[1],0,0,'Ravi'],[gaits[2],0,0,'Laukka'],[gaits[3],0,0,'Kiitolaukka'],[13,1,7,'Estehyppy'],[13,1,0,'Estehyppy'],[13,1,-7,'Estehyppy']]) {
         for(let i=0;i<14;i++) h.animate(speed,1/60,air,vy,()=>.035);
         assert.equal(h.action,clip);
         h.group.updateMatrixWorld(true);

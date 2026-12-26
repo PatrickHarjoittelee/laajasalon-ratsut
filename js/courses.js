@@ -1,5 +1,5 @@
 // Esteradat, pujottelun maastoradat ja ajanotto. Paikat valitaan OSM-datasta tai varasijainneista.
-// Radat: kaksi esterataa (Poikkilaakso, urheilupuisto) ja kaksi noin 3 km:n maastorataa (Tullisaari, Jollas), joiden reitit ovat tiedostossa xc-routes.mjs.
+// Radat: kaksi esterataa (Poikkilaakso, urheilupuisto) ja kaksi noin 2,5 km:n maastorataa (Tullisaari, Jollas), joiden reitit ovat tiedostossa xc-routes.mjs.
 // Maastoradan portit ja esteet ovat paikoillaan vain kisan aikana. Punainen ohjeviiva näkyy kaikilla radoilla vain kisan aikana.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -291,8 +291,8 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   // Pitkä maastorata valmiista reitistä. null, jos reitti ei ole tällä kartalla ratsastettava (esim. demoalue).
   function buildLong(def) {
     if (data.demo || !XC_ROUTES[def.id]) return null;
-    const plan = planCourse(XC_ROUTES[def.id]);
     const wide = (p, w) => [-1, 1].every((s) => world.walkable(p.x - s * p.dn * w, p.n + s * p.dx * w, 0.8));
+    const plan = planCourse(XC_ROUTES[def.id], (p) => wide(p, 3));
     if (plan.route.some((p, i) => i % 3 === 0 && !world.walkable(p.x, p.n, 1.4)) || plan.items.some((p) => !wide(p, 3))) { console.warn(`[rata] ${def.name}: pitkä reitti ei ole vapaa`); return null; }
     const c = newCourse(def, { cx: plan.route[plan.route.length >> 1].x, cn: plan.route[plan.route.length >> 1].n, found: true });
     const col = collector();
