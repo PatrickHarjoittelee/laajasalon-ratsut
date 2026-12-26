@@ -56,6 +56,7 @@ test('real map packs partition every building and can be installed after startup
   const scene=new THREE.Scene(),world=buildWorld(scene,map,{lite:true});
   assert.ok(!scene.getObjectByName('Talot'));
   assert.ok(world.saariMall);
+  assert.deepEqual(world.malls.map(m=>m.id).sort(),['hertsi','kulosaari-mall','redi','saari']);
   for(const id of ['west','zoo']){
     const group=new THREE.Group(),part=read(id);
     assert.equal(part.revision,revision);
