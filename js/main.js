@@ -41,7 +41,7 @@ import { slideStep } from './collision.mjs';
 import { energyAfterMovement } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
-import { footSignal, readFootSignal } from './foot-signal.mjs';
+import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
@@ -1143,11 +1143,13 @@ const nextOutfitPart = outfitSender();
 let footSent = null;                                     // viimeksi lähetetty jalan-tila, null = ratsain
 // Ratsain kenttä kuljettaa aina asua, jalan vuorotellen asua ja hevosen paikkaa. Muuttunut tila lähtee heti.
 function motionSignal() {
-  const part = nextOutfitPart(S.rider, S.tack);
+  const part = nextOutfitPart(S.rider, S.tack, S.pets);
   if (!foot) { footSent = null; return outfitSignal(part, false); }
-  const state = foot.leading ? 'talutus' : foot.calling ? 'kutsu' : 'odottaa';
+  const seat = foot.seat && { y: foot.seat.y, eat: foot.seat.eat > 0, home: !foot.seat.school };
+  const state = seat ? 'istuu' + seat.eat : foot.leading ? 'talutus' : foot.calling ? 'kutsu' : 'odottaa';
   if (footSent === state) { footSent = state + '+asu'; return outfitSignal(part, true); }
   footSent = state;
+  if (seat) return seatSignal(seat);
   return footSignal(player, foot, foot.leading);
 }
 
@@ -1189,11 +1191,12 @@ function applyRemote(list) {
       const label = makeLabel('👤 ' + f.name); label.scale.set(7, 1.5, 1); scene.add(label);
       r = { horse: h, label, x: f.x, n: f.n, h: f.h, v: 0, tx: f.x, tn: f.n, th: f.h, name: f.name, code: f.code };
       remote.set(f.code, r);
+      petRemote(r, outfit.look?.pet);
       toast(`👤 ${f.name} on paikalla`);
     }
     r.tx = f.x; r.tn = f.n; r.th = f.h; r.name = f.name; r.inv = f.inv;
     // Asupala jalan ei kerro hevosesta mitään uutta: talutus ja paikka pysyvät ennallaan.
-    setRemoteFoot(r, part ? (part.onFoot ? { leading: !!r.foot?.leading, horse: null } : null) : readFootSignal(f.v, f.x, f.n), f);
+    setRemoteFoot(r, part ? (part.onFoot ? { leading: !!r.foot?.leading, horse: null, seat: r.foot?.seat } : null) : readFootSignal(f.v, f.x, f.n), f);
     r.invPoi = f.inv ? nearestPoi(f.inv.x, f.inv.n) : null;
     if (f.msg && PRESETS[f.msg.i] && seenMsg[f.code] !== f.msg.t) {
       seenMsg[f.code] = f.msg.t;
@@ -1209,7 +1212,7 @@ const remoteStyle = (f, outfit) => ({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.c
 // Kaverin asu selvisi tai vaihtui: uusi hevonen ja kävelijä vanhojen tilalle samaan paikkaan.
 function dressRemote(r, f, outfit) {
   const old = r.horse, style = remoteStyle(f, outfit);
-  r.horse = createHorse(style);
+  r.horse = createHorse(style); petRemote(r, outfit.pet);
   r.horse.group.position.copy(old.group.position); r.horse.group.rotation.copy(old.group.rotation);
   scene.remove(old.group); old.dispose(); scene.add(r.horse.group);
   if (!r.foot) return;
@@ -1233,7 +1236,7 @@ function setRemoteFoot(r, foot, f) {
     r.foot = { figure, horse: r.seen ? { x: r.x, n: r.n, h: r.h, v: 0 } : null };
   }
   const at = foot.horse, h = r.foot.horse;
-  r.foot.leading = foot.leading;
+  r.foot.leading = foot.leading; r.foot.seat = foot.seat || null;
   if (at && !h) r.foot.horse = { ...at, v: 0 };
   else if (at && Math.hypot(at.x - h.x, at.n - h.n) > 2.5) h.to = at;
   if (foot.leading && !h) r.foot.horse = { x: f.x - Math.sin(f.h) * 2.7, n: f.n + Math.cos(f.h) * 2.7, h: f.h, v: 0 };
@@ -1244,7 +1247,7 @@ function nearestPoi(x, n) {
   for (const p of pois) { const d = Math.hypot(p.x - x, p.n - n); if (d < bd) { bd = d; best = p; } }
   return best;
 }
-function dropRemote(c, r) { setRemoteFoot(r, null); scene.remove(r.horse.group, r.label); r.horse.dispose(); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
+function dropRemote(c, r) { setRemoteFoot(r, null); petRemote(r, null); if (r.stool) scene.remove(r.stool); if (r.leash) { scene.remove(r.leash.mesh); r.leash.mesh.geometry.dispose(); } scene.remove(r.horse.group, r.label); r.horse.dispose(); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
 function showBubble(r, text) {
   if (r.bubble) scene.remove(r.bubble);
   const b = makeLabel(text, { accent: '#35d0ff' }); b.scale.set(10, 2.2, 1);
@@ -1264,6 +1267,7 @@ function updateRemote(dt) {
     const wantH = d > 1.5 ? Math.atan2(dx, -dn) : r.th;
     let dh = wantH - r.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); r.h += dh * Math.min(1, dt * 4);
     r.seen = true;
+    if (!r.foot?.seat && r.stool) r.stool.visible = false;
     if (r.foot) updateRemoteFoot(r, dt);
     else {
       toWorld(r.horse.group, r.x, r.n, r.h);
@@ -1271,6 +1275,7 @@ function updateRemote(dt) {
       r.horse.group.position.y = swimY(r.horse.group.position.y, r.horse.bodyCenter, r.sink);
       r.horse.animate(r.v, dt);
     }
+    if (r.pet) updateRemotePet(r, dt);
     r.label.position.set(r.x, gh(r.x, r.n) + (r.foot ? 3.2 : 4.6), -r.n);
     if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, gh(r.x, r.n) + 7.2, -r.n); }
     // Tapaamisbonus: lähelle ratsastaneet kaverit (30 min välein)
@@ -1281,13 +1286,63 @@ function updateRemote(dt) {
   }
 }
 
+// Kaverin mukana oleva lemmikki: ratsain satulalaukussa, jalan hihnassa.
+function petRemote(r, pet) {
+  const p = pet && petProduct(pet.id), key = p ? `${pet.id}/${pet.collar}/${pet.coat}` : '';
+  if (key === (r.petKey || '')) return;
+  if (r.pet) removePetModel(r.pet);
+  r.petKey = key; r.petAt = null;
+  r.pet = p ? createPetModel(p.kind, p.variant, pet.collar, pet.coat) : null;
+  if (r.pet) scene.add(r.pet.group);
+  else if (r.leash) r.leash.mesh.visible = false;
+}
+const remoteHand = new THREE.Vector3(), remoteRing = new THREE.Vector3();
+function updateRemotePet(r, dt) {
+  const m = r.pet, g = m.group;
+  if (r.leash) r.leash.mesh.visible = false;
+  if (!r.foot) {
+    r.petAt = null; m.setCarried(true); m.update(dt, false);
+    g.visible = fitCarriedPet(m, r.horse.petCarrier?.());
+    return;
+  }
+  m.setCarried(false); g.scale.setScalar(1);
+  const at = r.foot.at, limit = stepLimit(at);
+  r.petAt = followPet(r.petAt, at, dt, (x, n) => world.walkable(x, n, .18) && !world.inWater(x, n, limit));
+  g.visible = !!r.petAt;
+  if (!r.petAt) return;
+  g.position.set(r.petAt.x, ridingSupport(world, r.petAt.x, r.petAt.n, limit), -r.petAt.n); g.rotation.set(0, r.petAt.h, 0);
+  m.update(dt, r.petAt.v);
+  if (!r.leash) { r.leash = createReins({ color: '#a64b37', half: .012, tall: .012, sag: 2 }); r.leash.mesh.frustumCulled = false; scene.add(r.leash.mesh); }
+  r.leash.mesh.visible = true;
+  g.updateWorldMatrix(true, true); r.foot.figure.group.updateWorldMatrix(true, true);
+  m.leashAnchor.getWorldPosition(remoteRing);
+  r.leash.update(0, r.foot.figure.petHand?.(remoteHand) || r.foot.figure.leadHand(remoteHand), remoteRing);
+}
+// Kaverin koti näkyy vain hänen omassa pelissään: sohvan tilalle piirretään yksinkertainen tuoli.
+const stoolParts = () => stoolParts.made ||= { box: new THREE.BoxGeometry(1, 1, 1), wood: new THREE.MeshStandardMaterial({ color: '#8a5a35', roughness: .8 }), cloth: new THREE.MeshStandardMaterial({ color: '#2f7f8c', roughness: .9 }) };
+function remoteStool(r, seat, y) {
+  if (!seat?.home) { if (r.stool) r.stool.visible = false; return; }
+  if (!r.stool) {
+    const { box, wood, cloth } = stoolParts(), part = (m, x, py, z, w, h, d) => { const b = new THREE.Mesh(box, m); b.position.set(x, py, z); b.scale.set(w, h, d); b.castShadow = true; r.stool.add(b); };
+    r.stool = new THREE.Group(); r.stool.name = 'Kaverin tuoli';
+    part(cloth, 0, .95, 0, .52, .1, .5);
+    for (const x of [-.21, .21]) for (const z of [-.2, .2]) part(wood, x, .45, z, .06, .9, .06);
+    scene.add(r.stool);
+  }
+  r.stool.visible = true;
+  r.stool.position.set(r.x, y, -r.n); r.stool.rotation.y = r.h; r.stool.scale.y = Math.max(.2, seat.y);
+}
+
 function updateRemoteFoot(r, dt) {
-  const { figure, leading, horse: h } = r.foot;
+  const { figure, leading, horse: h, seat } = r.foot;
+  if (seat && Math.hypot(r.tx - r.x, r.tn - r.n) < 4) { r.x = r.tx; r.n = r.tn; r.h = r.th; r.v = 0; }   // tarkalleen istuimelle
   r.foot.at ||= {};
   Object.assign(r.foot.at, { x: r.x, n: r.n, h: r.h });
-  figure.group.position.set(r.x, trackedGroundPose(world, r.foot.at, 1).y, -r.n);
+  const floor = trackedGroundPose(world, r.foot.at, 1).y;
+  remoteStool(r, seat, floor);
+  figure.group.position.set(r.x, floor, -r.n);
   figure.group.rotation.y = r.h;
-  figure.animate(r.v, dt, leading);
+  figure.animate(r.v, dt, leading, seat ? (seat.eat ? 'eat' : 'sit') : null, seat?.y);
   r.horse.group.visible = !!h;
   if (!h) return;
   if (leading) {
@@ -2181,7 +2236,7 @@ function petMenu(){
   ]}));
 }
 
-// Model and leash remain local to the player. The bag anchor comes from the
+// The player's own pet. Friends draw their copy in updateRemotePet. The bag anchor comes from the
 // animated horse body, not the camera or an unanimated world offset.
 let activePetModel=null, activePetKey='', petWalker=null, petRope=null;
 const petHand=new THREE.Vector3(),petRing=new THREE.Vector3();

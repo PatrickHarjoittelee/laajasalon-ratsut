@@ -1,6 +1,6 @@
 import { petCoatChoices } from './pet-coats.mjs';
-// Local game-euro purchases; stable IDs preserve saves and no pet data is
-// sent to the friend service. Selecting an owned item never charges again.
+// Local game-euro purchases; stable IDs preserve saves. Friends only receive the
+// active pet's catalogue number, coat and collar (outfit-signal.mjs). Selecting an owned item never charges again.
 const product=(id,label,cost)=>Object.freeze({id,label,cost});
 export const TACK_CATALOG=Object.freeze({
   pad:{label:'Satulahuovat',options:[product('none','Perushuopa',0),product('navy','Tummansininen',30),product('rose','Ruusunpunainen',35),product('forest','Metsänvihreä',35),product('cream','Kermanvaalea',45)]},
