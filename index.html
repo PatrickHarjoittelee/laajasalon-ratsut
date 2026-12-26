@@ -187,6 +187,11 @@
   @media (pointer: coarse) {
     #friendsHud { top: 120px; font-size: 12px; min-width: 150px; }
     #gameSettings { top: 150px; bottom: auto; } .card-head { top: -14px; } #card { padding: 14px; } #card button.item { padding: 14px; } #touch { display: block; } .help { display: none; } #hud { width: 170px; } #mini { width: 130px; height: 130px; } #clock { display: none; } #prompt { bottom: 180px; } }
+  /* Pystyruutu: valikko päättyy alareunan painikkeiden yläpuolelle, ettei valikon avaava sormi osu riviin. */
+  @media (pointer: coarse) and (min-height: 481px) {
+    #modal { --menu-clear: calc(env(safe-area-inset-bottom, 0px) + 44px + clamp(52px, 17vw, 62px) + 14px); padding-bottom: var(--menu-clear); }
+    #card { max-height: calc(100vh - 12px - var(--menu-clear)); max-height: calc(100dvh - 12px - var(--menu-clear)); }
+  }
   /* Vaakaruutu: asetukset kartan viereen, ei vauhtinapin päälle. Pystyruutu: tehtävävihje tilataulun alle. */
   @media (pointer: coarse) and (max-height: 480px) { #gameSettings { top: 12px; right: calc(154px + env(safe-area-inset-right)); } }
   @media (pointer: coarse) and (max-width: 560px) { #questHud { top: 248px; left: 12px; transform: none; max-width: calc(100vw - 90px); } }

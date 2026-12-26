@@ -230,7 +230,8 @@ Saaren edustan lisäksi autoja ja busseja kulkee leveillä tieosuuksilla, joiden
 Koulujen pelillinen yhteinen luokkahuone käyttää olemassa olevia
 karttarakennuksia (sisätilat, pulpetit ja hevosparkit ovat kuvitteellisia).
 Kävele luokkaan, valitse pulpetti ja istu toimintopainikkeella. Ensimmäinen
-versio on 3. luokan harjoittelutasolla: matematiikka, maantieto ja englanti.
+versio on 3. luokan harjoittelutasolla: matematiikka, maantieto, biologia ja englanti.
+Neljästä aineesta kolme on tarjolla joka päivä uusin kysymyksin, ja poisjäävä aine vaihtuu päivittäin.
 Kunkin aineen 20 kysymystä arvotaan suuremmasta pankista, kolme vaihtoehtoa
 sekoitetaan; oikeasta +2 pelieuroa, väärästä −1 (saldo ei mene alle nollan).
 Keskeyttäminen säilyttää saman kysymyslistan ja vastatut kysymykset.
