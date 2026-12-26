@@ -15,7 +15,7 @@ class Node {
  getContext(){return {createImageData(w,h){return {data:new Uint8Array(w*h*4)}},putImageData(){}};}
  click(){if(!this.disabled)this.onclick?.();}
 }
-function setup(S){
+function setup(S,homeworkGuard=()=>true){
  const renders=[];let menu=null;
  const renderer={setRenderTarget(){},readRenderTargetPixels(){},render(sc,cam){const model=sc.children.find(c=>c.name.startsWith('Pet'));assert.ok(model);renders.push({model:model.name,camera:cam.position.toArray()});}};
  const document={createElement:()=>new Node()};
@@ -24,7 +24,7 @@ function setup(S){
  const petStore=()=>{menu=null;};
  const atPetStore=()=>true;
  const empty=()=>{};
- const inject={THREE,createPetModel,petCoatChoices,...state,renderer,document,openMenu,petResult,petStore,atPetStore,petMenu:empty,petSpecies:empty,S};
+ const inject={THREE,createPetModel,petCoatChoices,...state,renderer,document,openMenu,petResult,petStore,atPetStore,homeworkGuard,petMenu:empty,petSpecies:empty,S};
  const f=new Function(...Object.keys(inject),code+';return {petDetail,collarStore,petCollarMenu}');
  const api=f(...Object.values(inject));return {...api,renders,get menu(){return menu;}};
 }
@@ -44,4 +44,14 @@ test('festival collar fitting is a separate preview and purchase, preserving coa
  n[3].children[2].click();assert.equal(S.pets.collars.length,0);assert.equal(state.collarOf(S.pets,'cat:1'),0);
  const before=S.coins;n[5].click();assert.equal(S.coins,before-12);assert.equal(state.collarOf(S.pets,'cat:1'),3);assert.equal(state.coatOf(S.pets,'cat:1'),2);
  ui.petCollarMenu('cat:1');const owned=ui.menu.node.children;owned[3].children[0].click();owned[5].click();assert.equal(state.collarOf(S.pets,'cat:1'),0);assert.equal(S.coins,before-12);
+});
+
+test('homework lock blocks pet and collar purchases from previously opened fittings',()=>{
+ const S={coins:150,home:{},...state.normalizeEquipment()};let allowed=true;
+ const ui=setup(S,()=>allowed);
+ ui.petDetail('dog:0');const n=ui.menu.node.children;allowed=false;n[5].click();
+ assert.equal(S.coins,150);assert.deepEqual(S.pets.owned,[]);
+ allowed=true;n[5].click();assert.equal(S.coins,103);assert.equal(S.pets.owned.length,1);
+ ui.collarStore();const collar=ui.menu.node.children;collar[3].children[2].click();allowed=false;collar[5].click();
+ assert.equal(S.coins,103);assert.equal(S.pets.collars.length,0);
 });
