@@ -1,7 +1,7 @@
 // Grade 3 practice bank (Finnish UI). Each entry has one unequivocal
 // answer; the first internal choice is the answer before shuffle.
 const entry=(id,question,answer,wrong1,wrong2)=>Object.freeze({id,question,choices:Object.freeze([answer,wrong1,wrong2])});
-export const SUBJECTS=Object.freeze([{id:'math',label:'Matematiikka'},{id:'geography',label:'Maantieto'},{id:'english',label:'Englanti'}].map(Object.freeze));
+export const SUBJECTS=Object.freeze([{id:'math',label:'Matematiikka'},{id:'geography',label:'Maantieto'},{id:'biology',label:'Biologia'},{id:'english',label:'Englanti'}].map(Object.freeze));
 const math=[];
 const m=(id,question,a,b,c,format=String)=>math.push(entry('math-'+id,question,...[a,b,c].map(n=>format(n))));
 for(let i=0;i<24;i++){
@@ -221,7 +221,74 @@ const nums=rows(`1|one|two|three
 40|forty|fourteen|four
 50|fifty|fifteen|five`);
 const english=[...vocab.map(([id,word,a,b,c])=>entry('eng-vocab-'+id,'Mikä on englanniksi ”'+word+'”?',a,b,c)),...grammar.map(([id,q,a,b,c])=>entry('eng-grammar-'+id,q,a,b,c)),...nums.map(([n,a,b,c])=>entry('eng-number-'+n,'Miten lukusana '+n+' kirjoitetaan englanniksi?',a,b,c))];
-export const QUESTION_BANKS=Object.freeze({math:Object.freeze(math),geography:Object.freeze(geography),english:Object.freeze(english)});
+const biology=`kidukset|Millä kala hengittää?|kiduksilla|keuhkoilla|evillä
+hyonteisjalat|Montako jalkaa hyönteisellä on?|kuusi|kahdeksan|neljä
+hamahakki|Montako jalkaa hämähäkillä on?|kahdeksan|kuusi|kymmenen
+lintupeite|Mikä peittää linnun ihoa?|höyhenet|suomut|karvat
+kalapeite|Mikä peittää useimpien kalojen ihoa?|suomut|höyhenet|karvat
+nisakkaanpoikanen|Mitä nisäkkään poikanen syö ensimmäiseksi?|emon maitoa|ruohoa|siemeniä
+perhonen|Mikä perhosen toukasta kehittyy ennen aikuista perhosta?|kotelo|muna|nuijapää
+nuijapaa|Minkä eläimen poikanen nuijapää on?|sammakon|kalan|linnun
+juuret|Millä kasvin osalla kasvi ottaa vettä maasta?|juurilla|kukilla|siemenillä
+lehdet|Missä kasvin osassa yhteyttäminen pääosin tapahtuu?|lehdissä|juurissa|siemenissä
+yhteyttaminen|Mistä kasvi saa energiaa yhteyttämiseen?|auringon valosta|kuun valosta|mullan hajusta
+happi|Mitä kaasua kasvit tuottavat yhteyttäessään?|happea|heliumia|vetyä
+hiilidioksidi|Mitä kaasua kasvit ottavat ilmasta yhteyttämiseen?|hiilidioksidia|heliumia|vetyä
+siemen|Mistä uusi koivu voi kasvaa?|siemenestä|kivestä|itiöstä
+kuusi|Mikä näistä puista on havupuu?|kuusi|koivu|haapa
+koivu|Mikä näistä puista on lehtipuu?|koivu|mänty|kuusi
+lehtikuusi|Mikä havupuu pudottaa neulasensa syksyllä?|lehtikuusi|mänty|kataja
+manty|Mikä puu kasvattaa käpyjä ja pitkiä neulasia pareittain?|mänty|vaahtera|pihlaja
+valkorunko|Minkä puun runko on valkoinen ja tuohinen?|koivun|männyn|kuusen
+pihlaja|Minkä puun marjat ovat punaisissa tertuissa?|pihlajan|koivun|kuusen
+terho|Minkä puun hedelmä terho on?|tammen|koivun|haavan
+mustikka|Minkä värinen kypsä mustikka on?|sininen|keltainen|valkoinen
+puolukka|Mikä näistä on punainen metsämarja?|puolukka|mustikka|juolukka
+suomarja|Mikä oranssi marja kasvaa suolla?|hilla|mustikka|vadelma
+kielo|Mikä on Suomen kansalliskukka?|kielo|voikukka|ruusu
+karhu|Mikä on Suomen kansalliseläin?|karhu|hirvi|susi
+joutsen|Mikä on Suomen kansallislintu?|laulujoutsen|varis|kurki
+kansalliskala|Mikä on Suomen kansalliskala?|ahven|hauki|lohi
+kansallispuu|Mikä on Suomen kansallispuu?|rauduskoivu|kuusi|tammi
+karhutalvi|Miten karhu viettää talven?|talviunessa|muuttaa etelään|ui meressä
+siilitalvi|Miten siili viettää talven?|horroksessa|muuttaa etelään|pesii puussa
+orava|Miten orava valmistautuu talveen?|kerää ruokavarastoja|muuttaa etelään|kaivautuu pohjamutaan
+muuttolintu|Mikä näistä on muuttolintu?|pääskynen|talitiainen|harakka
+paikkalintu|Mikä näistä linnuista viettää talvenkin Suomessa?|talitiainen|haarapääsky|käki
+janis|Minkä väriseksi metsäjäniksen turkki vaihtuu talveksi?|valkoiseksi|vihreäksi|siniseksi
+hirvi|Mikä on Suomen suurin hirvieläin?|hirvi|metsäkauris|poro
+kasvinsyoja|Mikä näistä eläimistä on kasvinsyöjä?|hirvi|susi|ilves
+petoelain|Mikä näistä eläimistä on peto?|ilves|jänis|hirvi
+sekasyoja|Mikä näistä eläimistä syö sekä kasveja että lihaa?|karhu|hirvi|jänis
+saukko|Mikä näistä nisäkkäistä on taitava uimari?|saukko|orava|siili
+lepakko|Mikä nisäkäs osaa lentää?|lepakko|orava|siili
+pollo|Milloin useimmat pöllöt saalistavat?|yöllä|keskipäivällä|vain sateella
+tikka|Mikä lintu hakkaa puuta nokallaan?|tikka|pääskynen|lokki
+kaki|Mikä lintu munii muiden lintujen pesiin?|käki|varis|talitiainen
+kyy|Mikä käärme on Suomessa myrkyllinen?|kyy|rantakäärme|vaskitsa
+matelija|Mikä näistä on matelija?|sisilisko|sammakko|ahven
+sammakkoelain|Mikä näistä on sammakkoeläin?|rupikonna|sisilisko|kyy
+mehilainen|Mitä mehiläinen kerää kukista?|mettä|multaa|kiviä
+polytys|Mikä kuljettaa siitepölyä kukasta toiseen?|kimalainen|kastemato|etana
+kastemato|Missä kastemato elää?|maassa|puun latvassa|meren pinnalla
+muurahaiset|Mikä eläin rakentaa keon neulasista?|muurahainen|mehiläinen|perhonen
+sieni|Mikä näistä on sieni?|kantarelli|sammal|saniainen
+karpassieni|Mikä näistä sienistä on myrkyllinen?|punakärpässieni|kantarelli|herkkutatti
+sammal|Mikä kasvi peittää metsän pohjaa pehmeänä mattona?|sammal|voikukka|vehnä
+sydan|Mikä elin pumppaa verta?|sydän|vatsa|keuhkot
+keuhkot|Millä elimillä ihminen hengittää?|keuhkoilla|munuaisilla|vatsalla
+aivot|Mikä elin ohjaa ajattelua ja liikkeitä?|aivot|sydän|maksa
+luuranko|Mikä tukee ihmisen kehoa sisältä?|luuranko|iho|hiukset
+aistit|Millä aistilla haju havaitaan?|hajuaistilla|kuuloaistilla|näköaistilla
+kuulo|Millä elimellä ihminen kuulee?|korvalla|silmällä|nenällä
+maitohampaat|Miksi lapsen ensimmäisiä hampaita kutsutaan?|maitohampaiksi|viisaudenhampaiksi|rautahampaiksi
+varsa|Miksi hevosen poikasta kutsutaan?|varsaksi|vasikaksi|karitsaksi
+vasikka|Miksi lehmän poikasta kutsutaan?|vasikaksi|varsaksi|kiliksi
+karitsa|Miksi lampaan poikasta kutsutaan?|karitsaksi|porsaaksi|varsaksi
+hevosenruoka|Mitä hevonen luonnostaan syö eniten?|heinää|lihaa|kalaa
+kavio|Mikä hevosella on jalan päässä?|kavio|räpylä|tassu
+ravintoketju|Mistä ravintoketju tavallisesti alkaa?|kasvista|pedosta|haaskansyöjästä`.split('\n').map(line=>{const [id,...rest]=line.split('|');return entry('bio-'+id,...rest);});
+export const QUESTION_BANKS=Object.freeze({math:Object.freeze(math),geography:Object.freeze(geography),biology:Object.freeze(biology),english:Object.freeze(english)});
 function shuffle(source,random){
  const items=[...source];
  for(let i=items.length-1;i>0;i--){const j=Math.floor(random()*(i+1));[items[i],items[j]]=[items[j],items[i]];}

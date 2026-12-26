@@ -12,7 +12,7 @@ import { createParkedCars } from './parked-cars.js';
 import { mallInteraction } from './saari-mall.js';
 import { schoolInteraction } from './school.js';
 import { SUBJECTS, drawHomework } from './homework-questions.mjs';
-import { normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from './homework-state.mjs';
+import { dailySubjects, normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from './homework-state.mjs';
 import { saariLabelSize } from './poi-label.mjs';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
@@ -1440,7 +1440,7 @@ function homeworkMenu(){
     title: '📚 Päivän läksyt · 3. luokka',
     sub: homeworkProgress(S.homework)===3?'Kaikki päivän läksyt tehty!':homeworkDue()?'🔒 Tee yksi 20 kysymyksen aine, niin muut tehtävät, ostokset ja huolto avautuvat.':'Seuraava velvoite tasatunnilla. Voit tehdä loput jo nyt.',
     items:[
-      ...SUBJECTS.map(sub=>{
+      ...SUBJECTS.filter(sub=>dailySubjects(S.homework).includes(sub.id)).map(sub=>{
         const progress=S.homework.subjects[sub.id]?.index||0;
         return {label:sub.label+' · '+progress+'/20',note:progress===20?'✓ Tehty tänään':school?'Oikein +2 €, väärin −1 €':'Valitse pulpetti koulun luokassa',disabled:!school||progress===20,run:()=>homeworkQuiz(sub.id)};
       }),
@@ -2232,7 +2232,7 @@ function openMainMenu() {
     title: 'Pelivalikko',
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
-      { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Käy koulussa ennen muita tehtäviä':'3. luokka · matematiikka, maantieto, englanti',run:homeworkMenu },
+      { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Käy koulussa ennen muita tehtäviä':'3. luokka · päivän kolme ainetta',run:homeworkMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       ...accountItems(),

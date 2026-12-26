@@ -10,6 +10,7 @@ function part(g,color,x,y,z,w,h,d,geo=ball){
 }
 const block=(...args)=>part(...args,cube);
 const dark=0x251d21, cream=0xffdfaa, wood=0x71442d, frame=0x214942;
+const MONKEY=.55;                                      // karkulaisen koko: selvästi ratsastajaa pienempi
 function animal(kind){
   const g=new T.Group(), fur=[wood,0xcd3632,0xee8b2f,0x684333,0x243546,0xfff6dc][kind];
   const monkey=kind===0,bird=kind===1||kind===4,panda=kind===5;
@@ -82,7 +83,7 @@ function exhibit(scene,world,label,[x,n,name],kind){
     block(gate,0xffcc4a,-1.85,1.4,.12,.23,.22,.15);
   }
   const resident=animal(kind).g;g.add(resident);
-  resident.scale.setScalar([1.13,1.04,1.61,1.85,1.26,1.61][kind]);
+  resident.scale.setScalar([.72,1.04,1.61,1.85,1.26,1.61][kind]);
   resident.position.y=.09;
   if(kind===1)block(g,wood,0,.53,0,3,1,.48);
   return {x,n,y,name,draw(p,t,done){
@@ -102,8 +103,8 @@ export function createZoo(scene,world,visit,state,label){
   world.flora.free=(x,n,r=0)=>free(x,n,r)&&(x> -3400||x< -3900||
     !houses.some(([a,b])=>Math.abs(x-a)<6+r&&Math.abs(n-b)<6+r));
   const runners=routes.map(([x,n],id)=>{
-    const {g,run}=animal(0);scene.add(g);g.visible=false;
-    const marker=label('Karkulainen');marker.scale.set(3.6,.79,1);marker.position.y=1.84;g.add(marker);
+    const {g,run}=animal(0);g.scale.setScalar(MONKEY);scene.add(g);g.visible=false;
+    const marker=label('Karkulainen');marker.scale.set(3.6/MONKEY,.79/MONKEY,1);marker.position.y=1.35/MONKEY;g.add(marker);
     return {x,n,id,g,run};
   });
   const pack=animal(0).g;pack.scale.setScalar(.36);pack.rotation.y=Math.PI;
@@ -155,7 +156,7 @@ export function createZoo(scene,world,visit,state,label){
         r.g.visible=quest.free(r.id)&&distance(p,r)<95;
         if(!r.g.visible)continue;
         const t=phase*29;
-        r.g.position.set(r.x,Math.max(world.heightAt(r.x,r.n),world.roadHeightAt(r.x,r.n))+.06+.105*Math.abs(Math.sin(t)),-r.n);
+        r.g.position.set(r.x,Math.max(world.heightAt(r.x,r.n),world.roadHeightAt(r.x,r.n))+.04+.075*Math.abs(Math.sin(t)),-r.n);
         r.g.rotation.y=Math.cos(phase)>0?Math.PI/2:-Math.PI/2;
         r.run(t);
       }

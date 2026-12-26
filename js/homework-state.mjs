@@ -1,8 +1,10 @@
-// Local game progress: three grade-3 subjects per Helsinki calendar day.
+// Local game progress: each Helsinki calendar day offers three of the four
+// grade-3 subjects, with new questions. The one left out rotates daily.
 // A new obligation starts on the first visit and then on the next whole
 // hour after the current obligation is met. Unfinished obligations never
 // stack up while the player is away; completed subjects can be prepaid.
-export const HOMEWORK_SUBJECT_IDS = ['math','geography','english'];
+export const HOMEWORK_SUBJECT_IDS = ['math','geography','biology','english'];
+export const SUBJECTS_PER_DAY = 3;
 export const QUESTIONS_PER_SUBJECT = 20;
 const calendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Europe/Helsinki', year:'numeric', month:'2-digit', day:'2-digit',
@@ -10,6 +12,14 @@ const calendar = new Intl.DateTimeFormat('en-CA', {
 export function homeworkClock(now = Date.now()) {
   const d = new Date(now), parts = Object.fromEntries(calendar.formatToParts(d).map(p=>[p.type,p.value]));
   return {day:parts.year+'-'+parts.month+'-'+parts.day,hour:Math.floor(d.getTime()/3600000)};
+}
+// Today's choices. A subject already begun always stays available.
+export function dailySubjects(state) {
+  const dayNumber=Math.round(Date.parse(state.day+'T00:00:00Z')/86400000);
+  const skipped=HOMEWORK_SUBJECT_IDS[(dayNumber+1)%HOMEWORK_SUBJECT_IDS.length];
+  const begun=id=>!!state.subjects?.[id];
+  const out=begun(skipped)?HOMEWORK_SUBJECT_IDS.findLast(id=>!begun(id)):skipped;
+  return HOMEWORK_SUBJECT_IDS.filter(id=>id!==out);
 }
 const validQuestion = q => q && typeof q.id==='string' && typeof q.question==='string' &&
   Array.isArray(q.choices) && q.choices.length===3 && q.choices.every(c=>typeof c==='string') &&
@@ -50,7 +60,7 @@ export function advanceHomework(state,now=Date.now()){
 export const homeworkLocked = state => homeworkProgress(state)<state.due;
 export function beginHomework(state,subject,draw,now=Date.now()){
   advanceHomework(state,now);
-  if(!HOMEWORK_SUBJECT_IDS.includes(subject))return null;
+  if(!dailySubjects(state).includes(subject))return null;
   if(!state.subjects[subject]){
     const questions=draw(subject);
     if(!Array.isArray(questions)||questions.length!==QUESTIONS_PER_SUBJECT||!questions.every(validQuestion)||

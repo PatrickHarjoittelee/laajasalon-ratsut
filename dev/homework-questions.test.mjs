@@ -3,8 +3,8 @@ import test from 'node:test';
 import { SUBJECTS, QUESTION_BANKS, drawHomework } from '../js/homework-questions.mjs';
 const rng=seed=>()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return(seed>>>0)/2**32;};
 test('grade 3 bank has distinct questions and exactly one answer per three choices',()=>{
- assert.deepEqual(SUBJECTS.map(s=>s.id),['math','geography','english']);
- const sizes={math:100,geography:60,english:80};const all=new Set();
+ assert.deepEqual(SUBJECTS.map(s=>s.id),['math','geography','biology','english']);
+ const sizes={math:100,geography:60,biology:60,english:80};const all=new Set();
  for(const {id} of SUBJECTS){const bank=QUESTION_BANKS[id];assert.ok(bank.length>sizes[id]);const stems=new Set();
   for(const q of bank){assert.ok(q.id&&q.question&&!all.has(q.id)&&!stems.has(q.question));all.add(q.id);stems.add(q.question);assert.equal(q.choices.length,3);assert.equal(new Set(q.choices).size,3);assert.ok(q.choices.every(c=>typeof c==='string'&&c.trim()));}
  }

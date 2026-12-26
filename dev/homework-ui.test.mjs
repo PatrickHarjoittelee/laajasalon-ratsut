@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from '../js/homework-state.mjs';
+import { dailySubjects, normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from '../js/homework-state.mjs';
 import { SUBJECTS, drawHomework } from '../js/homework-questions.mjs';
 import { kioskWaterOption,parkCareOptions } from '../js/kiosk-care.mjs';
 const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
@@ -20,7 +20,7 @@ const world={schools:[school],schoolAt:(x,n)=>school.contains(x,n)?school:null,f
 const schoolInteraction=(m,p,f)=>m.contains(p.x,p.n)?f?.seat?{type:'stand',label:'Nouse'}:{type:'desk',desk:m.desks[0],label:'Pulpetti'}:
   f?.tiedSchool===m.id?{type:'untie',label:'Irrota'}:f?{type:'tie',label:'Kiinnitä'}:{type:'guide',label:'Alas'};
 function harness(s){
-  const init=new Function('S','world','schoolInteraction','document','SUBJECTS','drawHomework','normalizeHomework','advanceHomework','homeworkLocked','homeworkProgress','beginHomework','answerHomework','kioskWaterOption','parkCareOptions',`
+  const init=new Function('S','world','schoolInteraction','document','SUBJECTS','dailySubjects','drawHomework','normalizeHomework','advanceHomework','homeworkLocked','homeworkProgress','beginHomework','answerHomework','kioskWaterOption','parkCareOptions',`
     let foot={x:1,n:1,h:0},player={x:1,n:1,h:0},started=true,loadingArea=false,menuBuild=null,big={open:false};
     let roofRide=null,cameraJump=false,camOffYaw=0;let saves=0;
     const messages=[];
@@ -40,7 +40,7 @@ function harness(s){
     return {get foot(){return foot},player,schoolAction,homeworkMenu,homeworkGuard,pay,stableMenu,snackItems,guardCare,
       travelToSchool,menu:()=>menuBuild?.(),closeMenu,get saves(){return saves},messages};
   `);
-  return init(s,world,schoolInteraction,document,SUBJECTS,drawHomework,normalizeHomework,advanceHomework,homeworkLocked,homeworkProgress,beginHomework,answerHomework,kioskWaterOption,parkCareOptions);
+  return init(s,world,schoolInteraction,document,SUBJECTS,dailySubjects,drawHomework,normalizeHomework,advanceHomework,homeworkLocked,homeworkProgress,beginHomework,answerHomework,kioskWaterOption,parkCareOptions);
 }
 const state=()=>({homework:normalizeHomework(null),coins:12,stats:{food:30,water:20,clean:20,energy:40,mood:50}});
 test('actual school menu requires a desk, ties and unties at correct school, records only one answer per button and unlocks after 20',()=>{
@@ -49,7 +49,7 @@ test('actual school menu requires a desk, ties and unties at correct school, rec
   app.closeMenu();app.schoolAction().run();assert.equal(app.foot.tiedSchool,'a');
   Object.assign(app.player,{x:13,n:1});app.schoolAction().run();
   assert.ok(app.foot.seat?.school==='a');assert.ok(app.menu().items.slice(0,3).every(i=>!i.disabled));
-  app.menu().items[0].run();const id=SUBJECTS[0].id,a=s.homework.subjects[id];
+  app.menu().items[0].run();const id=dailySubjects(s.homework)[0],a=s.homework.subjects[id];
   const first=app.menu().items[a.questions[0].correct].run;
   first();first();assert.equal(a.index,1);assert.equal(s.coins,14);
   // A stale clicked button safely exits to subject selection.
