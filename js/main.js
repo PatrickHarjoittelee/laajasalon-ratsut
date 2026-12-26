@@ -25,7 +25,9 @@ import { planWestServices, parkCareLocations, parkCareSpot } from './west-servic
 import { makeAlepaSign, makeParkCareStop, makeServiceSign } from './landmark-models.js';
 import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
-import { stepLimit, trackedGroundPose } from './hoof-ground.mjs';
+import { stepLimit, trackedGroundPose, ridingSupport } from './hoof-ground.mjs';
+import { TACK_CATALOG, PET_TYPES, PETS, COLLARS, petProduct, normalizeEquipment, ownsTack, ownsCollar, selectTack, buyTack, petCost, buyPet, choosePetAtHome, buyCollar, selectCollar, collarOf, followPet } from './pet-state.mjs';
+import { createPetModel } from './pet-models.mjs';
 import { createGameAudio, soundSettings, hoofContacts, seaDistance } from './game-audio.mjs';
 import { regions, district, localScale, regionLoader, approachLoader, buildingBatches } from './regions.mjs';
 import { chooseRegions, readBase, readPack, shadeMap } from './region-ui.js';
@@ -66,6 +68,7 @@ const wardrobe = normalizeWardrobe(S.rider, S.riderOwned);
 S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
+Object.assign(S,normalizeEquipment(S.tack,S.pets));
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
 S.steeringSide = normalizeSteeringSide(S.steeringSide);
@@ -1268,6 +1271,7 @@ function saariAction() {
     } else if (action.type === 'untie' && foot?.tiedSaari) {
       foot.tiedSaari=false; setLeading(true,'Hevonen irrotettu. Voit taluttaa sen tai nousta satulaan.');
     } else if (action.type === 'equipment') riderShop('Ratsastustarvikkeet · Saari',false);
+    else if (action.type === 'pets') petStore();
     else if (action.type === 'food') openMenu(() => ({
       title: '🛒 '+action.shop.name+' · Saari',
       sub: 'Herkkuja, porkkanoita ja vettä. Sama pelikassa kuin kioskeilla.',
@@ -1402,6 +1406,8 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '') {
       // The small face and hair details are legible in the wardrobe preview.
       prev.cam.position.set(hairPreview ? 1.45 : .8, focus + .18, rear ? -1.18 : 1.66);
       prev.cam.lookAt(0, focus - (hairPreview ? .12 : .035), .04);
+    } else if (['shirtStyle','shirt','shirtPattern'].includes(inspect)) {
+      prev.cam.position.set(.9, focus-.15, 1.65); prev.cam.lookAt(0, focus-.29, .06);
     } else {
       prev.cam.position.set(3.35, focus + 0.15, 2.85);
       prev.cam.lookAt(0, focus - 0.42, 0.16);
@@ -1631,8 +1637,162 @@ function riderShop(title='Kauppakeskus Saari', snacks=true) {
     title: '🛍️ '+title,
     sub: 'Sovita vaatteita, varusteita ja hiustyylejä. Maksa pelissä ansaituilla kolikoilla.',
     node: ed.node,
-    items: [...(snacks ? snackItems() : []), { label: 'Poistu kaupasta', run: closeMenu }],
+    items: [{ label: '🐴 Satulahuovat, loimet ja satulalaukut', run: () => tackMenu(true) }, ...(!world.saariMall?[{label:'🐾 Lemmikkikauppa',run:petStore}]:[]), ...(snacks ? snackItems() : []), { label: 'Poistu kaupasta', run: closeMenu }],
   }));
+}
+
+// ---------- Hevosen varusteet ja lemmikit (sama pelikassa) ----------
+const atPetHome = () => !!(S.home && homestead && (homestead.inHouse(player.x,player.n,0) || Math.hypot(player.x-homestead.houseFront.x,player.n-homestead.houseFront.n)<5));
+function atPetStore(){
+  if(!world?.saariMall)return !!nearest?.shop;
+  return mallInteraction(world.saariMall,player,foot)?.type==='pets';
+}
+function atTackStore(){
+  if(!world?.saariMall)return !!nearest?.shop;
+  return mallInteraction(world.saariMall,player,foot)?.type==='equipment';
+}
+function petResult(result,success){
+  if(result==='ok'){horse?.setTack?.(S.tack,!foot);save();refreshHud();toast(success);return true;}
+  if(result==='short')toast('Ei tarpeeksi pelieuroja 🪙');
+  else if(result==='pet')toast('Jätä mukana oleva lemmikki ensin kotiin.');
+  else if(result==='home')toast('Vie lemmikki oman kodin luo.');
+  else if(result==='owned')toast('Omistat tämän jo.');
+  else toast('Valinta ei ole käytettävissä.');
+  return false;
+}
+function tackMenu(shop=false){
+  openMenu(()=>({title:shop?'Hevosen varustekauppa':'Hevosen omat varusteet',sub:`Satulahuopa, loimi ja lemmikkilaukku · ${Math.floor(S.coins)} 🪙`,items:[
+    ...Object.entries(TACK_CATALOG).map(([key,g])=>({label:g.label,run:()=>tackOptions(key,shop)})),
+    {label:'← Takaisin',run:()=>shop?riderShop('Ratsastustarvikkeet · Saari',false):openMainMenu()},
+  ]}));
+}
+function tackOptions(key,shop){
+  const g=TACK_CATALOG[key];if(!g)return;
+  openMenu(()=>({title:g.label,sub:key==='blanket'?'Loimi näkyy vain, kun ratsastaja on poistunut satulasta.':key==='saddlebag'?'Lemmikki kulkee takalaukussa ratsastaessa.':'Valitse hevosen satulahuopa.',items:[
+    ...g.options.filter(o=>shop||ownsTack(S.tack,key,o.id)).map(o=>{
+      const owned=ownsTack(S.tack,key,o.id),selected=key==='saddlebag'?S.tack.saddlebag===(o.id==='bag'):S.tack[key]===o.id;
+      return {label:(selected?'✓ ':'')+o.label,note:owned?'Omistettu':undefined,cost:owned?0:o.cost,run:()=>{
+        if(!owned&&(!shop||!atTackStore()))return toast('Osta varuste Saaren ratsastusliikkeestä.');
+        petResult(owned?selectTack(S,key,o.id):buyTack(S,key,o.id),o.label+' valittu.');
+      }};
+    }),{label:'← Varusteet',run:()=>tackMenu(shop)},
+  ]}));
+}
+function petStore(){
+  if(!atPetStore())return toast('Lemmikkikauppa on Saaren sisällä. Kulje sisään jalan.');
+  openMenu(()=>({title:'🐾 Lemmikkikauppa · Saari',sub:`Valitse uusi kaveri tai juhlapanta · ${Math.floor(S.coins)} 🪙`,items:[
+    ...Object.entries(PET_TYPES).map(([kind,t])=>({label:t.emoji+' '+t.name,note:'Kolme vaihtoehtoa',run:()=>petSpecies(kind)})),
+    {label:'🎀 Lemmikkien juhlapannat',run:()=>collarStore()},
+    {label:'Omat lemmikit',run:()=>petMenu()}, {label:'Poistu kaupasta',run:closeMenu},
+  ]}));
+}
+function petSpecies(kind){
+  openMenu(()=>({title:PET_TYPES[kind].name+' · valitse lemmikki',sub:'Esikatsele eläintä. Satulalaukku sisältyy hintaan, jos et vielä omista sitä.',items:[
+    ...PETS.filter(p=>p.kind===kind).map(p=>({label:p.emoji+' '+p.name,note:S.pets.owned.includes(p.id)?'Omistettu':'Esikatsele',cost:S.pets.owned.includes(p.id)?0:petCost(S,p.id),run:()=>petDetail(p.id)})),
+    {label:'← Lemmikkikauppa',run:petStore},
+  ]}));
+}
+let petPreview=null;
+function petPreviewNode(p,collar=0){
+  const cv=document.createElement('canvas');cv.className='rider-preview';cv.width=320;cv.height=200;cv.style.cssText='width:100%;max-height:200px;object-fit:contain;border-radius:12px;background:#d3e2d5';
+  if(!petPreview){
+    const sc=new THREE.Scene();sc.background=new THREE.Color('#d3e2d5');sc.add(new THREE.HemisphereLight('#ffffff','#7c876f',1.8));
+    const light=new THREE.DirectionalLight('#fff4da',2.2);light.position.set(3,5,4);sc.add(light);
+    const cam=new THREE.PerspectiveCamera(34,1.6,.1,20),rt=new THREE.WebGLRenderTarget(320,200,{samples:4});rt.texture.colorSpace=THREE.SRGBColorSpace;
+    petPreview={sc,cam,rt,buf:new Uint8Array(320*200*4),model:null};
+  }
+  const q=petPreview;if(q.model){q.sc.remove(q.model.group);q.model.dispose();}
+  q.model=createPetModel(p.kind,p.variant,collar);q.sc.add(q.model.group);q.model.update(0,false);
+  const box=new THREE.Box3().setFromObject(q.model.group),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());
+  const d=Math.max(1.25,Math.max(size.x,size.y,size.z)*2.65);q.cam.position.copy(center).add(new THREE.Vector3(d*.74,d*.28,d*.81));q.cam.lookAt(center);
+  renderer.setRenderTarget(q.rt);renderer.render(q.sc,q.cam);renderer.setRenderTarget(null);renderer.readRenderTargetPixels(q.rt,0,0,320,200,q.buf);
+  const ctx=cv.getContext('2d'),img=ctx.createImageData(320,200);for(let y=0;y<200;y++)img.data.set(q.buf.subarray((199-y)*1280,(200-y)*1280),y*1280);ctx.putImageData(img,0,0);
+  return cv;
+}
+function petDetail(id){
+  const p=petProduct(id);if(!p)return;const owned=S.pets.owned.includes(id),node=petPreviewNode(p,collarOf(S.pets,id));
+  openMenu(()=>({title:p.emoji+' '+p.name,sub:owned?'Omistamasi lemmikki':`Lemmikki ${p.cost} pelieuroa${petCost(S,id)>p.cost?' + satulalaukku 22 pelieuroa':''}`,node,items:[
+    ...(!owned?[{label:'Osta ja ota mukaan',cost:petCost(S,id),run:()=>{
+      if(!atPetStore())return toast('Osta lemmikki lemmikkikaupasta.');
+      if(petResult(buyPet(S,id),p.name+' tulee mukaasi!'))petStore();
+    }}]:[]),{label:'← Takaisin',run:()=>petSpecies(p.kind)},
+  ]}));
+}
+function collarStore(){
+  openMenu(()=>({title:'🎀 Juhlapannat',sub:`Sopivat kaikille lemmikeille · ${Math.floor(S.coins)} 🪙`,items:[
+    ...COLLARS.filter(c=>c.cost).map(c=>({label:c.label,note:ownsCollar(S.pets,c.id)?'Omistettu':'Juhlapanta',cost:ownsCollar(S.pets,c.id)?0:c.cost,run:()=>{
+      if(!atPetStore())return toast('Osta panta lemmikkikaupasta.');
+      if(ownsCollar(S.pets,c.id)&&S.pets.active)petResult(selectCollar(S,S.pets.active,c.id),c.label+' valittu.');
+      else petResult(buyCollar(S,c.id),c.label+' ostettu.');
+    }})),{label:'← Lemmikkikauppa',run:petStore},
+  ]}));
+}
+function petCollarMenu(id){
+  const p=petProduct(id);if(!p)return;
+  openMenu(()=>({title:p.name+' · pannat',sub:'Vaihda omistamasi juhlapanta.',items:[
+    ...COLLARS.filter(c=>ownsCollar(S.pets,c.id)).map(c=>({label:(String(collarOf(S.pets,id))===c.id?'✓ ':'')+c.label,run:()=>petResult(selectCollar(S,id,c.id),c.label+' valittu.')})),
+    {label:'← Omat lemmikit',run:petMenu},
+  ]}));
+}
+function petMenu(){
+  openMenu(()=>({title:'🐾 Omat lemmikit',sub:S.pets.active?`${petProduct(S.pets.active).name} · ${foot?'Hihnassa':'Satulalaukussa'}`:'Lemmikit odottavat kotona tai voit ostaa ensimmäisen Saaren lemmikkikaupasta.',items:[
+    ...(S.pets.active?[{label:'🏠 Jätä lemmikki kotiin',note:atPetHome()?'Jää odottamaan kotiin':'Mene ensin oman kodin luo',disabled:!atPetHome(),run:()=>petResult(choosePetAtHome(S,null,atPetHome()),'Lemmikki jäi kotiin.')}]:[]),
+    ...S.pets.owned.flatMap(id=>{const p=petProduct(id);return [
+      ...(S.pets.active!==id?[{label:p.emoji+' '+p.name+' · Ota mukaan',note:atPetHome()?'Odottaa kotona':'Hae kotoa',disabled:!atPetHome(),run:()=>petResult(choosePetAtHome(S,id,atPetHome()),p.name+' tulee mukaasi!')}]:[]),
+      {label:'🎀 '+p.name+' · Pannat',run:()=>petCollarMenu(id)}];}),
+    ...(atPetStore()?[{label:'🛍️ Lemmikkikauppa',run:petStore}]:[]),
+    ...pois.filter(p=>p.shop).slice(0,1).map(p=>({label:'🛍️ Pikamatka: Kauppakeskus Saari',note:'Lemmikkikauppa on sisällä',cost:TRAVEL_COST,run:()=>teleport(p.x,p.n,p.name,true)})),
+    {label:'← Pelivalikko',run:openMainMenu},
+  ]}));
+}
+
+// Model and leash remain local to the player. The bag anchor comes from the
+// animated horse body, not the camera or an unanimated world offset.
+let activePetModel=null, activePetKey='', petWalker=null, petRope=null;
+const petAnchor=new THREE.Vector3(),petHand=new THREE.Vector3(),petRing=new THREE.Vector3();
+const homePetModels=new Map();
+function removePetModel(m){scene.remove(m.group);m.dispose();}
+function updateCompanion(dt){
+  const id=S.pets.active,p=petProduct(id),key=p?`${id}/${collarOf(S.pets,id)}`:'';
+  if(key!==activePetKey){
+    if(activePetModel)removePetModel(activePetModel);
+    activePetModel=p?createPetModel(p.kind,p.variant,collarOf(S.pets,id)):null;activePetKey=key;petWalker=null;
+    if(activePetModel)scene.add(activePetModel.group);
+  }
+  if(petRope)petRope.mesh.visible=false;
+  if(activePetModel){
+    const m=activePetModel,g=m.group;g.visible=true;
+    if(!foot){
+      petWalker=null;m.setCarried(true);
+      const anchor=horse?.petAnchor?.(petAnchor);
+      if(anchor){const scale=Math.min(.38,(horse.group.scale.x||1)*.31);g.scale.set(scale,scale*1.25,scale);g.position.copy(anchor);g.rotation.y=horse.group.rotation.y;m.update(dt,false);}
+      else g.visible=false;
+    }else{
+      m.setCarried(false);g.scale.setScalar(1);
+      const open=(x,n)=>world.walkable(x,n,.18)&&!world.inWater(x,n,stepLimit(player));
+      petWalker=followPet(petWalker,player,dt,open);
+      if(petWalker){
+        g.position.set(petWalker.x,ridingSupport(world,petWalker.x,petWalker.n,stepLimit(player)),-petWalker.n);g.rotation.y=petWalker.h;m.update(dt,petWalker.v);
+        if(!petRope){petRope=createReins({color:'#a64b37',half:.012,tall:.012,sag:2});petRope.mesh.name='Lemmikin hihna';petRope.mesh.frustumCulled=false;scene.add(petRope.mesh);}
+        petRope.mesh.visible=true;g.updateWorldMatrix(true,true);m.leashAnchor.getWorldPosition(petRing);
+        const hand=foot.figure.petHand?.(petHand)||foot.figure.leadHand(petHand);petRope.update(0,hand,petRing);
+      }else g.visible=false;
+    }
+  }
+  // Pets left at home remain in saved ownership. Show up to three in the
+  // house when visiting, and keep the full roster accessible in the menu.
+  const visiting=!!(homestead&&foot&&homeDoor()==='out');
+  const guests=visiting?S.pets.owned.filter(v=>v!==id).slice(0,3):[];
+  for(const [k,m] of homePetModels)if(!guests.some(g=>k===`${g}/${collarOf(S.pets,g)}`)){removePetModel(m);homePetModels.delete(k);}
+  const reservedHomeSpots=[];
+  guests.forEach((v,i)=>{
+    const p=petProduct(v),k=`${v}/${collarOf(S.pets,v)}`;let m=homePetModels.get(k);
+    if(!m){m=createPetModel(p.kind,p.variant,collarOf(S.pets,v));homePetModels.set(k,m);scene.add(m.group);}
+    const q=homestead.inside,offsets=[[1.35,1.2],[-1.35,1.2],[1.45,2.1],[-1.45,2.1],[.8,2.6],[-.8,2.6]];
+    const spot=offsets.slice(i*2).find(([a,b])=>!reservedHomeSpots.some(([x,n])=>Math.hypot(x-a,n-b)<.8)&&homestead.inHouse(q.x+a,q.n+b,.1)&&world.walkable(q.x+a,q.n+b,.18));
+    if(spot)reservedHomeSpots.push(spot);
+    m.group.visible=!!spot;if(spot){const x=q.x+spot[0],n=q.n+spot[1];m.group.position.set(x,ridingSupport(world,x,n),-n);m.group.rotation.y=Math.PI;m.update(dt,false);}
+  });
 }
 
 function refreshFullscreenButton() {
@@ -1735,6 +1895,8 @@ function openMainMenu() {
         } },
       ] : []),
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
+      { label: '🐴 Hevosen varusteet', run: () => tackMenu() },
+      { label: '🐾 Omat lemmikit', note: S.pets.active ? petProduct(S.pets.active).name : 'Lemmikkikauppa Saaren sisällä', run: petMenu },
       ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: Kauppakeskus Saari', note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
     ],
   }));
@@ -1791,7 +1953,7 @@ function rebuildHorse() {
     scene.remove(horse.group);
     horse.dispose();
   }
-  horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider });
+  horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider, tack: S.tack });
   scene.add(horse.group);
   applyQuestCharm();
   if (foot) {   // ulkonäkö vaihtui jalan ollessa
@@ -2449,6 +2611,7 @@ function loop(now) {
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
     updatePlayer(dt);
+    updateCompanion(dt);
     if(data.regional && activeAreas.size<regions.length)prefetchNearby(player.x,player.n,now);
     animals?.update(trafficDt,player,(foot?.figure || horse).group);
     if (!zooIntro && !menuBuild && !S.recovery && animals?.target(player)) {

@@ -1,10 +1,12 @@
 import { fitSaddle } from './saddle.mjs';
+import { fitBlanket, PAD_COLORS, BLANKET_COLORS } from './horse-tack.mjs';
 // Coordinates in metres, +z forward. One read-only source mesh for all saves.
 import * as T from 'three';
 import data from '../assets/lumi.mjs';
 import { parts, riderAccessories, createWalker as walkingRig, BREEDS, decodeLook, DEFAULT_LOOK } from './horse.js';
 import { riderColors } from './rider.mjs';
 import { garmentAccent } from './rider-patterns.mjs';
+import { shortSleeve, helmetHasDetail, helmetPaint, fitRiderApparel } from './rider-apparel.mjs';
 
 export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 export const material = new T.MeshLambertMaterial({ vertexColors: true });
@@ -19,6 +21,7 @@ function unpack(source) {
     palette:source.palette.map(hex => new T.Color('#'+hex)) };
 }
 const horse = fitSaddle(unpack(data.horse)), rider = unpack(data.rider);
+let blanketedHorse;
 const white = new T.Color('#fff6de');
 const clamp = x => Math.max(0, Math.min(1,x));
 // The legacy walking rig uses a 1.56x torso fit. Keep that joint fit,
@@ -58,9 +61,13 @@ export const proportions = [
   [.91,1.035,1.07], [1.12,1.025,1.035], [1.2,.96,.96], [1,1,1],
 ];
 
-export function horseSurface(B,L,coat,mane,saddle,tacked) {
+export function horseSurface(B,L,coat,mane,saddle,tacked,gear={}) {
   const base=new T.Color(coat), hair=new T.Color(mane), leather=new T.Color(saddle);
-  return geometry(horse, ({x,y,z,mat:m},p,c) => {
+  const pad=new T.Color(PAD_COLORS[gear.pad]||PAD_COLORS.none);
+  const blanket=BLANKET_COLORS[gear.blanket];
+  const src=blanket?(blanketedHorse ||= fitBlanket(horse)):horse;
+  return geometry(src, ({x,y,z,mat:m},p,c) => {
+    if (blanket && z<.55 && (m===10||m===16||m===0)) return false;
     const side=Math.abs(x), leg=y<.83 && z>-.99;
     if (m===1 || (m>=2 && m<=4) || (leg && (m===5 || m===7))) {
       c.copy(base);
@@ -107,7 +114,13 @@ export function horseSurface(B,L,coat,mane,saddle,tacked) {
         p.x*=.8+B.fore*.24; p.y-=(B.fore-1)*clamp(z-1.09)*.59;
       }
     } else if (m===10 && z<.55) c.copy(leather);
-    else if (m===8 || m===9) c.lerp(base,.22);
+    else if (m===16) c.copy(pad);
+    else if (m===18) {
+      c.set(blanket);
+      // A subtle fabric sheen with longitudinal seams and a chest binding.
+      c.multiplyScalar(.94+.05*Math.cos(z*45)*Math.cos(y*65));
+      if (Math.abs(z-.33)<.027 || Math.abs(z+.43)<.02) c.multiplyScalar(.73);
+    } else if (m===8 || m===9) c.lerp(base,.22);
     if (!tacked && ((m===10 && (z<.55 || y<1.91 || (y>2.04 && z>1.08))) || m===16 || m===0 || (m===5 && z>.9))) return false;
   },true);
 }
@@ -128,10 +141,13 @@ export function riderModel(options,walking=false) {
     if ((part===3)!==lower || (walking && part===2)) return false;
     if (m===3) c.copy(skin);
     if (m===11) c.set(colors.eyeColor);
-    if (m===13) c.set(colors.helmet);
+    if (m===13) { c.set(colors.helmet); helmetPaint(look.helmet,{x,y,z},p,c); }
     if (m===6) c.set(part===3?colors.boots:'#30232a');
     if (m===1 || m===5) clothes(c,colors.pants,look.pantsPattern,x,y,z);
-    if (m===2) clothes(c,colors.shirt,look.shirtPattern,x,y,z);
+    if (m===2) {
+      clothes(c,colors.shirt,look.shirtPattern,x,y,z);
+      if(part===2 && shortSleeve(look.shirtStyle)) c.lerp(skin,clamp((2.09-y)/.035));
+    }
     if (m===8 || m===7) c.set(colors.hairColor).multiplyScalar(m===7?.64:1);
     if (m===14 && look.faceDetail==='smile') { p.y+=Math.abs(x)*.19; p.x*=1.24; }
     if (boy && y>2.24 && y<2.435) p.x*=1+.105*clamp((2.435-y)*7);
@@ -139,6 +155,10 @@ export function riderModel(options,walking=false) {
   });
   const upper=new T.Mesh(geometryFor(false),material);
   upper.castShadow=true; group.add(upper);
+  if(shortSleeve(look.shirtStyle)||helmetHasDetail(look.helmet)) {
+    const gear=parts(); fitRiderApparel(gear,look,colors,sw);
+    const detail=gear.mesh(); detail.name='Varusteiden yksityiskohdat'; group.add(detail);
+  }
   const accessories=parts();
   riderAccessories(accessories,look,colors,skin);
   for (const sign of [-1,1]) {
@@ -158,10 +178,11 @@ export function riderModel(options,walking=false) {
     const pos=sleeve.attributes.position,arr=[],c=new T.Color();
     for(let i=0;i<pos.count;i++) {
       clothes(c,colors.shirt,look.shirtPattern,pos.getX(i),pos.getY(i),pos.getZ(i));
+      if(shortSleeve(look.shirtStyle)) c.copy(skin);
       arr.push(c.r,c.g,c.b);
     }
     sleeve.setAttribute('color',new T.Float32BufferAttribute(arr,3));
-    group.add(new T.Mesh(sleeve,material));
+    const forearm=new T.Mesh(sleeve,material); forearm.name='Hihan alavarsi'; group.add(forearm);
   }
   const acc=accessories.mesh();
   acc.scale.set(.78,.78,.76);acc.position.set(0,2.36-2.85*.78,.005);group.add(acc);
@@ -169,7 +190,7 @@ export function riderModel(options,walking=false) {
     const mesh=new T.Group();group.scale.setScalar(WALKING_TORSO_FIT);
     group.position.y=1.94-1.74*WALKING_TORSO_FIT;mesh.add(group);
     return { mesh,sw,shirt:colors.shirt,skin:colors.skin,nb:{belly:false},pants:colors.pants,
-      shirtPattern:look.shirtPattern,pantsPattern:look.pantsPattern };
+      shirtPattern:look.shirtPattern,pantsPattern:look.pantsPattern,shirtStyle:look.shirtStyle };
   }
   const legs=new T.Mesh(geometryFor(true),material);legs.castShadow=true;
   return {group,legs,sw};

@@ -4,6 +4,7 @@ import { walkCycle } from './walk-cycle.mjs';
 import * as THREE from 'three';
 import { riderColors } from './rider.mjs';
 import { garmentAccent } from './rider-patterns.mjs';
+import { shortSleeve } from './rider-apparel.mjs';
 import { HEAD_MIN_Z, HEAD_MAX_Z, headPoint, headSection, faceMarkWeight } from './horse-head.mjs';
 import { createReins } from './horse-reins.mjs';
 import { barrelShade, neckShade, legShade } from './horse-coat.mjs';
@@ -242,6 +243,7 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
   const T = parts();
   const upper = torsoModel || riderUpper(T, riderLook, colors, rider);
   const { shirt, skin, sw, nb, pants, shirtPattern, pantsPattern } = upper;
+  const short=shortSleeve(upper.shirtStyle || riderLook?.shirtStyle);
   const torso = torsoModel ? torsoModel.mesh : T.mesh(); torso.position.y = -FEET; body.add(torso);
   const boot = colors?.boots ?? '#3a2a20', sole = new THREE.Color(boot).multiplyScalar(.69);
   const swing = (x, y, z, build) => {
@@ -264,15 +266,27 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
   const walk=walkCycle({legs,shins,feet,body,scale});
   const arms = [-1, 1].map((sign) => swing(sign * (torsoModel ? .23 : .33) * sw, 2.52, .03, (P) => {
     if (torsoModel) garment(P,.094,.1,.095,shirt,0,-.015,0,shirtPattern,nb);
-    garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
-    garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
+    if(short) {
+      const shape=new THREE.SphereGeometry(1,24,18);shape.scale(.078,.19,.08);
+      const sample=garmentPaint(shape,shirt,shirtPattern).paint, shirtColor=new THREE.Color(shirt), skinColor=new THREE.Color(skin);
+      P.G(shape,shirt,sign*.02,-.15,0,{...nb,paint(target,i){
+        if(sample)sample(target,i);else target.copy(shirtColor);
+        target.lerp(skinColor,Math.max(0,Math.min(1,(-.025-shape.attributes.position.getY(i))/.035)));
+      }});
+      P.E(.066,.17,.068,skin,sign*.035,-.38,.03,nb);
+    } else {
+      garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
+      garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
+    }
     P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
   }));
+  arms.forEach(arm=>{arm.name='Kävelijän käsivarsi';});
   let sit = 0, act = 0, time = 0;
   return {
     group,
     // Köyttä pitelevä oikea käsi maailman koordinaateissa
     leadHand(out) { arms[0].updateWorldMatrix(true, false); return arms[0].localToWorld(out.set(-.04, -.55, .05)); },
+    petHand(out) { arms[1].updateWorldMatrix(true, false); return arms[1].localToWorld(out.set(.04, -.55, .05)); },
     // pose: null, 'sit', 'eat' tai 'cook'; seatY = istuimen korkeus lattiasta
     animate(speed, dt, leading = false, pose = null, seatY = .6) {
       const seated = pose === 'sit' || pose === 'eat', ease = Math.min(1, dt * 9);

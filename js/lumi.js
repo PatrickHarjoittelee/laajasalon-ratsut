@@ -4,6 +4,7 @@ import { BREEDS, MANES, DEFAULT_LOOK, decodeLook, gaitOf } from './horse.js';
 import { material, bytes, proportions, horseSurface, riderModel } from './lumi-model.js';
 import { createReins } from './horse-reins.mjs';
 import { riderColors } from './rider.mjs';
+import { createPetSaddlebag, normalizeTack } from './horse-tack.mjs';
 export * from './horse.js';
 export { createWalker } from './lumi-model.js';
 
@@ -35,13 +36,32 @@ export function createHorse(options={}) {
     (bones[parent] || model).add(bones[i]);bones[i].position.copy(point);
     return point;
   });
-  const mesh=new T.SkinnedMesh(horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider),material);
+  let tackLook=normalizeTack(options.tack), mounted=withRider;
+  // Rider-free NPCs remain bare; only custom tack-equipped horses allocate a bag.
+  const visibleBlanket=()=>!mounted?tackLook.blanket:'none';
+  let appliedPad=tackLook.pad,appliedBlanket=visibleBlanket();
+  const mesh=new T.SkinnedMesh(horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{pad:appliedPad,blanket:appliedBlanket}),material);
   mesh.name='Lumi • '+B.name;mesh.castShadow=true;
   model.add(mesh);
   group.updateMatrixWorld(true);
   mesh.bind(new T.Skeleton(bones));
   mesh.boundingSphere=new T.Sphere(new T.Vector3(0,1.42,0),2.65);
   const body=new T.Group();body.position.y=-1.36;rig.Body.add(body);
+  let carrier=null;
+  function updateTack() {
+    const blanket=visibleBlanket();
+    if(tackLook.pad!==appliedPad||blanket!==appliedBlanket) {
+      const old=mesh.geometry;
+      mesh.geometry=horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{pad:tackLook.pad,blanket});
+      old.dispose();appliedPad=tackLook.pad;appliedBlanket=blanket;
+    }
+    if(tackLook.saddlebag&&!carrier) {carrier=createPetSaddlebag(tack);rig.Body.add(carrier.group);}
+    if(carrier)carrier.group.visible=tackLook.saddlebag&&blanket==='none';
+  }
+  function setTack(next,mountedState=mounted) {
+    tackLook=normalizeTack(next);mounted=!!mountedState;updateTack();
+  }
+  updateTack();
   const ankles=ids.map(id=>rig[id+'2']);
   if (B.feather) for (const ankle of ankles) {
     const geo=hoof.clone(),pos=geo.attributes.position,arr=[],c=new T.Color(coat).multiplyScalar(.42);
@@ -68,8 +88,9 @@ export function createHorse(options={}) {
     reins=createReins();model.add(reins.mesh);
   }
   function setRider(on) {
+    mounted=!!on;updateTack();
     if (!rider) return;
-    rider.group.visible=rider.legs.visible=reins.mesh.visible=!!on;
+    rider.group.visible=rider.legs.visible=reins.mesh.visible=mounted;
   }
   let current='',clock=0,age=0,idle=0,special='',launch=0;
   function play(name) {
@@ -135,11 +156,15 @@ export function createHorse(options={}) {
     return lifted;
   }
   animate(0,0);
-  return { group,body,breed:B.name,animate,setRider,play,
+  return { group,body,breed:B.name,animate,setRider,setTack,play,
+    petAnchor(out){
+      if(!mounted||!carrier?.group.visible)return null;
+      carrier.anchor.updateWorldMatrix(true,false);return carrier.anchor.getWorldPosition(out);
+    },
     get action(){return current;},
     leadRing(out){rig.Head.updateWorldMatrix(true,false);return rig.Head.localToWorld(out.set(0,-.264,.4));},
     get bodyCenter(){return B.scale*height*(rig.Body.position.y-.1);},
     riderFocus:B.scale*height*1.68+B.riderK*.685,
-    dispose(){mesh.skeleton.dispose();group.traverse(o=>o.geometry?.dispose());reins?.mesh.material.dispose();},
+    dispose(){mesh.skeleton.dispose();group.traverse(o=>o.geometry?.dispose());reins?.mesh.material.dispose();carrier?.dispose();},
   };
 }
