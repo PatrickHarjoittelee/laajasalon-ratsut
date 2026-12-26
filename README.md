@@ -121,7 +121,7 @@ Julkaisun yhteystesti käyttää kahta väliaikaista tunnusta ja poistaa ne lopu
 - Sijainti on pelimaailman sijainti (ei GPS) ja näkyy vain molemminpuolisille kavereille. Sijainnin jaon voi kytkeä pois.
 - Kaveri näkee myös ratsastajasi vaatteet ja hiukset, hevosen varusteet, mukana olevan lemmikin ja sen, istutko. Verkossa kulkevat vain pelin valikoiman järjestysnumerot, ja nekin vain, kun sijainnin jako on päällä.
 - Maastokisojen tulostaulussa (10 parasta rataa kohti) näkyvät kaikille palveluun yhdistäneille vain alias ja aika, ei kaverikoodia, sijaintia eikä tunnistetta. Aika tulee pelaajan omasta selaimesta, joten lista sopii tutun porukan leikkimieliseen kisaan; palvelin hylkää vain mahdottomat ajat.
-- Kotiosoitteen koordinaatit pysyvät omassa selaimessa eikä niitä jaeta.
+- Kotiosoite ei koskaan lähde selaimesta. Kodin ja kotitallin paikka pelikartalla näkyy kavereille vain, jos pelaaja sallii sen (Kaverit > Koti näkyy kavereille). Osoitehaulla asetettu koti on aina aluksi piilossa.
 
 Paikallinen testipalvelin: `node dev/mock-api.js` (osoite `http://localhost:8790`).
 
