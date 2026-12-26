@@ -1,3 +1,4 @@
+import { walkCycle } from './walk-cycle.mjs';
 // Pyöreä sarjakuvamainen hevonen ja ratsastaja (oma malli, rakennettu pehmeistä ellipsoideista ja kartioista).
 // Askellajit: kävely, ravi ja laukka, joilla on omat jalkojen vaiheet, keinunta ja ratsastajan asento.
 import * as THREE from 'three';
@@ -252,37 +253,35 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
   const shins = legs.map((leg) => {
     const g = new THREE.Group(), P = parts();
     P.E(.1, .3, .105, boot, 0, KNEE - .55, 0, nb);
-    P.E(.087, .069, .159, boot, 0, KNEE - .81, .06, nb);
-    P.E(.087, .025, .159, sole, 0, KNEE - .863, .06, nb);
     g.add(P.mesh()); g.position.y = -KNEE; leg.add(g); return g;
   });
+  const feet = shins.map(shin => {
+    const ankle = new THREE.Group(), P=parts();
+    P.E(.087,.069,.159,boot,0,0,.06,nb);
+    P.E(.087,.025,.159,sole,0,-.053,.06,nb);
+    ankle.add(P.mesh()); ankle.position.y=-.41; shin.add(ankle); return ankle;
+  });
+  const walk=walkCycle({legs,shins,feet,body,scale});
   const arms = [-1, 1].map((sign) => swing(sign * (torsoModel ? .23 : .33) * sw, 2.52, .03, (P) => {
     if (torsoModel) garment(P,.094,.1,.095,shirt,0,-.015,0,shirtPattern,nb);
     garment(P,.078,.19,.08,shirt,sign*.02,-.15,0,shirtPattern,nb);
     garment(P,.066,.17,.068,shirt,sign*.035,-.38,.03,shirtPattern,nb);
     P.E(.06, .06, .06, skin, sign * .04, -.55, .05, nb);
   }));
-  let phase = 0, mix = 0, sit = 0, act = 0, time = 0;
+  let sit = 0, act = 0, time = 0;
   return {
     group,
     // Köyttä pitelevä oikea käsi maailman koordinaateissa
     leadHand(out) { arms[0].updateWorldMatrix(true, false); return arms[0].localToWorld(out.set(-.04, -.55, .05)); },
     // pose: null, 'sit', 'eat' tai 'cook'; seatY = istuimen korkeus lattiasta
     animate(speed, dt, leading = false, pose = null, seatY = .6) {
-      const sp = Math.abs(speed);
-      mix += ((sp > .2 ? Math.min(1, .45 + sp * .12) : 0) - mix) * Math.min(1, dt * 9);
-      phase += dt * (2.5 + sp * 1.9) * Math.sign(speed || 1);
-      const a = Math.sin(phase) * .75 * mix;
-      legs[0].rotation.x = a; legs[1].rotation.x = -a;
-      arms[0].rotation.x = leading ? .55 - a * .15 : -a * .8; arms[1].rotation.x = a * .8;
-      body.position.y = -.06 * mix * Math.abs(Math.sin(phase));
-      body.rotation.x = .02 * sp * mix;
       const seated = pose === 'sit' || pose === 'eat', ease = Math.min(1, dt * 9);
       time += dt; sit += ((seated ? 1 : 0) - sit) * ease; act += ((pose === 'eat' || pose === 'cook' ? 1 : 0) - act) * ease;
       if (sit < .001) sit = 0;
       if (act < .001) act = 0;
-      legs.forEach((leg) => { leg.rotation.x += (-1.5 - leg.rotation.x) * sit; });
-      shins.forEach((shin) => { shin.rotation.x = 1.45 * sit; });
+      const {arm}=walk(speed,dt,sit);
+      arms[0].rotation.x=leading ? .55+arm*.15 : arm;
+      arms[1].rotation.x=-arm;
       // Seat heights are supplied in world metres; the skeleton uses rig-local units.
       body.position.y += (seatY / scale + .12 - (1.95 - FEET) - body.position.y) * sit;
       arms.forEach((arm) => { arm.rotation.x += (-.75 - arm.rotation.x) * sit; });
