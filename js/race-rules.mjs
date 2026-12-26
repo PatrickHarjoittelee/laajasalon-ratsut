@@ -1,12 +1,14 @@
 // Small, renderer-independent rules shared by the race engine and its tests.
-export const RACE_PENALTY = Object.freeze({ show: 2, xc: 5 });
+// Ohitettu portti tai este maksaa maastossa enemmän kuin oikaisulla voittaa. Kolautettu este (hit) on halvempi.
+export const RACE_PENALTY = Object.freeze({ show: 2, xc: 10, hit: 3 });
+export const XC_COUNTDOWN = 3;                          // s, lähtölaskenta maastokisassa
 export const XC_GATE_COUNT = 15;
 
 export function raceElapsed(startedAt, now) {
   return Math.max(0, (now - startedAt) / 1000);
 }
-export function correctedTime(kind, time, faults) {
-  return time + faults * RACE_PENALTY[kind];
+export function correctedTime(kind, time, faults, hits = 0) {
+  return time + faults * RACE_PENALTY[kind] + hits * RACE_PENALTY.hit;
 }
 
 // Return the lateral distance from the centre when the rider crosses the
