@@ -1,3 +1,4 @@
+import { walkCycle } from './walk-cycle.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { attachFall,clearFall,fallPose } from './contact-fall.mjs';
@@ -36,7 +37,10 @@ function makeWalker(scene,i) {
     ell(skin,[.023,.022,.025],[0,1.57,.121]),ell('#91615b',[.024,.007,.008],[0,1.54,.108]),
     ...(i%3===0?[ell(hair,[.065,.13,.06],[0,1.49,-.13])]:[]),
   ]));
-  const legs=[-1,1].map(s=>limb(humanBody,mat,[s*.085,.87,0],[ell(pant,[.075,.23,.077],[0,-.19,0]),ell(pant,[.057,.205,.059],[0,-.55,0]),ell('#303137',[.066,.058,.113],[0,-.81,.052])]));
+  const legs=[-1,1].map(s=>limb(humanBody,mat,[s*.085,.87,0],[ell(pant,[.075,.24,.077],[0,-.20,0])]));
+  const shins=legs.map(leg=>limb(leg,mat,[0,-.4,0],[ell(pant,[.06,.232,.062],[0,-.19,0])]));
+  const feet=shins.map(shin=>limb(shin,mat,[0,-.41,0],[ell('#303137',[.066,.058,.113],[0,0,.052])]));
+  const walk=walkCycle({legs,shins,feet,body:humanBody,seed:i*.215});
   const arms=[-1,1].map(s=>limb(humanBody,mat,[s*.195,1.31,0],[ell(shirt,[.065,.18,.065],[s*.02,-.14,0]),ell(shirt,[.051,.15,.052],[s*.03,-.35,.035]),ell(skin,[.044,.052,.044],[s*.03,-.49,.065])]));
   // Original Labrador, shepherd and smaller terrier silhouettes. Meshes are
   // deliberately low-poly; differently coloured collars identify the lead point.
@@ -63,9 +67,9 @@ function makeWalker(scene,i) {
     hide(){g.visible=dog.visible=leash.visible=false;},
     draw(dt,p,d,py,dy,alpha,f={roll:0,lift:0}){
       g.position.set(p.x,py+f.lift,-p.n);g.rotation.y=p.heading;g.rotation.z=f.roll;dog.position.set(d.x,dy,-d.n);dog.rotation.y=d.heading;
-      this.phase+=dt*(2+this.speed*3.6);const swing=Math.sin(this.phase)*.34;
-      legs[0].rotation.x=swing;legs[1].rotation.x=-swing;arms[0].rotation.x=-swing*.75;arms[1].rotation.x=-.59;
-      humanBody.position.y=Math.abs(Math.sin(this.phase))*.018;
+      const {arm}=walk(this.speed,dt);
+      arms[0].rotation.x=arm;arms[1].rotation.x=-.59;
+      this.phase+=dt*(2+this.speed*3.6);
       for(let j=0;j<paws.length;j++)paws[j].rotation.x=Math.sin(this.phase*1.35+((j===0||j===3)?0:Math.PI))*.34;
       dogBody.position.y=Math.abs(Math.sin(this.phase*1.35))*.015;tail.rotation.y=Math.sin(this.phase*2.7)*.4;
       g.updateMatrixWorld(true);dog.updateMatrixWorld(true);
