@@ -4,10 +4,11 @@ import { gameWorld } from '../tools/peli-maailma.mjs';
 const { THREE, scene, world, data } = await gameWorld();
 const { createCourses } = await import('../js/courses.js');
 const { findQuest } = await import('../js/quests.mjs');
+const { TRAITS, gaitSpeeds, raceTarget } = await import('../js/breed-traits.mjs');
 let time = 0, result = null;
 const races = createCourses(scene, world, data, { makeLabel: () => new THREE.Object3D(), toast() {}, onFinish: (r) => { result = r; }, now: () => time });
 const long = races.list.filter((c) => c.kind === 'xc');
-const GALLOP = 24;                                       // m/s, kiitolaukan huippuvauhti
+const GALLOP = 70 / 3.6;                                 // m/s, nopeimman rodun kiitolaukka
 
 test('pitkät reitit ovat oikeassa pelimaailmassa vapaita, kuivalla maalla ja riittävän loivia', () => {
   assert.equal(long.length, 2);
@@ -23,9 +24,11 @@ test('pitkät reitit ovat oikeassa pelimaailmassa vapaita, kuivalla maalla ja ri
 });
 test('kisa kestää kiitolaukallakin vähintään kaksi minuuttia, ja tavoiteaikaan ehtii', () => {
   for (const c of long) {
-    const fastest = c.length / GALLOP, target = findQuest('race-' + c.id).target;
-    assert.ok(fastest > 122, `${c.id} ${fastest}`);
-    assert.ok(target > fastest + 12 && target < fastest + 35);
+    assert.ok(c.length / GALLOP > 122, c.id);             // vähintään 2 min, palvelin hylkää alle 120 s ajat
+    for (const t of TRAITS) {
+      const fastest = c.length / gaitSpeeds(t)[3], target = raceTarget(findQuest('race-' + c.id), c, t);
+      assert.ok(target > fastest + 20 && target < fastest * 1.2 + 6, `${c.id} ${fastest} ${target}`);
+    }
   }
 });
 test('radalla on puunrunkoja, kukkapenkkejä ja parkkeerattu auto, ja portteja on harvassa', () => {
@@ -34,7 +37,7 @@ test('radalla on puunrunkoja, kukkapenkkejä ja parkkeerattu auto, ja portteja o
     for (const k of ['log', 'flowers', 'car']) assert.ok(kinds.has(k));
     const gates = c.items.filter((i) => i.type === 'gate');
     assert.ok(gates.length < 10 && c.fences.length >= 15);
-    for (let i = 1; i < c.items.length; i++) assert.ok(c.items[i].at - c.items[i - 1].at > 60);
+    for (let i = 1; i < c.items.length; i++) assert.ok(c.items[i].at - c.items[i - 1].at > 52);
   }
 });
 test('hyppy vie yli, kolautus maksaa kolme sekuntia eikä pysäytä, ohitus kymmenen', () => {

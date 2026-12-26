@@ -13,7 +13,8 @@ export const JUMPS = Object.freeze({                     // h = korkeus, joka he
 });
 // J = este, G = portti. Vaikein (auto) tulee vasta, kun rytmi on löytynyt.
 const PROGRAM = ['log', 'flowers', 'G', 'log', 'hedge', 'car', 'G', 'flowers', 'pile', 'log', 'G', 'hedge', 'car', 'flowers', 'G', 'pile', 'log', 'hedge', 'G', 'flowers', 'car', 'log', 'G', 'pile'];
-const FIRST = 100, LAST = 90;                            // m: matka ensimmäiselle esteelle ja viimeiseltä maaliin
+export const XC_LENGTH = 2450;                           // m: 70 km/h ≈ 2:05, 35 km/h ≈ 4:10
+const FIRST = 90, LAST = 80;                            // m: matka ensimmäiselle esteelle ja viimeiseltä maaliin
 
 // Tasavälinen reitti (1 m) harvoista pisteistä
 export function smoothRoute(points) {
@@ -21,13 +22,19 @@ export function smoothRoute(points) {
   curve.arcLengthDivisions = points.length * 20;
   return curve.getSpacedPoints(Math.round(curve.getLength())).map((p) => ({ x: p.x, n: p.z }));
 }
-export function planCourse(points, program = PROGRAM) {
-  const route = smoothRoute(points), end = route.length - 12, gap = (end - LAST - FIRST) / (program.length - 1);
+// fits(kohta) kertoo, mahtuuko portti tai este siihen; muuten etsitään lähin sopiva paikka
+export function planCourse(points, fits = () => true, program = PROGRAM) {
+  const all = smoothRoute(points), route = all.slice(0, XC_LENGTH + 60);
   const frame = (i) => { const a = route[Math.max(0, i - 2)], b = route[Math.min(route.length - 1, i + 2)], l = Math.hypot(b.x - a.x, b.n - a.n) || 1; return { ...route[i], dx: (b.x - a.x) / l, dn: (b.n - a.n) / l, at: i }; };
+  let end = XC_LENGTH - 12;
+  while (end < route.length - 12 && !fits(frame(end))) end++;
+  route.length = end + 12;
+  const gap = (end - LAST - FIRST) / (program.length - 1);
   const bend = (i) => { const a = frame(i - 18), b = frame(i + 12); return Math.abs(a.dx * b.dn - a.dn * b.dx); };
   const items = program.map((kind, k) => {
-    let at = Math.round(FIRST + gap * k);
-    if (kind !== 'G') for (let d = 1; d <= 26; d++) for (const i of [Math.round(FIRST + gap * k) + d, Math.round(FIRST + gap * k) - d]) if (bend(i) < bend(at) - 0.01) at = i;   // este suoralle
+    const mid = Math.round(FIRST + gap * k);
+    const spots = Array.from({ length: 25 }, (_, d) => mid + (d % 2 ? (d + 1) / 2 : -d / 2)).filter((i) => fits(frame(i)));
+    const at = spots.reduce((a, i) => (kind !== 'G' && bend(i) < bend(a) - 0.01 ? i : a), spots[0] ?? mid);   // este suoralle
     return { ...frame(at), type: kind === 'G' ? 'gate' : 'jump', kind: kind === 'G' ? null : kind, idx: k + 1 };
   });
   const s = frame(0);

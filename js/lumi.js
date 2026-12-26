@@ -1,6 +1,7 @@
 import * as T from 'three';
 import data from '../assets/lumi.mjs';
-import { BREEDS, MANES, DEFAULT_LOOK, decodeLook, gaitOf } from './horse.js';
+import { BREEDS, MANES, DEFAULT_LOOK, decodeLook } from './horse.js';
+import { gaitAt, traitsOf } from './breed-traits.mjs';
 import { material, bytes, proportions, horseSurface, riderModel } from './lumi-model.js';
 import { createReins } from './horse-reins.mjs';
 import { riderColors } from './rider.mjs';
@@ -102,7 +103,7 @@ export function createHorse(options={}) {
     if (moving || air) { special='';idle=0; }
     else if (!special && (idle+=dt)>9) play(rider?.group.visible?'Ravistelu':'Laidunnus');
     if (special && clock>=clips[special].duration) {special='';idle=0;}
-    const name=air?'Estehyppy':moving?gaits[gaitOf(speed)]:special||'Lepo';
+    const name=air?'Estehyppy':moving?gaits[gaitAt(speed,traitsOf(L.breed))]:special||'Lepo';
     const {frames,duration}=clips[name];
     if (name!==current) {
       if (air) launch=clamp(vy+22*dt,6.2,8.8);
@@ -112,7 +113,7 @@ export function createHorse(options={}) {
       // The game owns vertical travel. Sample just the airborne part by vy.
       clock=duration*(.495-.24*clamp(vy/launch,-1,1));
     } else {
-      const rate=moving?clamp(sp/({Kaynti:2.6,Ravi:6.7,Laukka:12,Kiitolaukka:17}[name]*B.scale),.55,1.65):1;
+      const rate=moving?clamp(sp/({Kaynti:2.6,Ravi:6.7,Laukka:12,Kiitolaukka:17}[name]*B.scale),/aukka/.test(name)?.72:.55,1.65):1;
       clock+=dt*rate*Math.sign(speed||1);
     }
     const phase=air||special?clamp(clock,0,duration-.00001):T.MathUtils.euclideanModulo(clock,duration);

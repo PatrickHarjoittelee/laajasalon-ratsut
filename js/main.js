@@ -19,7 +19,7 @@ import { splitIntoTiles } from './tiles.js';
 import { DETAIL, LEVELS, defaultLevel, lowerLevel, createFrameWatch } from './detail.mjs';
 import { createSky, skyState } from './sky.mjs';
 import { drawHeadingArrow } from './map-arrow.mjs';
-import { createHorse, createWalker, gaitOf, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './lumi.js';
+import { createHorse, createWalker, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, BODY_NAMES, PAT_NAMES, MANES, MANE_NAMES, DEFAULT_LOOK, decodeLook, encodeLook, randomLook } from './lumi.js';
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
@@ -40,6 +40,7 @@ import { slideStep } from './collision.mjs';
 import { energyAfterMovement } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
+import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
 import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscreen.mjs';
@@ -221,7 +222,7 @@ const statEls = {};
 document.querySelectorAll('.stat').forEach((el) => { statEls[el.dataset.k] = el; });
 function refreshHud() {
   if (foot) $('#hGait').textContent = foot.calling ? 'Hevonen tulee luoksesi' : foot.leading ? 'Taluttaa' : 'Jalan';
-  else $('#hGait').textContent = Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : GAIT_NAME[gaitOf(player.v)];
+  else $('#hGait').textContent = Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : `${GAIT_NAME[gaitAt(player.v, traits())]} · ${Math.round(Math.abs(player.v) * 3.6)} km/h`;
   $('#hName').textContent = S.name;
   $('#hCoins').textContent = Math.floor(S.coins);
   for (const k in statEls) {
@@ -230,6 +231,8 @@ function refreshHud() {
     statEls[k].classList.toggle('low', v < 20);
   }
 }
+const traits = () => traitsOf(decodeLook(S.look).breed);          // oman hevosen rodun ominaisuudet
+const feed = (pct) => addStat('food', mealPercent(pct, traits()));
 const addStat = (k, v) => { S.stats[k] = clamp(S.stats[k] + v, 0, 100); };
 function pay(cost) {
   if (!homeworkGuard()) return false;
@@ -481,7 +484,7 @@ function placePois() {
   // Esteradat ja maastoradat
   courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished, extraDefs: lc ? lc.courseDefs : [] });
   for (const c of courses.list) {
-    c.target = raceQuest(c.id)?.target;
+    c.target = raceTarget(raceQuest(c.id), c, traits());
     const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
     p.course = c;
   }
@@ -562,7 +565,7 @@ function boardNode(c, sent = null) {
 function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
   if(!homeworkGuard())return;
   const practice = c.fallback || !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
-  const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total);
+  const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total, c.target);
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
@@ -982,7 +985,7 @@ function stableMenu(poi) {
     sub: `${S.name} · ${own ? 'Oman tallin hoito on ilmaista' : poi.cat === 'game_stable' ? 'Pelin oma talli · hoito pelieuroilla' : 'Hoitopalvelut maksavat kolikoita'}`,
     items: [
       ...(own && homestead ? [{ label: '🏠 Vie omaan karsinaan', note: `${S.name} jää karsinaan ja sinä tulet alas selästä`, run: toOwnStall }] : []),
-      { label: 'Ruoki', note: 'Heinää ja kauraa', cost: price(5), run: () => { if (pay(price(5))) { addStat('food', 45); addStat('mood', 3); toast('Nam! Ruokatilanne parani 🌾'); save(); refreshHud(); } } },
+      { label: 'Ruoki', note: 'Heinää ja kauraa', cost: price(5), run: () => { if (pay(price(5))) { feed(45); addStat('mood', 3); toast('Nam! Ruokatilanne parani 🌾'); save(); refreshHud(); } } },
       { label: 'Juota', note: 'Raikasta vettä', run: () => { if(!homeworkGuard())return; addStat('water', 60); toast('Vesi maistui 💧'); save(); refreshHud(); } },
       { label: 'Harjaa ja putsaa kaviot', cost: price(10), run: () => { if (pay(price(10))) { addStat('clean', 55); addStat('mood', 8); toast('Hevonen kiiltää ✨'); save(); refreshHud(); } } },
       { label: 'Anna levätä', note: 'Palauttaa energiaa', cost: price(5), run: () => { if (pay(price(5))) { addStat('energy', 50); addStat('mood', 4); toast('Hyvä lepo 😴'); save(); refreshHud(); } } },
@@ -1039,9 +1042,9 @@ function snackItems() {
       addStat('mood', 14); toast('Maistuu! 🍦'); save(); refreshHud();
     } },
     ...guardCare([kioskWaterOption({addStat, toast, save, refreshHud})]),
-    { label: 'Osta porkkana 🥕', note: 'Syötä heti: hevosen ruoka +12 ja mieliala +6', cost: 1, run: () => {
+    { label: 'Osta porkkana 🥕', note: `Syötä heti: hevosen ruoka +${mealPercent(12, traits())} ja mieliala +6`, cost: 1, run: () => {
       if (!pay(1)) return;
-      addStat('food', 12); addStat('mood', 6); toast('Hevonen rouskuttaa porkkanaa 🥕'); save(); refreshHud();
+      feed(12); addStat('mood', 6); toast('Hevonen rouskuttaa porkkanaa 🥕'); save(); refreshHud();
     } },
   ];
 }
@@ -1656,14 +1659,21 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
   ctx.putImageData(img, 0, 0);
 }
 
+function drawTraits(table, t) {
+  table.replaceChildren(...traitRows(t).map((row) => {
+    const tr = document.createElement('tr');
+    tr.append(...row.map((text, i) => { const cell = document.createElement(i ? 'td' : 'th'); cell.textContent = text; return cell; }));
+    return tr;
+  }));
+}
 function horseEditor(withName) {
   const st = { coat: S.coat, ...decodeLook(S.look) };
   const node = document.createElement('div');
   node.innerHTML = (withName ? `<input type="text" id="hn" maxlength="14" value="${esc(S.name)}">` : '') +
-    '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><div id="rows"></div>';
+    '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><table class="traits" aria-label="Rodun ominaisuudet"></table><div id="rows"></div>';
   const cv = node.querySelector('canvas'), rows = node.querySelector('#rows'), info = node.querySelector('#binfo');
   const coatNames = ['Punaruskea', 'Ruskea', 'Tummanruskea', 'Musta', 'Vaaleanharmaa', 'Kullanruskea', 'Harmaa', 'Vaalea'];
-  const refresh = () => { info.textContent = `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; renderPreview(cv, st.coat, encodeLook(st)); };
+  const refresh = () => { info.textContent = `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; drawTraits(node.querySelector('.traits'), traitsOf(st.breed)); renderPreview(cv, st.coat, encodeLook(st)); };
   const row = (title, opts, key, color) => {
     const h = document.createElement('div'); h.className = 'rlabel'; h.textContent = title;
     const box = document.createElement('div'); box.className = color ? 'swatches' : 'chips';
@@ -2267,8 +2277,13 @@ function startMenu(ed = horseEditor(true)) {
 }
 
 // ---------- Pelaaja ----------
+let racedBreed = null;
 function rebuildHorse() {
   clearQuestCharm();
+  const { breed } = decodeLook(S.look);
+  if (racedBreed !== null && racedBreed !== breed && courses?.active) courses.cancel('Kisa keskeytettiin, koska hevosen rotu vaihtui');
+  racedBreed = breed;
+  for (const c of courses?.list || []) c.target = raceTarget(raceQuest(c.id), c, traits());
   if (horse) {
     scene.remove(horse.group);
     horse.dispose();
@@ -2435,8 +2450,8 @@ function updateOnFoot(dt, fwd, steer) {
 function wearStats(dt, sp, swimming=false, airborne=false) {
   const s = S.stats;
   const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi
-  s.food -= dt * 0.1 * WEAR; s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
-  s.energy = energyAfterMovement(s.energy,dt,sp,{racing:!!courses?.racing,swimming,airborne});
+  s.food = foodAfter(s.food, dt, foot ? 0 : sp * dt, traits()); s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
+  s.energy = energyAfterMovement(s.energy,dt,sp,{racing:!!courses?.racing,swimming,airborne,traits:traits()});
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 }
@@ -2491,11 +2506,12 @@ function updatePlayer(dt) {
   const racing = !!courses?.racing, gait = racing ? 3 : gaitSel;
   if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
   if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
-  const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kaikilla sama vauhti
+  const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kisassa vain rotu ratkaisee vauhdin
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
   player.swim = player.y < 0.3 && world.inWater(player.x, player.n, stepLimit(player));
   gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
-  const base = player.swim ? SWIM_SPEED : [3, SWIM_SPEED, 12.5, 12.5 + 11.5 * gallopCharge][gait];   // uinti = täysi ravi
+  const [walk, trot, canter, top] = gaitSpeeds(traits());                    // rodun huippunopeus määrää askellajit
+  const base = player.swim ? trot : [walk, trot, canter, canter + (top - canter) * gallopCharge][gait];   // uinti = täysi ravi
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
@@ -2505,7 +2521,7 @@ function updatePlayer(dt) {
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
   if (!locked && !player.swim && (player.y <= 0.001 || roofRide) && performance.now() - jumpReq < 220) {
     roofRide = null;
-    player.vy = clamp(6.2 + 0.2 * Math.abs(player.v), 6.2, 8.8); jumpReq = -1e9; if (!racing) addStat('energy', -1.2);
+    player.vy = 6.2 + 2.6 * clamp(Math.abs(player.v) / canter, 0, 1); jumpReq = -1e9; if (!racing) addStat('energy', -1.2);
   }
   if (player.y > 0 || player.vy > 0) {
     player.vy -= 22 * dt; player.y += player.vy * dt;
@@ -2577,7 +2593,7 @@ function updateCamera(dt) {
   camera.position.lerp(new THREE.Vector3(cx, cy, cz), cameraJump ? 1 : Math.min(1, dt * 6)); cameraJump = false;
   camera.lookAt(tx, camGround + (foot ? 1.25 : 2.2) + player.y * 0.5, tz);
   animals?.view(camera,player);
-  const fov = 60 + 13 * clamp((Math.abs(player.v) - 7) / 17, 0, 1);
+  const fov = 60 + 13 * clamp((Math.abs(player.v) * 3.6 / topKmh(traits()) - 0.4) / 0.6, 0, 1);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * Math.min(1, dt * 4); camera.updateProjectionMatrix(); }
   sky.follow(camera.position, performance.now() / 1000);
   sun.target.position.set(tx, camGround, tz);

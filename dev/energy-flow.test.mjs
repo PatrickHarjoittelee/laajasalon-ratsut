@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {energyAfterMovement} from '../js/stamina.mjs';
 import {createContacts,impactSpeed,carLanding,chargeFine,applyVehicleImpact,retireRecovery} from '../js/traffic-contact.mjs';
+import {traitsOf,gaitSpeeds,foodAfter} from '../js/breed-traits.mjs';
 import {slideStep} from '../js/collision.mjs';
 const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
 const range=(start,end)=>main.slice(main.indexOf(start),main.indexOf(end));
@@ -14,7 +15,8 @@ const state=(energy=100)=>({coins:50,stats:{food:80,water:80,clean:80,mood:80,en
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8,a+' != '+b);
 
 function harness(S) {
-  return new Function('S','energyAfterMovement','createContacts','impactSpeed','carLanding','chargeFine','applyVehicleImpact','slideStep',`
+  return new Function('S','energyAfterMovement','createContacts','impactSpeed','carLanding','chargeFine','applyVehicleImpact','slideStep','traitsOf','gaitSpeeds','foodAfter',`
+    const traits=()=>traitsOf(0);
     const clamp=(v,a,b)=>Math.max(a,Math.min(v,b));
     const player={x:0,n:0,h:0,v:0,y:0,vy:0,swim:false,sink:0,dist:0};
     let foot=null,swim=false;
@@ -39,7 +41,7 @@ function harness(S) {
     return {player,keys,gameAudio,messages,traffic:saariTraffic,trams,updatePlayer,trafficStep,mountFromGround,
       setSwim:v=>swim=v,setGait:v=>gaitSel=v,foot:()=>foot,
       ground(speed){foot={figure,x:player.x,n:player.n,h:player.h,v:speed,calling:false}}};
-  `)(S,energyAfterMovement,createContacts,impactSpeed,carLanding,chargeFine,applyVehicleImpact,slideStep);
+  `)(S,energyAfterMovement,createContacts,impactSpeed,carLanding,chargeFine,applyVehicleImpact,slideStep,traitsOf,gaitSpeeds,foodAfter);
 }
 
 test('actual trafficStep applies one crash, preserves non-energy meters, does not dismount; zero-energy riding works',()=>{

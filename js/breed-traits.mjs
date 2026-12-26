@@ -1,0 +1,51 @@
+// Rotujen ominaisuudet samassa järjestyksessä kuin BREEDS (horse.js).
+// kmh: rodulle ominainen huippunopeus laukassa. Lähteistä pyöristetty; suomenhevonen ja vuonohevonen ovat arvioita.
+// stomach (1–5): ruokavarasto vatsassa kuin akun koko, 10 kWh pykälältä
+// use (1–5): energian kulutus, 400 Wh/km pykälältä (1 = vähäruokaisin). Varasto ja kulutus ovat pelitasapainoa.
+const T = (kmh, stomach, use) => Object.freeze({ kmh, stomach, use });
+export const TRAITS = Object.freeze([
+  T(50, 4, 2),                                           // Suomenhevonen: sitkeä yleishevonen
+  T(35, 1, 1),                                           // Shetlanninponi: pieni vatsa, pieni kulutus
+  T(48, 3, 1),                                           // Islanninhevonen: pisin toimintamatka
+  T(65, 2, 1),                                           // Arabianhevonen: kestävä matkaratsu
+  T(70, 2, 5),                                           // Englannintäysiverinen: nopein ja kuluttavin
+  T(45, 5, 4),                                           // Friisiläinen: iso vatsa, raskas liikkuja
+  T(42, 4, 2),                                           // Vuonohevonen: vankka
+  T(56, 3, 3),                                           // Puoliverinen: tasapainoinen
+]);
+export const traitsOf = (breed) => TRAITS[breed] || TRAITS[0];
+export const topKmh = (t) => t.kmh;
+export const speedGrade = (t) => 1 + [38, 46, 52, 60].filter((limit) => t.kmh > limit).length;   // 1–5
+export const stomachKwh = (t) => t.stomach * 10;
+export const useWh = (t) => t.use * 400;
+export const rangeKm = (t) => stomachKwh(t) * 1000 / useWh(t);
+
+// Askellajien nopeudet (m/s): kävely, ravi, laukka, kiitolaukka
+export const gaitSpeeds = (t) => { const top = topKmh(t) / 3.6; return [3, top * 0.45, top * 0.72, top]; };
+const GAITS = ['walk', 'trot', 'canter', 'gallop'];
+export function gaitAt(speed, t) {
+  const v = Math.abs(speed), s = gaitSpeeds(t);
+  return GAITS[s.findIndex((x, i) => i === 3 || v < (x + s[i + 1]) / 2)];
+}
+
+// Ruokamittari (0–100 % vatsan koosta): kuluu matkasta ja hitaasti levossakin
+const IDLE_KW = 3;                                       // 30 kWh:n vatsasta kuluu levossa 10 % tunnissa
+export const foodAfter = (food, dt, metres, t) => food - (metres / 1000 * useWh(t) / 1000 + IDLE_KW * dt / 3600) / stomachKwh(t) * 100;
+// Annos on kilowattitunteina sama kaikille, joten isoon vatsaan sitä mahtuu enemmän (30 kWh:n vatsassa pct %)
+export const mealPercent = (pct, t) => Math.round(pct * 30 / stomachKwh(t));
+
+// Tavoiteaika lasketaan rodun huippunopeudesta, jotta palkinto on kaikilla roduilla yhtä saavutettava
+const round5 = (s) => Math.round(s / 5) * 5;
+export function raceTarget(quest, course, t) {
+  if (!quest) return undefined;
+  const [, , canter, top] = gaitSpeeds(t);
+  return round5(course.long ? course.length / top * 1.15 + 5 : quest.target * Math.max(1, 12.5 / canter));
+}
+
+const scale = (n) => '●'.repeat(n) + '○'.repeat(5 - n);
+export const traitRows = (t) => [
+  ['Huippunopeus', scale(speedGrade(t)), `${topKmh(t)} km/h`],
+  ['Ruokavarasto', scale(t.stomach), `${stomachKwh(t)} kWh`],
+  ['Energian kulutus', scale(t.use), `${useWh(t).toLocaleString('fi-FI')} Wh/km`],
+  ['Toimintamatka', '', `noin ${Math.round(rangeKm(t))} km`],
+];

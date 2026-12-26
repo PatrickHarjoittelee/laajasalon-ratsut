@@ -80,13 +80,14 @@ export function deliverQuestItem(state, id, validRecipient) {
   return { reward: complete(state, q) };
 }
 
-export function recordQuestRace(state, course, total) {
+// target = rodun mukainen tavoiteaika (breed-traits.mjs)
+export function recordQuestRace(state, course, total, target = raceQuest(course)?.target) {
   const q = raceQuest(course);
   if (!q || !Number.isFinite(total) || total < (q.min || 0)) return null;
   const best = state.best[course] ?? Infinity;
   const record = total < best;
   if (record) state.best[course] = total;
-  const passed = total <= q.target + 1e-9;
+  const passed = total <= target + 1e-9;
   const first = questStage(state, q.id) !== 'done';
   if (passed && first) complete(state, q);
   return { record, passed, best: state.best[course], reward: passed && (first || q.repeat) ? q.reward : 0 };
