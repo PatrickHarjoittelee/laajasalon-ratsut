@@ -119,6 +119,7 @@ Julkaisun yhteystesti käyttää kahta väliaikaista tunnusta ja poistaa ne lopu
 - Kaveruus vaatii molemminpuolisen lisäyksen. Pelaajia ei voi hakea eikä selata, ja palvelin vastaa kaveripyyntöön aina samalla tavalla, joten se ei paljasta koodin olemassaoloa.
 - Chattiä ei ole, vain valmiita pikaviestejä (`C`), joissa ei ole numeroita. Verkon yli kulkee vain viestin järjestysnumero 0–13 (palvelin ei välitä muita), ei tekstiä. Myös kutsu kulkee pelkkinä koordinaatteina, ja vastaanottaja päättelee kohteen nimen omasta datastaan.
 - Sijainti on pelimaailman sijainti (ei GPS) ja näkyy vain molemminpuolisille kavereille. Sijainnin jaon voi kytkeä pois.
+- Kaveri näkee myös ratsastajasi vaatteet ja hiukset sekä hevosen varusteet. Verkossa kulkevat vain pelin valikoiman järjestysnumerot, ja nekin vain, kun sijainnin jako on päällä.
 - Maastokisojen tulostaulussa (10 parasta rataa kohti) näkyvät kaikille palveluun yhdistäneille vain alias ja aika, ei kaverikoodia, sijaintia eikä tunnistetta. Aika tulee pelaajan omasta selaimesta, joten lista sopii tutun porukan leikkimieliseen kisaan; palvelin hylkää vain mahdottomat ajat.
 - Kotiosoitteen koordinaatit pysyvät omassa selaimessa eikä niitä jaeta.
 

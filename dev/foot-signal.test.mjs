@@ -38,6 +38,6 @@ test('valikon avaava sormi ei paina alle ilmestyvää riviä', () => {
 });
 test('peli lähettää jalkautuneen pelaajan oman paikan', () => {
   const main = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
-  assert.match(main, /const \{ x, n \} = player, h = [^;]+, v = foot \? footSignal\(player, foot, foot\.leading\) : player\.v;/);
-  assert.match(main, /setRemoteFoot\(r, readFootSignal\(f\.v, f\.x, f\.n\), f\)/);
+  assert.match(main, /const \{ x, n \} = player, h = [^;]+, v = motionSignal\(\);/);
+  assert.match(main, /readFootSignal\(f\.v, f\.x, f\.n\), f\)/);
 });
