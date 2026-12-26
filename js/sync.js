@@ -27,11 +27,16 @@ export const syncEnabled = () => !!address.get();
 const rid = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
 export const newIdentity = () => ({ id: rid(16), secret: rid(28) });
 
+let getSession;
+export function setSession(provider) { getSession = provider; }
+
 // text/plain välttää selaimen preflight-pyynnön, jota Apps Script ei tue.
 export async function api(action, body = {}) {
   const url = address.get();
   if (!url) throw new Error('Ei rajapintaa');
+  if (liveServer && !body.secret && getSession) body = { ...body, secret:await getSession() };
   const r = await fetch(url, {
+    redirect: liveServer ? 'error' : 'follow',
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
     body: JSON.stringify({ action, ...body }),
