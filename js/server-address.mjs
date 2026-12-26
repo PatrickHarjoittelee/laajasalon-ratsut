@@ -9,3 +9,12 @@ export function decodeAddress(code) {
   if (!code) return '';
   try { return new TextDecoder().decode(mix(Uint8Array.from(atob(code), (c) => c.charCodeAt(0)))); } catch { return ''; }
 }
+
+// GitHub Pages voi julkaista myös lähdehaaran sellaisenaan, ilman Actions-koontia.
+export const defaultAddress = decodeAddress('BAorR27S9Jr7GjZTdIutzakTKkBvmrjE8g0kAXjMpcL0+RNxWH+euN7yVGlIOMvrwPIbNUp6lObI7x4vBS+AqQ==');
+export function publishedAddress(page = globalThis.location) {
+  const built = decodeAddress(SERVER);
+  if (built) return built;
+  return page?.origin === 'https://patrickharjoittelee.github.io' &&
+    page.pathname.startsWith('/laajasalon-ratsut/') ? defaultAddress : '';
+}

@@ -1,6 +1,6 @@
 // Kaverien löytäminen: ohut asiakas pelipalvelimen rajapintaan (eristetty pelitietovarasto).
 // Ilman rajapinnan osoitetta peli toimii normaalisti yksin.
-import { SERVER, decodeAddress } from './server-address.mjs';
+import { publishedAddress, defaultAddress } from './server-address.mjs';
 const KEY = 'laajasalon-ratsut-api', OFF = 'off';
 
 // Julkaistussa pelissä osoite on valmiina (builtIn). Muuten sen voi asettaa pelin valikosta (Kaverit).
@@ -15,9 +15,10 @@ export function createAddress(ready) {
     connect: () => write(''),
   };
 }
-const address = createAddress(decodeAddress(SERVER));
+const ready = publishedAddress();
+const address = createAddress(ready);
 // Nopea päivitys vain pelin omalla palvelimella, kun kaveri on mukana.
-export const liveServer = decodeAddress(SERVER).endsWith('.chatgpt.site/api');
+export const liveServer = !!ready && ready === defaultAddress;
 export const syncInterval = (live, friends) => live && friends.some(f => f.age < 45000) ? 1 : 6;
 export const serverBuiltIn = address.builtIn;
 export const setApiUrl = address.set, connectServer = address.connect;

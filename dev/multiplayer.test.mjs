@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { publishedAddress } from '../js/server-address.mjs';
 import { syncInterval } from '../js/sync.js';
 import { defaultAddress, withAddress } from '../tools/server-address.mjs';
 import { readFileSync } from 'node:fs';
@@ -35,4 +36,13 @@ test('Yksityisen palvelimen kirjautumisohjaus pysäyttää testin ennen tunnuste
     return new Response(null, { status: 302 });
   }), /julkinen pääsy .*302/);
   assert.deepEqual(calls, ['GET']);
+});
+
+test('Suora haarajulkaisu yhdistää vain pelin omassa osoitteessa', () => {
+  const path = '/laajasalon-ratsut/';
+  const host = 'https://patrickharjoittelee.github.io';
+  assert.equal(publishedAddress(new URL(host + path + '?demo=1')), defaultAddress);
+  assert.equal(publishedAddress(new URL(host + '/toinen/')), '');
+  assert.equal(publishedAddress(new URL('https://example.org' + path)), '');
+  assert.equal(publishedAddress(new URL('http://localhost:8000' + path)), '');
 });

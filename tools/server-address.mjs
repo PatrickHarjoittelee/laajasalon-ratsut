@@ -2,10 +2,9 @@
 // PELIPALVELIN voi edelleen ohittaa julkaisun oletuksen omalla Apps Script -osoitteella.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { encodeAddress, decodeAddress } from '../js/server-address.mjs';
+import { encodeAddress, defaultAddress } from '../js/server-address.mjs';
 
-// Julkinen palveluosoite. Koodaus ei ole salaus eikä käyttäjän tunniste.
-export const defaultAddress = decodeAddress('BAorR27S9Jr7GjZTdIutzakTKkBvmrjE8g0kAXjMpcL0+RNxWH+euN7yVGlIOMvrwPIbNUp6lObI7x4vBS+AqQ==');
+export { defaultAddress };
 export const validAddress = (url) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/.test(url);
 export const withAddress = (source, url) => {
   const out = source.replace(/^export const SERVER = '[^']*';$/m, `export const SERVER = '${encodeAddress(url)}';`);
