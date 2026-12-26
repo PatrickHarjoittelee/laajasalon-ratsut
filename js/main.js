@@ -9,6 +9,9 @@ import { createSaariTraffic } from './saari-traffic.js';
 import { createDogWalkers } from './dog-walkers.js';
 import { createParkedCars } from './parked-cars.js';
 import { mallInteraction } from './saari-mall.js';
+import { schoolInteraction } from './school.js';
+import { SUBJECTS, drawHomework } from './homework-questions.mjs';
+import { normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from './homework-state.mjs';
 import { saariLabelSize } from './poi-label.mjs';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
@@ -71,6 +74,7 @@ S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
 S.raceQueue = normalizeQueue(S.raceQueue);
+S.homework = normalizeHomework(S.homework);
 Object.assign(S,normalizeEquipment(S.tack,S.pets));
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
@@ -175,10 +179,11 @@ function toast(msg) {
 }
 const modal = $('#modal'), card = $('#card');
 let menuBuild = null, menuLive = false;
-function openMenu(build, opts = {}) { menuBuild = build; menuLive = !!opts.live; renderMenu(); modal.classList.add('open'); }
+function openMenu(build, opts = {}) { menuBuild = build; menuLive = !!opts.live; homeworkView=!!opts.homework; renderMenu(); modal.classList.add('open'); }
 function closeMenu() {
   menuBuild = null;
   menuLive = false;
+  homeworkView=false;
   if (card.contains(document.activeElement)) document.activeElement.blur();
   modal.classList.remove('open');
   for (const k in keys) keys[k] = false;
@@ -226,6 +231,7 @@ function refreshHud() {
 }
 const addStat = (k, v) => { if (S.recovery) return; S.stats[k] = clamp(S.stats[k] + v, 0, 100); };
 function pay(cost) {
+  if (!homeworkGuard()) return false;
   if (S.coins < cost) { toast('Ei tarpeeksi kolikoita 🪙'); return false; }
   S.coins -= cost; return true;
 }
@@ -356,7 +362,7 @@ function addPoi(type, name, x, n, group, extra = {}) {
   label.position.set(x, labelY, -n);
   if (extra.shop) label.scale.set(7.5, 7.5 * 112 / 512, 1);
   scene.add(label);
-  const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true, mallId: extra.mall?.id || null };
+  const p = { type, name, x, n, r: extra.r ?? 13, group, label, emoji, color: extra.color, key: extra.key || `${type}|${name}`, cat: extra.cat, shop: extra.shop === true, mallId: extra.mall?.id || null, schoolId: extra.school?.id || null };
   pois.push(p);
   return p;
 }
@@ -438,15 +444,18 @@ function placePois() {
       m.name.toLocaleLowerCase('fi')===landmarkName||
       landmarkName.includes(m.id.toLocaleLowerCase('fi'))||
       m.plan?.landmarkNames?.some(name=>name.toLocaleLowerCase('fi')===landmarkName)):null;
+    const school=l.cat==='school'?(world.schools||[]).filter(m=>m.matches?.(l)||m.name.toLocaleLowerCase('fi')===landmarkName).sort((a,b)=>Math.hypot(a.plan.x-l.x,a.plan.n-l.n)-Math.hypot(b.plan.x-l.x,b.plan.n-l.n))[0]:null;
+    if(school&&placed.has(school.id))continue;
     const shop = !!mall || l===saari;
     if(mall&&placed.has(mall.id))continue;
-    const f = mall?.hitchValid ? mall.hitch : world.findFree(l.x,l.n,150,5);
+    const f = mall?.hitchValid ? mall.hitch : school?.hitchValid ? school.hitch : world.findFree(l.x,l.n,150,5);
     if (!f) continue;
-    addPoi('landmark', mall?.name || (l===saari?'Kauppakeskus Saari':l.name||def.name), f.x,f.n, mall?new THREE.Group():makeBeacon(def.color),{
-      r:shop?20:18,emoji:def.emoji,color:def.color,cat:l.cat,shop,mall,
+    addPoi('landmark', mall?.name || school?.name || (l===saari?'Kauppakeskus Saari':l.name||def.name), f.x,f.n, (mall||school)?new THREE.Group():makeBeacon(def.color),{
+      r:shop?20:18,emoji:def.emoji,color:def.color,cat:l.cat,shop,mall,school,
       key:`lm|${l.cat}|${l.name||''}|${Math.round(l.x/25)},${Math.round(l.n/25)}`,
     });
     if(mall)placed.add(mall.id);
+    else if(school)placed.add(school.id);
     else if(l===saari)placed.add('saari');
   }
   for(const mall of world.malls){
@@ -463,6 +472,10 @@ function placePois() {
     if(f)addPoi('landmark','Kauppakeskus Saari',f.x,f.n,makeBeacon(LM.mall.color),{
       r:20,emoji:LM.mall.emoji,color:LM.mall.color,cat:'mall',shop:true,key:'lm|mall|saari',
     });
+  }
+  for(const school of world.schools||[]){
+    if(placed.has(school.id)||!school.hitchValid)continue;
+    addPoi('landmark',school.name,school.hitch.x,school.hitch.n,new THREE.Group(),{r:18,emoji:LM.school.emoji,color:LM.school.color,cat:'school',school,key:'lm|school|'+school.id});
   }
   // Esteradat ja maastoradat
   courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished, extraDefs: lc ? lc.courseDefs : [] });
@@ -493,6 +506,7 @@ function placePois() {
 const raceTime = (time) => fmtTime(time) + ',' + String(Math.floor((time % 1) * 100)).padStart(2, '0');
 
 function startRace(c) {
+  if(!homeworkGuard())return;
   if (S.recovery) return needCare();
   if (exhausted) { refusedAt = -1e9; refuseRide(); return; }
   closeMenu();
@@ -547,6 +561,7 @@ function boardNode(c, sent = null) {
   return el;
 }
 function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
+  if(!homeworkGuard())return;
   const practice = c.fallback || !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
   const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total);
   if (!result) return;
@@ -607,6 +622,7 @@ const questStatus = (q) => {
 };
 
 function questMenu(filter = 'find') {
+  if(!homeworkGuard())return homeworkMenu();
   const tabs = [['find', 'Löydöt'], ['deliver', 'Toimitukset'], ['race', 'Aikakisat'], ['inventory', 'Omat löydöt']];
   const tabsNode = document.createElement('div');
   tabsNode.className = 'chips quest-tabs';
@@ -651,6 +667,7 @@ function questMenu(filter = 'find') {
 }
 
 function questDetails(q) {
+  if(!homeworkGuard())return homeworkMenu();
   if (q.kind === 'race') {
     const c = courses?.list.find((item) => item.id === q.course);
     if (c) return courseMenu(c);
@@ -677,12 +694,13 @@ function questDetails(q) {
   const items = [];
   if (spot && stage !== 'done') {
     items.push({ label: S.quests.active === q.id ? 'Jatka tehtävää' : 'Seuraa tehtävää', run: () => {
+      if(!homeworkGuard())return;
       followQuest(S.quests, q.id); save(); closeMenu();
     } });
     const destination = stage === 'carrying' ? spot.recipient : spot.anchor;
     if (destination) {
       items.push({ label: `🧭 Pikamatka: ${destination.name}`, note: stage === 'carrying' ? 'Vie esine perille' : 'Matka vihjeen maamerkille, ei esineen luo',
-        cost: TRAVEL_COST, run: () => { followQuest(S.quests, q.id); save(); teleport(destination.x, destination.n, destination.name, true); } });
+        cost: TRAVEL_COST, run: () => { if(!homeworkGuard())return; followQuest(S.quests, q.id); save(); teleport(destination.x, destination.n, destination.name, true); } });
     }
   }
   items.push({ label: '← Tehtäväkirjaan', run: () => questMenu(q.kind) });
@@ -690,6 +708,7 @@ function questDetails(q) {
 }
 
 function questInteraction() {
+  if(homeworkDue())return null;
   const q = findQuest(S.quests.active);
   if (!q || courses?.active) return null;
   const spot = questSpots.get(q.id);
@@ -704,6 +723,7 @@ function questInteraction() {
 }
 
 function doQuestInteraction(action) {
+  if(!homeworkGuard())return;
   const { q, pickup } = action;
   const result = pickup ? pickUpQuestItem(S.quests, q.id) : deliverQuestItem(S.quests, q.id, true);
   if (!result) return;
@@ -714,7 +734,7 @@ function doQuestInteraction(action) {
 }
 
 function refreshQuestWorld(dt) {
-  const q = findQuest(S.quests.active);
+  const q = homeworkDue()?null:findQuest(S.quests.active);
   const spot = q && questSpots.get(q.id);
   const stage = q && questStage(S.quests, q.id);
   const hungry = q && stage === 'hunting' && spot && !courses?.active;
@@ -734,7 +754,7 @@ const coursePath = (c) => (c.long ? c.route.filter((_, i) => i % 4 === 0) : [c.s
 function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
   clearings.push(...(lc?.paddocks?.clearings || []));
-  for(const mall of world.malls)for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
+  for(const mall of [...world.malls,...(world.schools||[])])for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
     const path = coursePath(c);
@@ -853,7 +873,7 @@ function homeAction() {
   if (foot.seat) return { label: 'Nouse ylös', run: standUp };
   const spot = homestead.spotAt(player.x, player.n, kitchen && kitchen.left <= 0);
   if (spot?.kind === 'stove') return { label: 'Laita ruokaa', run: () => cookMenu(spot) };
-  if (spot?.kind === 'table') return { label: `Istu syömään ${DISHES[kitchen.dish].emoji}`, run: () => sitDown(spot, EAT_TIME) };
+  if (spot?.kind === 'table') return { label: `Istu syömään ${DISHES[kitchen.dish].emoji}`, run: () => {if(homeworkGuard())sitDown(spot,EAT_TIME);} };
   if (spot?.kind === 'sofa') return { label: 'Istu sohvalle', run: () => { sitDown(spot); toast('Televisiossa on heppaohjelma 📺 Hevonen lepää pihalla.'); } };
   return { label: 'Mene ulos', run: () => useHomeDoor('out') };
 }
@@ -864,6 +884,7 @@ function sitDown(spot, eat = 0) {
 }
 function standUp() { Object.assign(player, foot.seat.back, { v: 0 }); foot.seat = null; }
 function cookMenu(spot) {
+  if(!homeworkGuard())return;
   if (kitchen) return toast(`${DISHES[kitchen.dish].name} odottaa jo pöydässä ${DISHES[kitchen.dish].emoji}`);
   openMenu(() => ({
     title: 'Hella', sub: 'Mitä laitetaan ruoaksi?',
@@ -881,7 +902,7 @@ function updateHome(dt) {
     if (foot) foot.cooking = false;
     toast(`${DISHES[kitchen.dish].name} on valmis ${DISHES[kitchen.dish].emoji} Mene pöytään syömään.`);
   }
-  if (foot?.seat?.eat > 0 && (foot.seat.eat -= dt) <= 0 && kitchen) {
+  if (!homeworkDue() && foot?.seat?.eat > 0 && (foot.seat.eat -= dt) <= 0 && kitchen) {
     const d = DISHES[kitchen.dish];
     for (const k in d.gives) addStat(k, d.gives[k]);
     kitchen = null; toast(`Nam, olipa hyvää! ${d.note} ${d.emoji}`); save(); refreshHud();
@@ -957,6 +978,7 @@ function placeShoes() {
 
 // ---------- Hoito ----------
 function stableMenu(poi) {
+  if(!homeworkGuard())return;
   const own = poi.type === 'homestable';
   const price = (c) => (own ? 0 : c);
   openMenu(() => ({
@@ -965,7 +987,7 @@ function stableMenu(poi) {
     items: [
       ...(own && homestead ? [{ label: '🏠 Vie omaan karsinaan', note: `${S.name} jää karsinaan ja sinä tulet alas selästä`, run: toOwnStall }] : []),
       { label: 'Ruoki', note: 'Heinää ja kauraa', cost: price(3), run: () => { if (pay(price(3))) { addStat('food', 45); addStat('mood', 3); toast('Nam! Ruokatilanne parani 🌾'); save(); refreshHud(); } } },
-      { label: 'Juota', note: 'Raikasta vettä', run: () => { addStat('water', 60); toast('Vesi maistui 💧'); save(); refreshHud(); } },
+      { label: 'Juota', note: 'Raikasta vettä', run: () => { if(!homeworkGuard())return; addStat('water', 60); toast('Vesi maistui 💧'); save(); refreshHud(); } },
       { label: 'Harjaa ja putsaa kaviot', cost: price(2), run: () => { if (pay(price(2))) { addStat('clean', 55); addStat('mood', 8); toast('Hevonen kiiltää ✨'); save(); refreshHud(); } } },
       { label: 'Anna levätä', note: 'Palauttaa energiaa', cost: price(2), run: () => { if (pay(price(2))) { addStat('energy', 50); addStat('mood', 4); toast('Hyvä lepo 😴'); save(); refreshHud(); } } },
     ],
@@ -1013,13 +1035,14 @@ function clearFriends() {
 function discoveredCount() { return S.found.length; }
 function discoverTotal() { return pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').length; }
 
+function guardCare(items){return items.map(item=>({...item,run:()=>{if(homeworkGuard())item.run();}}));}
 function snackItems() {
   return [
     { label: 'Osta herkku 🍦', note: 'Hevosen mieliala +14', cost: 3, run: () => {
       if (!pay(3)) return;
       addStat('mood', 14); toast('Maistuu! 🍦'); save(); refreshHud();
     } },
-    kioskWaterOption({addStat, toast, save, refreshHud}),
+    ...guardCare([kioskWaterOption({addStat, toast, save, refreshHud})]),
     { label: 'Osta porkkana 🥕', note: 'Syötä heti: hevosen ruoka +12 ja mieliala +6', cost: 4, run: () => {
       if (!pay(4)) return;
       addStat('food', 12); addStat('mood', 6); toast('Hevonen rouskuttaa porkkanaa 🥕'); save(); refreshHud();
@@ -1029,6 +1052,7 @@ function snackItems() {
 
 function hangoutMenu(poi) {
   const isKiosk = poi.type === 'kiosk', isCare = poi.cat === 'dog_park';
+  if((isKiosk||isCare)&&!homeworkGuard())return;
   if (!friends.length || friends[0].home !== poi) spawnFriends(poi);
   openMenu(() => {
     const real = [...remote.values()].filter((r) => Math.hypot(r.x - poi.x, r.n - poi.n) < 40).map((r) => r.name);
@@ -1038,7 +1062,7 @@ function hangoutMenu(poi) {
       real.length ? `Oikeat kaverit täällä: ${real.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
     const items = [];
-    if (isCare) items.push(...parkCareOptions({addStat, toast, save, refreshHud}));
+    if (isCare) items.push(...guardCare(parkCareOptions({addStat, toast, save, refreshHud})));
     if (isKiosk) {
       items.push(
         ...snackItems(),
@@ -1307,7 +1331,7 @@ function zooGateAction() {
     title: 'Korkeasaaren portti', sub: `Pelilippu ${ZOO_TICKET_PRICE} pelieuroa · saldo ${Math.floor(S.coins)} pelieuroa`,
     items: [
       { label: `Osta lippu · ${ZOO_TICKET_PRICE} pelieuroa`, run: () => {
-        if (!foot || !zooVisit?.boothNear(player)) return;
+        if (!foot || !zooVisit?.boothNear(player) || !homeworkGuard()) return;
         if (buyZooTicket(S) === 'short') { toast('Ei tarpeeksi pelieuroja Korkeasaaren lippuun.'); return; }
         save(); closeMenu(); refreshHud(); toast('Korkeasaaren pelilippu on voimassa!');
       } },
@@ -1315,6 +1339,134 @@ function zooGateAction() {
     ],
   })) };
 }
+
+// ---------- Koulu ja päivittäiset läksyt ----------
+// Suomen kellonaika on yhteinen kaikille pelaajille. Edistymistä ei
+// lähetetä kaveripalveluun eikä oikeaa ikää kysytä.
+function homeworkDue(){return !!world?.schools?.some(s=>s.hitchValid)&&homeworkLocked(S.homework);}
+let homeworkTickAt=-1, homeworkView=false, lastHomeworkDue=null;
+function tickHomework(){
+  const now=Date.now(), second=Math.floor(now/1000);
+  if(second===homeworkTickAt)return;
+  homeworkTickAt=second;
+  const before=lastHomeworkDue,day=S.homework.day;
+  if(advanceHomework(S.homework,now))save();
+  const due=homeworkDue();lastHomeworkDue=due;
+  if(due&&(!before||day!==S.homework.day)){
+    if(courses?.active)courses.cancel('Läksyt aktivoituivat. Käy koulussa ja aloita kisa uudelleen.');
+    if(menuBuild&&!homeworkView&&started)closeMenu();
+    toast('📚 Läksyt odottavat! Tee yksi aine, niin muut toiminnot avautuvat.');
+  }
+  const b=$('#homeworkHud'),count=homeworkProgress(S.homework);
+  b.hidden=!world?.schools?.some(s=>s.hitchValid);
+  b.textContent=(due?'🔒 ':'📚 ')+'Läksyt '+count+'/3'+(due?' · tee yksi aine':'');
+  b.classList.toggle('due',due);
+}
+function homeworkGuard(){
+  // Check again inside every purchase/action, including at the hour boundary
+  // with an old menu open.
+  if(advanceHomework(S.homework))save();
+  if(!homeworkDue())return true;
+  if(courses?.active)courses.cancel('Läksyt aktivoituivat.');
+  toast('🔒 Tee läksyt koulussa ensin. Avaa pelivalikon Läksyt.');
+  return false;
+}
+function schoolContext(){
+  if(!world)return null;
+  const inside=world.schoolAt?.(player.x,player.n);
+  if(inside)return {school:inside,action:schoolInteraction(inside,player,foot)};
+  for(const school of world.schools||[]){
+    const action=schoolInteraction(school,player,foot);
+    if(action)return {school,action};
+  }
+  return null;
+}
+function schoolAction(){
+  const match=schoolContext(),school=match?.school,action=match?.action;
+  if(!action)return null;
+  if(foot?.seat?.school===school?.id && foot?.seat?.school)return {label:'Jatka läksyjä / nouse pulpetista',run:()=>homeworkMenu()};
+  return {label:action.label,run:()=>{
+    if(action.type==='guide')return toast(action.label);
+    if(action.type==='tie'&&foot&&!foot.tiedSchool&&!foot.tiedMall){
+      setLeading(false);
+      Object.assign(foot,{x:school.hitch.x,n:school.hitch.n,h:school.hitch.h,v:0,calling:false,tiedSchool:school.id});
+      toast('Hevonen on kiinni. Kävele luokkaan ja valitse pulpetti.');showMountButton();
+    }else if(action.type==='untie'&&foot?.tiedSchool===school.id){
+      foot.tiedSchool=null;setLeading(true,'Hevonen irrotettu.');
+    }else if(action.type==='desk'&&foot&&!foot.leading){
+      sitDown(action.desk.spot||action.desk.seat||action.desk);
+      foot.seat.school=school.id;
+      homeworkMenu();
+    }
+  }};
+}
+function travelToSchool(school){
+  if(advanceHomework(S.homework))save();
+  if(loadingArea||!school.hitchValid)return false;
+  const p=school.hitch,area=missing(p.x,p.n);
+  if(area){void loadArea(area,()=>{if(travelToSchool(school)&&big.open)closeBigMap();});return false;}
+  if(!homeworkDue())return teleport(p.x,p.n,school.name,true);
+  courses?.cancel();roofRide=null;
+  if(S.recovery&&foot){
+    if(foot.seat)standUp();
+    if(foot.leading)setLeading(false);
+    Object.assign(foot,{x:p.x,n:p.n,h:p.h,tiedMall:null,tiedSchool:null,v:0,calling:false});
+    // A stranded horse can reach school but remains in need of recovery.
+    const arrival=world.findFree(p.x+2,p.n,8,.35)||p;
+    Object.assign(player,arrival,{h:p.h,v:0,y:0,vy:0,swim:false,sink:0});
+    Object.assign(S.recovery,{x:p.x,n:p.n,h:p.h,walked:0});
+  }else{
+    mountUp();Object.assign(player,p,{v:0,y:0,vy:0,swim:false,sink:0});
+  }
+  cameraJump=true;camOffYaw=0;closeMenu();closeBigMap();save();
+  toast('🏫 '+school.name+' · kiinnitä hevonen ja mene luokkaan.');
+  return true;
+}
+function homeworkMenu(){
+  if(advanceHomework(S.homework))save();
+  const seat=foot?.seat;
+  const school=seat?.school&&world.schoolAt?.(player.x,player.n);
+  const schools=(world.schools||[]).filter(s=>s.hitchValid).sort((a,b)=>Math.hypot(a.hitch.x-player.x,a.hitch.n-player.n)-Math.hypot(b.hitch.x-player.x,b.hitch.n-player.n));
+  openMenu(()=>({
+    title: '📚 Päivän läksyt · 3. luokka',
+    sub: homeworkProgress(S.homework)===3?'Kaikki päivän läksyt tehty!':homeworkDue()?'🔒 Tee yksi 20 kysymyksen aine, niin muut tehtävät, ostokset ja huolto avautuvat.':'Seuraava velvoite tasatunnilla. Voit tehdä loput jo nyt.',
+    items:[
+      ...SUBJECTS.map(sub=>{
+        const progress=S.homework.subjects[sub.id]?.index||0;
+        return {label:sub.label+' · '+progress+'/20',note:progress===20?'✓ Tehty tänään':school?'Oikein +2 €, väärin −1 €':'Valitse pulpetti koulun luokassa',disabled:!school||progress===20,run:()=>homeworkQuiz(sub.id)};
+      }),
+      ...(school?[{label:'Nouse pulpetista',run:()=>{standUp();closeMenu();}}]:schools.map(s=>({label:'🏫 '+s.name,note:homeworkDue()?'Ilmainen koulumatka':'Pikamatka 3 €',run:()=>travelToSchool(s)}))),
+      {label:'Sulje',run:closeMenu},
+    ]
+  }),{homework:true});
+}
+function homeworkQuiz(id,feedback=null){
+  if(!foot?.seat?.school||!world.schoolAt?.(player.x,player.n))return homeworkMenu();
+  const sub=SUBJECTS.find(s=>s.id===id);
+  if(!sub)return homeworkMenu();
+  const attempt=beginHomework(S.homework,id,drawHomework);save();
+  const day=S.homework.day;
+  openMenu(()=>{
+    if(day!==S.homework.day)return {title:'📚 Uusi päivä',sub:'Päivän läksyt ovat vaihtuneet.',items:[{label:'Valitse aine',run:homeworkMenu}]};
+    const index=attempt.index,done=index===20,q=attempt.questions[index];
+    const node=document.createElement('div');node.className='homework-question';
+    if(feedback){
+      const f=document.createElement('p');f.className=feedback.correct?'correct':'wrong';
+      f.textContent=feedback.correct?'✓ Oikein! +2 €':'Oikea vastaus: '+feedback.answer+' · −'+(-feedback.delta)+' €';node.append(f);
+    }
+    const p=document.createElement('h3');
+    p.textContent=done?'Valmis! '+attempt.correct+'/20 oikein':q.question;node.append(p);
+    return {title:'📚 '+sub.label,sub:'3. luokka · '+index+'/20 · saldo '+Math.floor(S.coins)+' €',node,
+      items:done?[{label:'Tehty · '+(attempt.earned>=0?'+':'')+attempt.earned+' €',disabled:true,run:()=>{}},{label:'← Valitse toinen aine',run:homeworkMenu}]:
+      [...q.choices.map((choice,i)=>({label:choice,run:()=>{
+        const result=answerHomework(S.homework,id,day,index,i,S.coins);
+        if(!result)return homeworkMenu();
+        S.coins=result.coins;save();refreshHud();homeworkTickAt=-1;tickHomework();
+        homeworkQuiz(id,result);
+      }})),{label:'← Keskeytä ja jatka myöhemmin',run:homeworkMenu}]};
+  },{homework:true});
+}
+$('#homeworkHud').addEventListener('click',homeworkMenu);
 
 function mallContext(){
   if(!world)return null;
@@ -1332,15 +1484,15 @@ function mallAction() {
   if (!action) return null;
   return { label:action.label, run: () => {
     if (action.type === 'guide') return toast(action.label);
-    if (action.type === 'tie' && foot && !foot.tiedMall) {
+    if (action.type === 'tie' && foot && !foot.tiedMall && !foot.tiedSchool) {
       setLeading(false);
       Object.assign(foot,{x:mall.hitch.x,n:mall.hitch.n,h:mall.hitch.h,v:0,calling:false,tiedMall:mall.id});
       toast('Hevonen on kiinni. Voit kävellä kauppakeskukseen lasiovista.'); showMountButton();
     } else if (action.type === 'untie' && foot?.tiedMall===mall.id) {
       foot.tiedMall=null; setLeading(true,'Hevonen irrotettu. Voit taluttaa sen tai nousta satulaan.');
-    } else if (action.type === 'equipment') riderShop('Ratsastustarvikkeet · '+mall.name,false);
-    else if (action.type === 'pets') petStore();
-    else if (action.type === 'food') openMenu(() => ({
+    } else if (action.type === 'equipment' && homeworkGuard()) riderShop('Ratsastustarvikkeet · '+mall.name,false);
+    else if (action.type === 'pets' && homeworkGuard()) petStore();
+    else if (action.type === 'food' && homeworkGuard()) openMenu(() => ({
       title: '🛒 '+action.shop.name+' · '+mall.name,
       sub: 'Herkkuja, porkkanoita ja vettä. Sama pelikassa kuin kioskeilla.',
       items: [...snackItems(), { label: 'Takaisin käytävälle', run: closeMenu }],
@@ -1349,6 +1501,14 @@ function mallAction() {
 }
 function interact() {
   if (menuBuild) return;
+  if(advanceHomework(S.homework))save();
+  const school=schoolAction();if(school)return school.run();
+  if(world.schoolAt?.(player.x,player.n))return toast('Valitse vapaa pulpetti ja paina toimintopainiketta.');
+  if(homeworkDue()){
+    const mall=mallContext();if(['tie','untie','guide'].includes(mall?.action?.type))return mallAction()?.run();
+    const door=homeDoor();if(door==='in'||door==='out')return useHomeDoor(door);
+    return homeworkMenu();
+  }
   if (S.recovery) {
     const target=nearestCare(pois,foot);
     if (!recover(S,foot,player,target)) return toast(recoveryHint());
@@ -1371,6 +1531,7 @@ function interact() {
   const mall=mallAction(); if (mall) return mall.run();
   if (world.mallAt(player.x,player.n)) return toast('Kulje keskikäytävältä haluamasi myymälän ovelle.');
   if (!nearest) return;
+  if(nearest.cat==='school'&&!nearest.schoolId)return toast('Tämän koulun luokka ei ole käytettävissä kartan rajojen sisällä. Valitse Läksyt-valikosta toinen koulu.');
   if (nearest.type === 'stable' || nearest.type === 'homestable') stableMenu(nearest);
   else if (nearest.shop) {
     if (nearest.mallId) return toast('Ratsastusliike on kauppakeskuksen sisällä. Kulje sisään jalan.');
@@ -1383,6 +1544,9 @@ function interact() {
 
 const TRAVEL_COST = 3;   // kolikkoa / pikamatka
 function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
+  if(advanceHomework(S.homework))save();
+  const school=(world?.schools||[]).find(m=>m.hitchValid&&Math.hypot(m.hitch.x-x,m.hitch.n-n)<.1);
+  if(homeworkDue()){if(school)return travelToSchool(school);if(!homeworkGuard())return false;}
   if (S.recovery) { needCare(); return false; }
   if (S.coins < cost) { toast(`Pikamatka maksaa ${cost} 🪙. Kolikoita saa ratsastamalla.`); return false; }
   if(loadingArea)return false;
@@ -1419,7 +1583,7 @@ function travelMenu() {
       ...(S.home ? [{ label: '🏠 Koti', cost: TRAVEL_COST, run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', cost: TRAVEL_COST, run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
       ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
       ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
-      ...pois.filter((p) => ['kiosk', 'landmark', 'zoo-gate'].includes(p.type)).map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop || p.type === 'zoo-gate') })),
+      ...pois.filter((p) => ['kiosk', 'landmark', 'zoo-gate'].includes(p.type)).map((p) => ({ label: p.emoji + ' ' + p.name, cost: p.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop || !!p.schoolId || p.type === 'zoo-gate') })),
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
   }));
@@ -1691,6 +1855,7 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
   };
   buy.onclick = () => {
     if (!shop || !selected || S.rider[group.key] === selected.id) return;
+    if (!ownsRiderOption(S.riderOwned,group.key,selected) && !homeworkGuard())return;
     if (!ownsRiderOption(S.riderOwned, group.key, selected)) {
       const result = buyRiderOption(S.riderOwned, S.coins, group.key, selected.id);
       if (!result) return updateSelection();
@@ -1801,6 +1966,7 @@ function tackOptions(key,shop){
   buy.onclick=()=>{
     const owned=ownsTack(S.tack,key,selected.id);
     if(equippedId()===selected.id)return;
+    if(!owned&&!homeworkGuard())return;
     if(!owned&&(!shop||!atTackStore()))return toast('Osta varuste kauppakeskuksen ratsastusliikkeestä.');
     if(petResult(owned?selectTack(S,key,selected.id):buyTack(S,key,selected.id),selected.label+' valittu.'))draw();
     updateSelection();
@@ -1811,6 +1977,7 @@ function tackOptions(key,shop){
   ]}));
 }
 function petStore(){
+  if(!homeworkGuard())return;
   if(!atPetStore())return toast('Lemmikkikauppa on kauppakeskuksen sisällä. Kulje sisään jalan.');
   openMenu(()=>({title:'🐾 Lemmikkikauppa · '+currentMallName(),sub:`Valitse uusi kaveri tai juhlapanta · ${Math.floor(S.coins)} 🪙`,items:[
     ...Object.entries(PET_TYPES).map(([kind,t])=>({label:t.emoji+' '+t.name,note:'Kolme vaihtoehtoa',run:()=>petSpecies(kind)})),
@@ -1880,7 +2047,7 @@ function petDetail(id,back=null){
     actionDisabled:i=>owned?coatOf(S.pets,id)===i:!atPetStore()||!!S.pets.active||S.coins<cost,
     onAction:i=>{
       if(owned)petResult(selectPetCoat(S,id,i),'Turkin väri vaihdettu.');
-      else if(atPetStore()&&petResult(buyPet(S,id,i),p.name+' tulee mukaasi!'))petStore();
+      else if(homeworkGuard()&&atPetStore()&&petResult(buyPet(S,id,i),p.name+' tulee mukaasi!'))petStore();
     }
   });
   fitting.select(current);
@@ -1895,7 +2062,7 @@ function collarStore(){
     onAction:c=>{
       if(!atPetStore())return toast('Osta panta lemmikkikaupasta.');
       if(ownsCollar(S.pets,c)){if(id)petResult(selectCollar(S,id,c),'Panta valittu.');}
-      else if(petResult(buyCollar(S,c),'Panta ostettu.')){if(id&&!S.pets.active)petResult(selectCollar(S,id,c),'Panta valittu.');collarStore();}
+      else if(homeworkGuard()&&petResult(buyCollar(S,c),'Panta ostettu.')){if(id&&!S.pets.active)petResult(selectCollar(S,id,c),'Panta valittu.');collarStore();}
     }
   });
   fitting.select(choices.some(c=>c.id===String(collarOf(S.pets,id)))?String(collarOf(S.pets,id)):choices[0].id);
@@ -2054,6 +2221,7 @@ function openMainMenu() {
     title: 'Pelivalikko',
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
+      { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Käy koulussa ennen muita tehtäviä':'3. luokka · matematiikka, maantieto, englanti',run:homeworkMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota yhteys käyttöön', run: () => friendsMenu() },
@@ -2148,8 +2316,8 @@ function toggleMount() {
   if (!started || menuBuild || big.open) return;
   if (!foot) return dismount();
   if (homeDoor() === 'out') return toast('Mene ensin ulos ovesta (E)');
-  if (world.mallAt(player.x,player.n)) return toast('Hevonen odottaa ulkona. Kävele ulos lasiovista.');
-  if (foot.tiedMall) return toast('Irrota hevonen ensin kiinnityspaikassa (toimintopainike / E).');
+  if (world.mallAt(player.x,player.n)||world.schoolAt?.(player.x,player.n)) return toast('Hevonen odottaa ulkona. Kävele ulos ovesta.');
+  if (foot.tiedMall||foot.tiedSchool) return toast('Irrota hevonen ensin kiinnityspaikassa (toimintopainike / E).');
   if (horseAway() <= MOUNT_REACH) { showMountMenu($('#mountMenu').hidden); return; }   // valinta: ylös tai taluta / irrota
   if (S.recovery) return toast('Palaa hevosen luo ja valitse Taluta');
   foot.calling = true; foot.t = 0;
@@ -2168,7 +2336,7 @@ function showMountMenu(open) {
 
 function mountFromGround() {
   if (S.recovery) return needCare();
-  if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH || foot.tiedMall || world.mallAt(player.x,player.n)) return;
+  if (!foot || menuBuild || homeDoor() === 'out' || horseAway() > MOUNT_REACH || foot.tiedMall || foot.tiedSchool || world.mallAt(player.x,player.n) || world.schoolAt?.(player.x,player.n)) return;
   if (zooVisit && !zooVisit.allows(player, foot.x, foot.n, S)) return toast('Ratsasta tästä lipunmyynnin kautta.');
   mountUp();
   toast('Selkään!');
@@ -2177,7 +2345,7 @@ function mountFromGround() {
 let leadRope = null;
 const ropeHand = new THREE.Vector3(), ropeRing = new THREE.Vector3();
 function toggleLead() {
-  if (!foot || menuBuild || homeDoor() === 'out' || foot.tiedMall || world.mallAt(player.x,player.n)) return;
+  if (!foot || menuBuild || homeDoor() === 'out' || foot.tiedMall || foot.tiedSchool || world.mallAt(player.x,player.n) || world.schoolAt?.(player.x,player.n)) return;
   if (foot.leading) setLeading(false, 'Päästit hevosen irti. Se odottaa tässä.');
   else if (horseAway() <= MOUNT_REACH) setLeading(true, 'Talutat hevosta');
 }
@@ -2225,7 +2393,7 @@ function mountUp() {
 }
 
 function showMountButton() {
-  const [icon, label] = foot?.tiedMall ? ['near','Hevonen kiinni'] : S.recovery && foot ? ['lead',foot.leading?'Irrota':'Taluta'] : !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
+  const [icon, label] = (foot?.tiedMall||foot?.tiedSchool) ? ['near','Hevonen kiinni'] : S.recovery && foot ? ['lead',foot.leading?'Irrota':'Taluta'] : !foot ? ['down', 'Alas'] : foot.leading ? ['lead', 'Ylös tai irrota'] : horseAway() <= MOUNT_REACH ? ['near', 'Ylös tai taluta'] : ['call', 'Kutsu'];
   setIcon($('#tMount'), ICON[icon], label);
   if (!$('#mountMenu').hidden && (!foot || menuBuild || horseAway() > MOUNT_REACH || performance.now() > mountMenuUntil)) showMountMenu(false);
 }
@@ -2234,7 +2402,7 @@ function showMountButton() {
 function updateWaitingHorse(dt) {
   const oldX=foot.x,oldN=foot.n;
   const d = horseAway();
-  if (foot.tiedMall || world.mallAt(player.x,player.n)) { foot.calling=false; foot.v=0; }
+  if (foot.tiedMall || foot.tiedSchool || world.mallAt(player.x,player.n) || world.schoolAt?.(player.x,player.n)) { foot.calling=false; foot.v=0; }
   else if (foot.leading) {
     const s = leadStep(foot, player, Math.abs(player.v), dt);
     foot.h = s.h; foot.v = s.v;
@@ -2281,7 +2449,7 @@ function updateOnFoot(dt, fwd, steer) {
     if (player.y <= 0) { player.y = 0; player.vy = 0; }
   }
   const from = { x: player.x, n: player.n };
-  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && !(foot.leading && world.mallAt(x,n)) && (!zooVisit || zooVisit.allows(from, x, n, S)),
+  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && !(foot.leading && (world.mallAt(x,n)||world.schoolAt?.(x,n))) && (!zooVisit || zooVisit.allows(from, x, n, S)),
     player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
   if (step) { zooVisit?.moved(from, step); player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
@@ -2457,7 +2625,7 @@ function updatePlayer(dt) {
 }
 
 let camGround = 0, cameraJump = false;                   // cameraJump: kamera siirtyy lähtöön heti, ei lentämällä
-const camReach = () => (world?.mallAt(player.x,player.n) ? Math.min(camDist,7.5) : homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
+const camReach = () => ((world?.mallAt(player.x,player.n)||world?.schoolAt?.(player.x,player.n)) ? Math.min(camDist,7.5) : homeDoor() === 'out' ? Math.min(camDist, foot?.seat || foot?.cooking ? 5 : 7.5) : camDist);      // sisällä kotona kamera on lähempänä
 // Kameran normaali paikka maan tasossa hevosen takana
 const eyeOnGround = () => { const yaw = player.h + camOffYaw, r = camReach() * Math.cos(camPitch); return { x: player.x - Math.sin(yaw) * r, n: player.n + Math.cos(yaw) * r }; };
 function updateCamera(dt) {
@@ -2482,7 +2650,7 @@ function updateCamera(dt) {
 const labelForward = new THREE.Vector3(), labelDelta = new THREE.Vector3();
 function updatePois(dt) {
   nearest = null;
-  let best = 1e9;
+  let best = 1e9;const due=homeworkDue();
   for (const p of pois) {
     const d = Math.hypot(p.x - player.x, p.n - player.n);
     p.label.visible = d < (p.type === 'landmark' ? 420 : 260);
@@ -2494,15 +2662,18 @@ function updatePois(dt) {
       if (size) p.label.scale.set(size.width,size.height,1);
     }
     if (p.group.userData.gem) p.group.userData.gem.rotation.y += 0.02;
-    if ((p.type === 'kiosk' || p.type === 'landmark') && d < p.r * 1.3 && !S.found.includes(p.key)) {
+    if (!due && (p.type === 'kiosk' || p.type === 'landmark') && d < p.r * 1.3 && !S.found.includes(p.key)) {
       S.found.push(p.key); S.coins += 8; save();
       toast(`${p.emoji} Löysit paikan: ${p.name} +8 🪙 (${S.found.length}/${discoverTotal()})`);
     }
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  const task = questInteraction(), home = zooGateAction() || animals?.action(player) || homeAction(), mall=mallAction();
-  if (S.recovery && !menuBuild) {
+  const school=schoolAction();
+  const task = questInteraction(), home = !due&&(zooGateAction() || animals?.action(player) || homeAction()), mall=mallAction();
+  if(school&&!menuBuild){el.textContent=(isTouch?'Toimintopainike · ':'E · ')+school.label;el.style.display='block';}
+  else if(due&&!menuBuild){el.textContent=homeDoor()==='in'?'E · Mene kotiin sisälle':foot&&homeDoor()==='out'?'E · Mene ulos':mall&&['tie','untie','guide'].includes(mallContext()?.action?.type)?'E · '+mall.label:'📚 Läksyt tekemättä · avaa Läksyt pelivalikosta';el.style.display='block';}
+  else if (S.recovery && !menuBuild) {
     el.textContent = recoveryHint();
     el.style.display = 'block';
   } else if (home && !menuBuild) {
@@ -2528,7 +2699,7 @@ function updatePois(dt) {
   for (const s of shoes) {
     if (!s.group.visible) continue;
     s.group.rotation.y += 0.03;
-    if (Math.hypot(s.x - player.x, s.n - player.n) < 3) {
+    if (!due && Math.hypot(s.x - player.x, s.n - player.n) < 3) {
       s.group.visible = false; S.shoes.push(s.id); S.coins += 5; addStat('mood', 6);
       toast(`Kultainen hevosenkenkä! +5 🪙 (${S.shoes.length}/${shoes.length})`); save();
     }
@@ -2565,7 +2736,7 @@ function drawMini() {
   for (const s of shoes) if (s.group.visible) { const [x, y] = pt(s.x, s.n); c.fillRect(x - 1.5, y - 1.5, 3 / miniZoom + 1, 3 / miniZoom + 1); }
   c.fillStyle = '#5ad06a';
   for (const f of friends) { const [x, y] = pt(f.x, f.n); c.beginPath(); c.arc(x, y, 3 / miniZoom, 0, 7); c.fill(); }
-  const monkeyGoal = !S.recovery && animals?.target(player);
+  const monkeyGoal = !homeworkDue() && !S.recovery && animals?.target(player);
   if (monkeyGoal || (S.recovery && foot)) {
     const goal=monkeyGoal || (foot.leading ? nearestCare(pois,foot)?.place : foot);
     if (goal) {
@@ -2736,12 +2907,12 @@ function bigTap(sx, sy) {
   for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
   if (!hits.length) return;
   hits.sort((u, v) => u.d - v.d);
-  const subOf = (q) => q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
+  const subOf = (q) => q.schoolId ? 'Koulu · läksyt' : q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
   const open = (best) => openMenu(() => ({
     title: `${best.emoji || ''} ${best.name}`,
     sub: subOf(best)+(missing(best.x,best.n)?' · Alue ladataan ennen matkaa':''),
     items: [
-      { label: '🧭 Pikamatka tänne', cost: TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop || best.type === 'zoo-gate')) closeBigMap(); } },
+      { label: '🧭 Pikamatka tänne', cost: best.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop || !!best.schoolId || best.type === 'zoo-gate')) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
@@ -2799,11 +2970,12 @@ function loop(now) {
   world?.marine?.update?.(trafficDt,viewer,detail().fog[1]);
   dogWalkers?.update(trafficDt,viewer);
   if (started) {
+    tickHomework();
     updatePlayer(dt);
     updateCompanion(dt);
     if(data.regional && activeAreas.size<regions.length)prefetchNearby(player.x,player.n,now);
     animals?.update(trafficDt,player,(foot?.figure || horse).group);
-    if (!zooIntro && !menuBuild && !S.recovery && animals?.target(player)) {
+    if (!zooIntro && !menuBuild && !S.recovery && !homeworkDue() && animals?.target(player)) {
       zooIntro = true;
       toast(animals.quest.carrying ? 'Vie apina tarhalle · seuraa keltaista viivaa' :
         'Apinatarhan ovi jäi auki! Seuraa keltaista viivaa ja ota apina selkään (E). Palautus +100 €');
@@ -2814,6 +2986,10 @@ function loop(now) {
       const near=mall.contains(player.x,player.n)||Math.hypot(player.x-mall.entry.x,player.n-mall.entry.n)<detail().fog[1]+250;
       mall.root.visible=available&&near;
       if(mall.root.visible)mall.update(dt,player,eyeOnGround(),foot?.tiedMall===mall.id?horse.leadRing(ropeRing):null);
+    }
+    for(const school of world.schools||[]){
+      school.root.visible=(!data.regional||!missing(school.entry.x,school.entry.n))&&(school.contains(player.x,player.n)||Math.hypot(player.x-school.entry.x,player.n-school.entry.n)<detail().fog[1]+250);
+      if(school.root.visible)school.update(dt,player,eyeOnGround(),foot?.tiedSchool===school.id?horse.leadRing(ropeRing):null);
     }
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
@@ -2862,6 +3038,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     const mappedFences = await cityFences;
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
     world = buildWorld(scene, data, { lite: isTouch });
+    for(const school of world.schools||[])school.root.visible=false;
     trams = createTrams(scene, world, !data.demo, 680);
     saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch, districts:true});
     dogWalkers = createDogWalkers(scene, world, data, {lite: isTouch});
@@ -2876,7 +3053,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     await new Promise((r) => setTimeout(r, 0));
     const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
-    for(const mall of world.malls)parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
+    for(const mall of [...world.malls,...(world.schools||[])])parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
     for (const c of courses.list) {
       const path = coursePath(c);
       for (let i=1;i<path.length;i++) {

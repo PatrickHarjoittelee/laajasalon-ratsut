@@ -116,7 +116,7 @@ test('regional base builds all four shopping centres from shared footprints; rea
 test('actual main mall action routes shopping and tether release to the specific centre; old discovery keys retained',()=>{
  const {world,data}=worldFixture(),player={x:0,n:0},calls=[];
  const code=main.slice(main.indexOf('function mallContext()'),main.indexOf('function interact()'));
- const init=new Function('world','player','mallInteraction','calls',`let foot=null,nearest=null;const toast=s=>calls.push(['toast',s]);const setLeading=(on)=>calls.push(['leading',on]);const showMountButton=()=>{};const riderShop=t=>calls.push(['equipment',t]);const petStore=()=>calls.push(['pets',currentMallName()]);const snackItems=()=>[];const closeMenu=()=>{};const openMenu=f=>calls.push(['food',f().title]);${code};return {act:()=>mallAction()?.run(),setFoot:f=>foot=f,get foot(){return foot}};`);
+ const init=new Function('world','player','mallInteraction','calls',`let foot=null,nearest=null;const homeworkGuard=()=>true;const toast=s=>calls.push(['toast',s]);const setLeading=(on)=>calls.push(['leading',on]);const showMountButton=()=>{};const riderShop=t=>calls.push(['equipment',t]);const petStore=()=>calls.push(['pets',currentMallName()]);const snackItems=()=>[];const closeMenu=()=>{};const openMenu=f=>calls.push(['food',f().title]);${code};return {act:()=>mallAction()?.run(),setFoot:f=>foot=f,get foot(){return foot}};`);
  const api=init(world,player,mallInteraction,calls);
  for(const mall of world.malls){
   Object.assign(player,mall.hitch);api.setFoot({...mall.hitch});api.act();assert.equal(api.foot.tiedMall,mall.id);

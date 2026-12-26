@@ -28,7 +28,7 @@ function menuHarness(s){
   const openMenu=build=>menu=build();
   const renderPreview=(cv,coat,look,rider,inspect,opts)=>calls.push(JSON.parse(JSON.stringify(opts)));
   const petResult=(result)=>result==='ok';
-  const setup=new Function('document','TACK_CATALOG','ownsTack','buyTack','selectTack','S','renderPreview','openMenu','atTackStore','petResult','toast','tackMenu',`${menuSource}\nreturn tackOptions`);
+  const setup=new Function('document','TACK_CATALOG','ownsTack','buyTack','selectTack','S','renderPreview','openMenu','atTackStore','petResult','toast','tackMenu',`const homeworkGuard=()=>true;${menuSource}\nreturn tackOptions`);
   const invoke=setup(document,TACK_CATALOG,ownsTack,buyTack,selectTack,s,renderPreview,openMenu,()=>store,petResult,x=>toasts.push(x),()=>{});
   return {open(key,shop){invoke(key,shop);const [canvas,turn,choices,status,buy]=menu.node.children;return {canvas,turn,choices,status,buy,choose(id){choices.children.find(x=>x.dataset.option===id).click();}};},calls,toasts,setStore(x){store=x;}};
 }
@@ -58,7 +58,7 @@ test('blanket fitting is dismounted; pad and bag fitting show the riding version
 test('existing riderPanel rotates clothing and helmets without purchase and resets close-up angle when category changes',()=>{
   const s=state(), normalized=normalizeWardrobe(null,null);s.rider=normalized.look;s.riderOwned=normalized.owned;
   const calls=[];
-  const setup=new Function('document','Option','RIDER_CATALOG','ownsRiderOption','buyRiderOption','S','renderPreview','replaceRider',`${riderSource}\nreturn riderPanel`);
+  const setup=new Function('document','Option','RIDER_CATALOG','ownsRiderOption','buyRiderOption','S','renderPreview','replaceRider',`const homeworkGuard=()=>true;${riderSource}\nreturn riderPanel`);
   class Option{constructor(label,value){this.label=label;this.value=value;}}
   const panel=setup(document,Option,RIDER_CATALOG,ownsRiderOption,buyRiderOption,s,(cv,coat,look,rider,inspect,opts)=>calls.push({rider:{...rider},inspect,angle:opts.angle}),look=>{s.rider=look;});
   const ed=panel({shop:true}),[cv,turn,label,items,status,buy]=ed.node.children,select=label.children.at(-1);

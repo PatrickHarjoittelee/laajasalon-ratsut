@@ -209,3 +209,24 @@ Päivitä kaikki kartta-aineistot komennolla `node tools/regions.mjs` karttaläh
 ### Liikenne kartalla
 
 Saaren edustan lisäksi autoja ja busseja kulkee leveillä tieosuuksilla, joiden pituus on vähintään 145 metriä ja leveys vähintään 6,5 metriä. Lähellä pelaajaa on käytössä enintään kolme tällaista tieosuutta kosketuslaitteella ja viisi tietokoneella. Linjojen 11 ja 12 ratikoiden laskennallinen vuoroväli on pelissä enintään 80 sekuntia suuntaansa. Ajoneuvot käyttävät samoja malleja ja törmäyssääntöjä kaikilla kartta-alueilla.
+
+### Koulut ja läksyt
+
+Koulujen pelillinen yhteinen luokkahuone käyttää olemassa olevia
+karttarakennuksia (sisätilat, pulpetit ja hevosparkit ovat kuvitteellisia).
+Kävele luokkaan, valitse pulpetti ja istu toimintopainikkeella. Ensimmäinen
+versio on 3. luokan harjoittelutasolla: matematiikka, maantieto ja englanti.
+Kunkin aineen 20 kysymystä arvotaan suuremmasta pankista, kolme vaihtoehtoa
+sekoitetaan; oikeasta +2 pelieuroa, väärästä −1 (saldo ei mene alle nollan).
+Keskeyttäminen säilyttää saman kysymyslistan ja vastatut kysymykset.
+
+Ensimmäinen aine on tehtävä, kun päivän pelaaminen alkaa. Kun velvoite on
+täytetty, seuraava tasatunti Suomen ajassa avaa seuraavan velvoitteen;
+tekemättömät tunnit eivät kasaannu. Kaikki kolme voi tehdä heti. Kun
+läksyvelvoite on auki, muut tehtävät, ostaminen ja hevosen hoitaminen
+lukitaan; koulumatka on tällöin ilmainen myös hevosen ollessa uupunut.
+Päivän kolme suoritusta säilytetään selaimen pelitallennuksessa ja
+nollataan seuraavana Suomen kalenteripäivänä, ei sivun päivityksessä.
+Läksyt eivät kerää oikeaa ikää tai luokkatietoja, eikä kaveripalvelu
+tallenna niitä; kellonajat perustuvat laitteen kelloon, eivät palvelimen
+todentamaan moninpeliaikaan.
