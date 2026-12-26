@@ -1,3 +1,4 @@
+import { walkCycle } from './walk-cycle.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeMovingCar, CAR_STYLES } from './car-models.js';
@@ -152,24 +153,26 @@ function makePed(i) {
   const limbs=(x,y,z,build)=>{
     const joint=new THREE.Group(),p=builder(mat);build(p);joint.add(p.mesh());joint.position.set(x,y,z);body.add(joint);return joint;
   };
-  const legs=[-1,1].map(s=>limbs(s*.085,.87,0,p=>{
-    p.ell(.075,.23,.077,pant,0,-.19,0);
-    p.ell(.057,.205,.059,pant,0,-.55,0);
-    p.ell(.067,.058,.113,'#33363b',0,-.81,.052);
-  }));
+  const legs=[-1,1].map(s=>limbs(s*.085,.87,0,p=>p.ell(.075,.24,.077,pant,0,-.20,0)));
+  const shins=legs.map(leg=>{
+    const shin=limbs(0,-.4,0,p=>p.ell(.06,.232,.062,pant,0,-.19,0));
+    leg.add(shin);return shin;
+  });
+  const feet=shins.map(shin=>{
+    const shoe=limbs(0,-.41,0,p=>p.ell(.067,.058,.113,'#33363b',0,0,.052));
+    shin.add(shoe);return shoe;
+  });
+  const walk=walkCycle({legs,shins,feet,body,seed:i*.25});
   const arms=[-1,1].map(s=>limbs(s*.195,1.31,0,p=>{
     p.ell(.064,.17,.065,shirt,s*.025,-.13,0,0,0,s*.09);
     p.ell(.051,.145,.05,shirt,s*.035,-.345,.005);
     p.ell(.042,.055,.044,skin,s*.035,-.49,.008);
   }));
-  let phase=i*1.6;
+
   g.name='Saaren kävelijä';g.visible=false;
   return {group:g,material:mat,animate(dt,speed){
-    phase+=dt*(2+speed*3.3);
-    const a=Math.sin(phase)*.36;
-    legs[0].rotation.x=a;legs[1].rotation.x=-a;
-    arms[0].rotation.x=-a*.85;arms[1].rotation.x=a*.85;
-    body.position.y=Math.abs(Math.sin(phase))*.022;
+    const {arm}=walk(speed,dt);
+    arms[0].rotation.x=arm;arms[1].rotation.x=-arm;
   }};
 }
 function poseHeight(world,p) {
