@@ -41,6 +41,8 @@ import { slideStep } from './collision.mjs';
 import { energyAfterMovement } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
+import { footSignal, readFootSignal } from './foot-signal.mjs';
+import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
@@ -194,7 +196,8 @@ function toast(msg) {
 }
 const modal = $('#modal'), card = $('#card');
 let menuBuild = null, menuLive = false;
-function openMenu(build, opts = {}) { menuBuild = build; menuLive = !!opts.live; homeworkView=!!opts.homework; renderMenu(); modal.classList.add('open'); }
+const menuPress = guardPress(modal);
+function openMenu(build, opts = {}) { if (!menuBuild) menuPress.reset(); menuBuild = build; menuLive = !!opts.live; homeworkView=!!opts.homework; renderMenu(); modal.classList.add('open'); }
 function closeMenu() {
   menuBuild = null;
   menuLive = false;
@@ -1141,7 +1144,7 @@ async function netTick() {
   try {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
-    const { x, n, h, v } = foot || player;
+    const { x, n } = player, h = Math.atan2(Math.sin(player.h), Math.cos(player.h)), v = foot ? footSignal(player, foot, foot.leading) : player.v;   // jalan: pelaajan oma paikka, hevonen erikseen
     const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look,
       share: sharing, ...(sharing ? { x, n, h, v, inv } : {}) });
     if (!syncEnabled()) return;
@@ -1172,6 +1175,7 @@ function applyRemote(list) {
       toast(`👤 ${f.name} on paikalla`);
     }
     r.tx = f.x; r.tn = f.n; r.th = f.h; r.name = f.name; r.inv = f.inv;
+    setRemoteFoot(r, readFootSignal(f.v, f.x, f.n), f);
     r.invPoi = f.inv ? nearestPoi(f.inv.x, f.inv.n) : null;
     if (f.msg && PRESETS[f.msg.i] && seenMsg[f.code] !== f.msg.t) {
       seenMsg[f.code] = f.msg.t;
@@ -1182,13 +1186,32 @@ function applyRemote(list) {
   }
   for (const [c, r] of remote) if (!live.has(c)) { dropRemote(c, r); }
 }
+// Kaveri laskeutui satulasta, nousi takaisin tai siirsi hevosensa.
+function setRemoteFoot(r, foot, f) {
+  if (!foot) {
+    if (r.foot) { scene.remove(r.foot.figure.group); r.foot.figure.dispose(); r.foot = null; r.horse.setRider(true); r.horse.group.visible = true; }
+    return;
+  }
+  if (!r.foot) {
+    const figure = createWalker({ look: f.look, rider: '#2f9d9d' });
+    scene.add(figure.group);
+    r.horse.setRider(false);
+    // Hevonen jää siihen, missä kaveri viimeksi ratsasti. Vasta paikalle tulleesta kaverista sitä ei tiedetä.
+    r.foot = { figure, horse: r.seen ? { x: r.x, n: r.n, h: r.h, v: 0 } : null };
+  }
+  const at = foot.horse, h = r.foot.horse;
+  r.foot.leading = foot.leading;
+  if (at && !h) r.foot.horse = { ...at, v: 0 };
+  else if (at && Math.hypot(at.x - h.x, at.n - h.n) > 2.5) h.to = at;
+  if (foot.leading && !h) r.foot.horse = { x: f.x - Math.sin(f.h) * 2.7, n: f.n + Math.cos(f.h) * 2.7, h: f.h, v: 0 };
+}
 // Kutsun kohde haetaan omasta datasta koordinaattien perusteella, joten verkossa ei kulje tekstiä.
 function nearestPoi(x, n) {
   let best = null, bd = 80;
   for (const p of pois) { const d = Math.hypot(p.x - x, p.n - n); if (d < bd) { bd = d; best = p; } }
   return best;
 }
-function dropRemote(c, r) { scene.remove(r.horse.group, r.label); r.horse.dispose(); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
+function dropRemote(c, r) { setRemoteFoot(r, null); scene.remove(r.horse.group, r.label); r.horse.dispose(); if (r.bubble) scene.remove(r.bubble); remote.delete(c); }
 function showBubble(r, text) {
   if (r.bubble) scene.remove(r.bubble);
   const b = makeLabel(text, { accent: '#35d0ff' }); b.scale.set(10, 2.2, 1);
@@ -1207,11 +1230,15 @@ function updateRemote(dt) {
     } else r.v *= 0.9;
     const wantH = d > 1.5 ? Math.atan2(dx, -dn) : r.th;
     let dh = wantH - r.h; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); r.h += dh * Math.min(1, dt * 4);
-    toWorld(r.horse.group, r.x, r.n, r.h);
-    r.sink = sinkStep(r.sink, world.inWater(r.x, r.n), dt);
-    r.horse.group.position.y = swimY(r.horse.group.position.y, r.horse.bodyCenter, r.sink);
-    r.horse.animate(r.v, dt);
-    r.label.position.set(r.x, gh(r.x, r.n) + 4.6, -r.n);
+    r.seen = true;
+    if (r.foot) updateRemoteFoot(r, dt);
+    else {
+      toWorld(r.horse.group, r.x, r.n, r.h);
+      r.sink = sinkStep(r.sink, world.inWater(r.x, r.n), dt);
+      r.horse.group.position.y = swimY(r.horse.group.position.y, r.horse.bodyCenter, r.sink);
+      r.horse.animate(r.v, dt);
+    }
+    r.label.position.set(r.x, gh(r.x, r.n) + (r.foot ? 3.2 : 4.6), -r.n);
     if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, gh(r.x, r.n) + 7.2, -r.n); }
     // Tapaamisbonus: lähelle ratsastaneet kaverit (30 min välein)
     if (Math.hypot(r.x - player.x, r.n - player.n) < 12 && now - (S.meet[r.code] || 0) > 1800000) {
@@ -1219,6 +1246,30 @@ function updateRemote(dt) {
       toast(`Tapasit kaverin: ${r.name}! +5 🪙`);
     }
   }
+}
+
+function updateRemoteFoot(r, dt) {
+  const { figure, leading, horse: h } = r.foot;
+  r.foot.at ||= {};
+  Object.assign(r.foot.at, { x: r.x, n: r.n, h: r.h });
+  figure.group.position.set(r.x, trackedGroundPose(world, r.foot.at, 1).y, -r.n);
+  figure.group.rotation.y = r.h;
+  figure.animate(r.v, dt, leading);
+  r.horse.group.visible = !!h;
+  if (!h) return;
+  if (leading) {
+    Object.assign(h, leadStep(h, r, Math.abs(r.v), dt));
+    h.x += Math.sin(h.h) * h.v * dt; h.n -= Math.cos(h.h) * h.v * dt;
+    if (Math.hypot(r.x - h.x, r.n - h.n) > LEAD_BREAK) { h.x = r.x - Math.sin(r.h) * 2.7; h.n = r.n + Math.cos(r.h) * 2.7; }
+  } else if (h.to) {                                     // kutsuttu hevonen ravaa uuteen paikkaan
+    const dx = h.to.x - h.x, dn = h.to.n - h.n, d = Math.hypot(dx, dn), step = Math.min(d, Math.min(9, Math.max(1.5, d)) * dt);
+    if (d > 80 || d < .3) { Object.assign(h, d > 80 ? h.to : {}, { v: 0 }); h.to = null; }
+    else { h.x += dx / d * step; h.n += dn / d * step; h.h = Math.atan2(dx, -dn); h.v = step / Math.max(dt, .001); }
+  } else h.v = 0;
+  const ground = trackedGroundPose(world, h, r.horse.group.scale.x);
+  r.horse.group.position.set(h.x, ground.y, -h.n);
+  r.horse.group.rotation.y = h.h;
+  r.horse.animate(h.v, dt, 0, 0, ground.at);
 }
 
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];

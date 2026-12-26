@@ -1,4 +1,5 @@
 import { newIdentity } from '../js/sync.js';
+import { footSignal, readFootSignal } from '../js/foot-signal.mjs';
 
 // Kaksi kertakäyttöistä pelaajaa. Testi ei koskaan lähetä kilpailuaikoja.
 export async function verifyGameServer(url, request = fetch) {
@@ -36,6 +37,10 @@ export async function verifyGameServer(url, request = fetch) {
     check(next.friends[0]?.n === pos.n, 'hyväksyntä');
     const friend = (await send(a)).friends[0];
     check(friend?.x === pos.x && friend.msg?.i === 2, 'sijainti ja pikaviestit');
+    await send(b, 'sync', { ...pos, h: 1, v: footSignal(pos, { x: 60, n: 9, h: 0 }) });
+    const walker = (await send(a)).friends[0], foot = readFootSignal(walker?.v, walker?.x, walker?.n);
+    console.log(foot?.horse?.x === 60 && foot.horse.n === 9 ? 'Kaveri jalan ja hevosen paikka välittyvät.' :
+      '::warning::Kaveri jalan: ' + (foot ? 'hevosen paikka ei välity' : 'tieto ei välity') + '.');
     await send(b, 'sync', { ...pos, share: false });
     check((await send(a)).friends[0]?.x === null, 'piilotettu sijainti');
     for (const course of ['jollas', 'tullisaari']) {
