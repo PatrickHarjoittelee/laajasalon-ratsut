@@ -48,6 +48,7 @@ export function saariMallPlan(data){
 
 export const SAARI_SHOPS=Object.freeze([
  {id:'rider',name:'Ratsastustarvikkeet',x:-8,n:1135,frontN:1130,color:'#713e65'},
+ {id:'pets',name:'Lemmikkikauppa',x:17,n:1120,frontN:1115,color:'#478b79'},
  {id:'kmarket',name:'K-Supermarket',x:-12,n:1104,frontN:1100,color:'#e68125'},
  {id:'smarket',name:'S-market',x:15,n:1068,frontN:1064,color:'#2884b5'},
 ]);
@@ -60,7 +61,7 @@ export function mallInteraction(mall,player,foot){
  if(mall.contains(player.x,player.n)){
   if(!foot)return {type:'guide',label:'Kauppakeskukseen vain jalan'};
   const shop=shops.find(s=>dist(s,player)<4.0);
-  return shop?{type:shop.id==='rider'?'equipment':'food',shop,label:'Avaa '+shop.name}:null;
+  return shop?{type:shop.id==='rider'?'equipment':shop.id==='pets'?'pets':'food',shop,label:'Avaa '+shop.name}:null;
  }
  if(dist(player,hitch)<4.8){
   if(!foot)return {type:'guide',label:'Nouse satulasta ja kiinnitä hevonen'};
@@ -232,7 +233,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  const rope=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,1,6),new THREE.MeshLambertMaterial({color:'#9c3e31'}));rope.name='Saaren kiinnitysköysi';rope.visible=false;root.add(rope);
  const up=new THREE.Vector3(0,1,0),dv=new THREE.Vector3();
 
- // The real envelope is larger than the three playable shop counters.
+ // The real envelope is larger than the four playable shop counters.
  // Create a continuous fitted-out fictional interior, leaving generous
  // unobstructed walking routes between the entry and the shop triggers.
  const interior=collector(),trim=collector(),bright=collector(),solidFixtures=[];
@@ -259,10 +260,10 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  const paints=['#d39251','#80a75e','#bd6952','#ede1b6','#547993','#b8c2c7','#a53d4d'];
  for(const spot of SAARI_SHOPS){
   const {x,n,color}=spot;
-  const w=spot.id==='rider'?8:10,depth=7;
+  const w=spot.id==='rider'||spot.id==='pets'?8:10,depth=7;
   const corners=blockPoly(x,n,w,depth);
   if(corners.some(p=>!contains(...p)))continue;
-  const pad=new THREE.Mesh(floorGeo(corners,floor+.035),new THREE.MeshLambertMaterial({color:spot.id==='rider'?'#d9bfc4':'#d4ddd9',side:THREE.DoubleSide,emissive:'#161616'}));root.add(pad);
+  const pad=new THREE.Mesh(floorGeo(corners,floor+.035),new THREE.MeshLambertMaterial({color:spot.id==='rider'?'#d9bfc4':spot.id==='pets'?'#c5dfd1':'#d4ddd9',side:THREE.DoubleSide,emissive:'#161616'}));root.add(pad);
   box(dec,[x,n+3.1],w,2.9,.22,floor+1.45,'#ebebe4',0,true);
   box(dec,[x,n+2.9],w,.42,.3,floor+2.7,color);
   box(dec,[x+w/2-.22,n],.35,2.6,6.6,floor+1.3,'#d0d5cd',0,true);
@@ -303,6 +304,10 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
       }else{
        for(let l=0;l<3;l++)box(dec,p,.32,.06,.30,shelf+.085+l*.06,l===2?col:'#d6c6b8');
       }
+     }else if(spot.id==='pets'){
+      if(j===0){const bowl=new THREE.CylinderGeometry(.13,.10,.085,10);bowl.translate(px,shelf+.093,-p[1]);dec.add(bowl,col);}
+      else if(j===1){const ring=new THREE.TorusGeometry(.105,.025,5,12);ring.translate(px,shelf+.16,-p[1]);dec.add(ring,col);}
+      else {box(dec,p,.30,.32,.24,y,col);box(trim,[px,p[1]-.12],.21,.09,.015,y,'#faf3d8');}
      }else{
       if((j+k)%3===0){ // bottles and caps
        const bottle=new THREE.CylinderGeometry(.075,.085,.29,7);bottle.translate(px,shelf+.18,-p[1]);dec.add(bottle,col);
@@ -322,6 +327,9 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
   if(spot.id==='rider'){
    const saddle=new THREE.SphereGeometry(.4,10,6);saddle.scale(1.0,.33,.68);saddle.translate(table[0],floor+.99,-table[1]);interior.add(saddle,'#745039');
    insideBox(trim,[table[0],table[1]-.25],.70,.09,.38,.96,'#553b29');
+  }else if(spot.id==='pets'){
+   const bed=new THREE.SphereGeometry(.42,12,8);bed.scale(1,.32,.72);bed.translate(table[0],floor+.965,-table[1]);interior.add(bed,'#e1b5b0');
+   const rim=new THREE.TorusGeometry(.37,.055,6,16);rim.rotateX(Math.PI/2);rim.scale(1,1,.75);rim.translate(table[0],floor+1.01,-table[1]);trim.add(rim,'#9b615f');
   }else{
    for(let k=0;k<5;k++){
     const g=new THREE.SphereGeometry(.13,7,5);g.translate(table[0]-.48+k*.23,floor+.99,-table[1]);interior.add(g,k%2?'#deab35':'#b95135');
@@ -330,7 +338,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
   shops.push({...spot,x,n:spot.frontN});
  }
  // Lobby islands and places to sit in the broad vacant wings. Nothing is
- // presented as a fourth interactive shop. Keep centres away from storefronts
+ // presented as an additional interactive shop. Keep centres away from storefronts
  // and the main walking corridor; every ground-level object gets a collider.
  const clearIsland=(x,n,w,l)=>fit(x,n,w,l,1)&&SAARI_SHOPS.every(s=>Math.abs(s.x-x)>w/2+6.6||Math.abs(s.n-n)>l/2+5.4)
   &&Math.hypot(x-door.point[0],n-door.point[1])>9&&Math.abs(x-4)>w/2+4.1;
@@ -410,7 +418,7 @@ export function buildSaariMall(scene,world,plan,{block,foundationHigh=-Infinity,
  }
  // The central directory is readable from the main entrance but positioned
  // beside the corridor, not directly on the mapped doorway approach.
- for(const [x,n,title,col] of [[11,1138,'SAARI · SISÄÄNKÄYNTI','#365b6c'],[-3,1119,'RATSASTUSTARVIKKEET · K-SUPERMARKET','#865967'],[11,1078,'S-MARKET','#2884b5']]){
+ for(const [x,n,title,col] of [[11,1138,'SAARI · LEMMIKKIKAUPPA','#365b6c'],[-3,1119,'RATSASTUSTARVIKKEET · K-SUPERMARKET','#865967'],[11,1078,'S-MARKET','#2884b5']]){
   if(!fit(x,n,2.8,.65))continue;
   insideBox(interior,[x,n],2.65,.16,.68,.08,'#a0a6a4',true);
   insideBox(trim,[x,n],2.4,1.72,.23,.96,'#526570');

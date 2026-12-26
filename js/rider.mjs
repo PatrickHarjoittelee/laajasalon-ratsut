@@ -42,6 +42,10 @@ export const RIDER_CATALOG = Object.freeze([
     option('black', 'Musta kisapaita', 12, '#2b303b'), option('turquoise', 'Turkoosi', 12, '#319caa'),
     option('orange', 'Aprikoosi', 12, '#e89052'), option('navy', 'Tummansininen', 10, '#304567'),
   ]],
+  ['shirtStyle', 'Paidan malli', [
+    option('classic', 'Pitkähihainen peruspaita'), option('tshirt', 'Lyhythihainen T-paita', 8),
+    option('polo', 'Kauluksellinen pikeepaita', 14),
+  ]],
   ['shirtPattern', 'Paidan kuosi', [
     option('plain', 'Yksivärinen'), option('stripes', 'Merihenkiset raidat', 7), option('checks', 'Ruutukuosi', 9),
     option('diamonds', 'Vinoruutu', 10), option('sport', 'Urheiluraidat', 8), option('dots', 'Pilkkukuosi', 9),
@@ -60,6 +64,9 @@ export const RIDER_CATALOG = Object.freeze([
   ['helmet', 'Kypärä', [
     option('black', 'Musta kypärä', 0, '#222831'), option('rose', 'Ruusunpunainen kypärä', 12, '#bd587d'),
     option('gold', 'Kultainen kisakypärä', 22, '#bc8c30'),
+    option('sport', 'Tummansininen tuuletettu urheilukypärä', 26, '#263e60'),
+    option('skull', 'Pyöreä maastokypärä', 24, '#526b45'),
+    option('wide', 'Leveälippainen kermavalkoinen kypärä', 30, '#ddd1b9'),
   ]],
   ['boots', 'Saappaat', [
     option('brown', 'Ruskeat saappaat', 0, '#3a2a20'), option('black', 'Mustat saappaat', 10, '#212633'),

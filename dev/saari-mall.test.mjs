@@ -20,14 +20,14 @@ test('Saari joins only the two actual source polygons and retains the mapped eas
  assert.equal(saariMallPlan({...d,buildings:d.buildings.filter(b=>b.id!==1079281924)}),null);
 });
 
-test('actual mall world: one exterior hitch, physically accessible doors/three stores, dry ramp and horse exclusion',async()=>{
+test('actual mall world: one exterior hitch, physically accessible doors/four stores, dry ramp and horse exclusion',async()=>{
  globalThis.document={createElement:()=>({getContext:()=>new Proxy({}, {get:(_,k)=>k==='getImageData'?()=>({data:new Uint8ClampedArray(0)}):()=>{}})})};
  const west=await readWestMap(f=>Promise.resolve(j('west/'+f))),data=appendWest(j('laajasalo.json'),west);
  const elev=j('elevation.json'),raw=readFileSync(new URL('../data/elevation.bin',import.meta.url));
  elev.vals=new Int16Array(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.length));
  data.elev=extendElevation(elev,west);data.reserve=[planLcTalli(data)];data.built=j('rakennettu.json');data.fences=j('fences.json').fences;data.marine=j('marinas.json');
  const scene=new Scene(),world=buildWorld(scene,data,{lite:true}),mall=world.saariMall;
- assert.ok(mall);assert.equal(mall.shops.length,3);assert.ok(mall.floor>8&&mall.floor<10);
+ assert.ok(mall);assert.equal(mall.shops.length,4);assert.ok(mall.floor>8&&mall.floor<10);
  assert.ok(world.walkable(mall.hitch.x,mall.hitch.n,.35));assert.ok(world.rideable(mall.hitch.x,mall.hitch.n,.9));assert.ok(world.onLand(mall.hitch.x,mall.hitch.n)&&!world.inWater(mall.hitch.x,mall.hitch.n));
  const {plan}=mall,{point,out,tangent}=plan.door;let last=null;
  // Physical sign must stay inside the main entrance's span and lintel.
@@ -48,7 +48,7 @@ test('actual mall world: one exterior hitch, physically accessible doors/three s
  }
  let vertices=0,meshes=0;
  mall.root.traverse(o=>{if(o.isMesh){vertices+=o.geometry.attributes.position.count;meshes++;}});
- assert.ok(vertices<60000&&meshes<50,'mall geometry budget');
+ assert.ok(vertices<74000&&meshes<52,'mall geometry budget');
  for(let n=1031;n<=1141;n+=.5){
   assert.ok(mall.contains(4,n),'centre walkway inside '+n);
   assert.ok(world.walkable(4,n,.35),'centre walkway clear '+n);
@@ -77,7 +77,7 @@ test('actual mall world: one exterior hitch, physically accessible doors/three s
  for(const shop of mall.shops){
   assert.ok(mall.contains(shop.x,shop.n));assert.ok(!world.rideable(shop.x,shop.n,.9));
   assert.ok(findRoute(mall.hitch,shop),shop.name+' walk from tether');
-  assert.equal(mallInteraction(mall,shop,{tiedSaari:true}).type,shop.id==='rider'?'equipment':'food');
+  assert.equal(mallInteraction(mall,shop,{tiedSaari:true}).type,shop.id==='rider'?'equipment':shop.id==='pets'?'pets':'food');
   assert.equal(mallInteraction(mall,shop,null).type,'guide');
   assert.ok(!mall.contains(...Object.values(world.findFree(shop.x,shop.n,100,.35))));
  }
