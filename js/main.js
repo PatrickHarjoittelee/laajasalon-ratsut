@@ -1,5 +1,6 @@
 // Laajasalon Ratsut — pelin pääsilmukka, hoito, kioskit, kaverit ja käyttöliittymä.
 import { createAccounts } from './account-menu.mjs';
+import { inviteLink,readInvite,receiveInvite,referralOnSync,approvedInvite } from './invite-links.mjs';
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { westLandmarkLabels } from './west-landmarks.mjs';
@@ -100,6 +101,8 @@ S.steeringSide = normalizeSteeringSide(S.steeringSide);
 if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
 if (S.aliasSet === undefined) S.aliasSet = !!S.started; // jo pelanneet pitävät aliaksensa, uudet valitsevat sen
+const firstInvite=readInvite(location.hash);
+if(firstInvite){receiveInvite(S,firstInvite);history.replaceState(history.state,'',location.pathname+location.search);}
 save();
 S.sound = soundSettings(S.sound);
 const gameAudio = createGameAudio();
@@ -1162,11 +1165,21 @@ async function netTick() {
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
     const { x, n } = player, h = Math.atan2(Math.sin(player.h), Math.cos(player.h)), v = motionSignal();   // jalan: pelaajan oma paikka, hevonen erikseen
     const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look,
-      share: sharing, ...(sharing ? { x, n, h, v, inv } : {}) });
+      share: sharing, invites:liveServer, ...referralOnSync(S), ...(sharing ? { x, n, h, v, inv } : {}) });
     if (!syncEnabled()) return;
     if (res.aliasTaken && !aliasWarned) { aliasWarned = true; if (isAlias(res.alias)) S.alias = res.alias; save(); toast('Aliasisi on jo toisella pelaajalla – valitse uusi'); setTimeout(() => { if (!menuBuild) aliasMenu(); }, 1200); }
     net.code = res.code; net.friends = res.friends || []; net.incoming = res.incoming || []; net.outgoing = res.outgoing || [];
     net.ok = true; net.err = '';
+    net.invites=res.invites===true;
+    if(S.cloud&&res.pendingInvites>0)void accounts?.upload(true);
+    const join=approvedInvite(S);
+    if(join){
+      if(join!==res.code){
+        await api('addFriend',{id:S.id,secret:S.secret,code:join});
+        toast('Kaveripyyntö lähetetty. Kaveri hyväksyy sen Kaverit-valikosta.');
+      }else toast('Tämä on oma kaverikoodisi.');
+      if(approvedInvite(S)===join){delete S.pendingJoin;save();}
+    }
     void board.flush();                                  // aiemmin lähettämättä jääneet kisatulokset
     applyRemote(net.friends);
   } catch (e) { net.ok = false; net.err = String(e.message || e).slice(0, 60); }
@@ -1407,6 +1420,8 @@ function friendsMenu() {
     if (!items.length) items.push({ label: 'Ei vielä kavereita', note: 'Lisää kaveri koodilla alta', run: () => {}, disabled: true });
     items.push(
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
+      { label: '📨 Kutsu kaveri peliin', note:'Jaa kutsulinkki', disabled:!net.code, run: () => inviteShareMenu() },
+      ...(S.pendingJoin&&!S.pendingJoin.approved?[{label:'Avaa saapunut kutsu',run:()=>inviteJoinMenu()}]:[]),
       { label: '➕ Lisää kaveri koodilla', run: () => addFriendMenu() },
       { label: S.share ? '📍 Sijainnin jako: päällä' : '🙈 Sijainnin jako: pois', note: 'Vain molemminpuolin lisätyt kaverit näkevät sinut', run: () => { S.share = !S.share; save(); netTick(); } },
       { label: '✏️ Vaihda alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen. Kahdella pelaajalla ei voi olla samaa.`, run: () => aliasMenu() },
@@ -1417,6 +1432,30 @@ function friendsMenu() {
   }, { live: true });
 }
 
+function inviteShareMenu(){
+  const url=inviteLink(net.code);
+  if(!url){toast('Odota, että kaverikoodisi on haettu.');return;}
+  const field=document.createElement('input');field.type='text';field.value=url;field.readOnly=true;
+  field.setAttribute('aria-label','Jaettava kaverikutsulinkki');field.onclick=()=>field.select();
+  const bonus=liveServer&&net.invites;
+  openMenu(()=>({title:'Kutsu kaveri peliin',sub:bonus?(S.cloud?
+    'Kun uusi pelaaja aloittaa tällä linkillä ja suojaa oman pelitilinsä, molemmat saavat 500 pelieuroa (enintään 5 palkittua kutsua / 24 h).':
+    'Voit jakaa linkin heti. Jos haluat 500 pelieuron kutsupalkinnot, suojaa oma pelitilisi ennen kuin kaveri aloittaa.'):
+    'Kaveri voi avata pelin linkillä ja lähettää sinulle kaveripyynnön.',
+    node:field,items:[
+      ...(navigator.share?[{label:'Jaa kaverikutsu',run:async()=>{try{await navigator.share({title:'Laajasalon Ratsut',text:'Tule ratsastamaan kanssani!',url});}catch(e){if(e.name!=='AbortError')field.select();}}}]:[]),
+      {label:'Kopioi kutsulinkki',run:async()=>{try{await navigator.clipboard.writeText(url);toast('Kutsulinkki kopioitu!');}catch{field.focus();field.select();toast('Kopioi valittu linkki.');}}},
+      ...(bonus&&!S.cloud?[{label:'Suojaa oma pelitili',run:accounts.open}]:[]),
+      {label:'← Takaisin',run:friendsMenu}
+    ]}));
+}
+function inviteJoinMenu(){
+  const p=S.pendingJoin;
+  if(!p||p.approved)return;
+  openMenu(()=>({title:'Kaverikutsu',sub:'Kaverikoodi: '+p.code+'. Lähetä pyyntö vain tuntemallesi kaverille. Sijainti näkyy vasta molemminpuolisen hyväksynnän jälkeen, jos sijainnin jako on päällä.',
+    items:[{label:'Lähetä kaveripyyntö',run:()=>{p.approved=true;save();if(!syncEnabled()){connectMenu();return;}friendsMenu();}},
+      {label:'Ohita kutsu',run:()=>{delete S.pendingJoin;save();closeMenu();}}]}));
+}
 function incomingMenu(f) {
   openMenu(() => ({
     title: f.name,
@@ -2413,7 +2452,7 @@ async function claimAlias(al) {
   if (!isAlias(al)) { toast('Valitse adjektiivi ja eläin'); return false; }
   if (syncEnabled()) {
     try {
-      const res = await api('sync', { id: S.id, secret: S.secret, name: al, coat: S.coat, look: S.look, x: 0, n: 0, h: 0, v: 0, share: false });
+      const res = await api('sync', { id: S.id, secret: S.secret, name: al, coat: S.coat, look: S.look, x: 0, n: 0, h: 0, v: 0, share: false, invites:liveServer, ...referralOnSync(S) });
       if (res.aliasTaken) { toast(`"${al}" on jo käytössä – valitse toinen`); return false; }
     } catch { /* ei yhteyttä: hyväksytään */ }
   }
@@ -2435,8 +2474,8 @@ function aliasMenu() {
 function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
-    title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
-    items: [...accountItems(), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
+    title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit'+(S.pendingJoin?' · Kaverikutsu '+S.pendingJoin.code+' (suojaa uusi pelitilisi saadaksesi mahdollisen 500 € palkinnon).':''), node: ed.node, closable: false,
+    items: [...accountItems(), ...(S.pendingJoin?[{label:'Aloita ilman kaverikutsua',run:()=>{delete S.pendingJoin;save();startMenu(ed);}}]:[]), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: S.pendingJoin?'Aloita ja lähetä kaveripyyntö':'Aloita ratsastus', run: async () => { if(S.pendingJoin){S.pendingJoin.approved=true;S.share=false;save();} if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
   }));
 }
 
@@ -3176,6 +3215,8 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
     accounts.initial();
+    if(S.started&&S.pendingJoin&&!S.pendingJoin.approved)inviteJoinMenu();
+    addEventListener('hashchange',()=>{const code=readInvite(location.hash);if(!code)return;receiveInvite(S,code);history.replaceState(history.state,'',location.pathname+location.search);save();if(S.started)inviteJoinMenu();else startMenu();});
     window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, startRace, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);

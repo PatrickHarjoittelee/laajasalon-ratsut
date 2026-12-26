@@ -69,17 +69,20 @@ export function deviceSession(s, send=request, getKey=k=>storage('get',k)) {
   };
 }
 
-export function backups(s, send, persist) {
+export function backups(s, send, persist, onBonus=()=>{}) {
   let pending,previous='',error='';
-  function save() {
+  function save(force=false) {
     if (!s.cloud || error==='conflict') return Promise.resolve(false);
     if (pending) return pending;
     const data=snapshot(s), serial=JSON.stringify(data);
-    if (serial===previous) return Promise.resolve(true);
-    pending=send('save',{data,revision:s.cloud.revision}).then(reply=>{
+    if (serial===previous && !force) return Promise.resolve(true);
+    pending=send('save',{data,revision:s.cloud.revision,collectInvites:true}).then(reply=>{
       s.cloud.revision=reply.revision;
       s.cloud.updated=reply.updated;
-      previous=serial; error=''; persist();
+      const bonus=Number.isSafeInteger(reply.bonus)&&reply.bonus>0?reply.bonus:0;
+      if(bonus){s.coins+=bonus;data.coins+=bonus;}
+      previous=JSON.stringify(data); error=''; persist();
+      if(bonus)onBonus(bonus);
       return true;
     }).catch(e=>{ error=e.message; return false; }).finally(()=>{pending=null;});
     return pending;
