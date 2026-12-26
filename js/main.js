@@ -45,6 +45,7 @@ import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
+import { stickSteer, walkTurn, rideTurn, turnDamper, DAMPING } from './steering.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
@@ -2689,14 +2690,15 @@ function updateWaitingHorse(dt) {
   horse.animate(foot.v, dt, 0, 0, ground.at);
 }
 
+const turning = turnDamper();
 function updateOnFoot(dt, fwd, steer) {
   if (foot.seat && (fwd || performance.now() - jumpReq < 220)) { standUp(); jumpReq = -1e9; }
   const still = !!foot.seat || foot.cooking;            // istuu tai kokkaa
-  if (still) { fwd = steer = 0; jumpReq = -1e9; }
+  if (still) { fwd = steer = 0; jumpReq = -1e9; turning.reset(); }
   const target = fwd > 0 ? fwd * (foot.fast ? 4.4 : 1.8) : fwd * 1.3;
   player.v += (target - player.v) * Math.min(1, dt * 8);
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
-  player.h += steer * 2.6 * dt;
+  player.h += turning.step(steer * walkTurn(player.v), dt, DAMPING.walk);
   if (performance.now() - jumpReq < 220 && player.y <= 0) { player.vy = 4.6; jumpReq = -1e9; }
   if (player.y > 0 || player.vy > 0) {
     player.vy -= 18 * dt; player.y += player.vy * dt;
@@ -2771,7 +2773,7 @@ function updatePlayer(dt) {
   const previousX = player.x, previousN = player.n;
   const locked = !!menuBuild || big.open;
   let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
-  let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -touch.x;
+  let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -stickSteer(touch.x, touch.y);
   if (foot) return updateOnFoot(dt, fwd, steer);
   const racing = !!courses?.racing, gait = racing ? 3 : gaitSel;
   if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
@@ -2785,8 +2787,8 @@ function updatePlayer(dt) {
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
-  const turnRate = (steer * (2.4 - Math.min(1.5, Math.abs(player.v) / 9))) * (Math.abs(player.v) > 0.3 ? 1 : 0.7);
-  player.h += turnRate * dt;
+  const turnAngle = turning.step(steer * rideTurn(player.v), dt, DAMPING.ride);
+  player.h += turnAngle;
 
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
   if (!locked && !player.swim && (player.y <= 0.001 || roofRide) && performance.now() - jumpReq < 220) {

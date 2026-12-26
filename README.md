@@ -63,6 +63,8 @@ Puhelimella voit vaihtaa Asetukset-rattaasta kosketusohjaussauvan oikealle tai v
 
 Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 
+Ohjaus on vaimennettu (`js/steering.mjs`): kääntyminen kiihtyy ja hidastuu pehmeästi, ja eteen työnnetty joystick kulkee suoraan, vaikka peukalo olisi noin 15° vinossa.
+
 - **Maamerkit:** kuusi kaupungin palvelukartan koira-aitausta, Alepa Jollas, Kruunuvuorenranta ja Herttoniemi sekä koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
