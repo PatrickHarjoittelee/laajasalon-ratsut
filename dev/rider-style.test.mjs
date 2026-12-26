@@ -30,7 +30,7 @@ function fingerprint(group) {
   return h.digest('hex');
 }
 test('paid clothing patterns use the same wardrobe transaction and survive reload; old saves stay plain',()=>{
-  let owned=[],coins=80;
+  let owned=[],coins=200;
   for(const [key,id] of [['shirtPattern','diamonds'],['pantsPattern','panels'],['hairStyle','braid']]) {
     const price=riderOption(key,id).price;
     const r=buyRiderOption(owned,coins,key,id);

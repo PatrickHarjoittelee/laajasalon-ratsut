@@ -29,29 +29,29 @@ function setup(S,homeworkGuard=()=>true){
  const api=f(...Object.values(inject));return {...api,renders,get menu(){return menu;}};
 }
 test('real colour fitting previews without charging, rotates, buys chosen colour and changes owned colour for free',()=>{
- const S={coins:150,home:{},...state.normalizeEquipment()};const ui=setup(S);
- ui.petDetail('dog:0');const n=ui.menu.node;
+ const S={coins:2000,home:{},...state.normalizeEquipment()};const ui=setup(S);
+ ui.petDetail('dog:0');assert.match(ui.menu.sub,/Lemmikki 950 pelieuroa \+ satulalaukku 150 pelieuroa/);const n=ui.menu.node;
  const [cv,turn,title,choices,status,action]=n.children;
  const initial=ui.renders.at(-1).camera;turn.children[0].click();assert.notDeepEqual(ui.renders.at(-1).camera,initial);
- choices.children[2].click();assert.equal(S.coins,150);assert.equal(S.pets.owned.length,0);assert.equal(choices.children[2].attributes['aria-pressed'],'true');
- action.click();assert.equal(S.coins,103);assert.equal(state.coatOf(S.pets,'dog:0'),2);
+ choices.children[2].click();assert.equal(S.coins,2000);assert.equal(S.pets.owned.length,0);assert.equal(choices.children[2].attributes['aria-pressed'],'true');
+ action.click();assert.equal(S.coins,900);assert.equal(state.coatOf(S.pets,'dog:0'),2);
  ui.petDetail('dog:0');const owned=ui.menu.node.children;owned[3].children[1].click();assert.equal(state.coatOf(S.pets,'dog:0'),2);
- owned[5].click();assert.equal(state.coatOf(S.pets,'dog:0'),1);assert.equal(S.coins,103);
+ owned[5].click();assert.equal(state.coatOf(S.pets,'dog:0'),1);assert.equal(S.coins,900);
 });
 test('festival collar fitting is a separate preview and purchase, preserving coat',()=>{
- const S={coins:150,home:{},...state.normalizeEquipment()};state.buyPet(S,'cat:1',2);
+ const S={coins:2000,home:{},...state.normalizeEquipment()};state.buyPet(S,'cat:1',2);
  const ui=setup(S);ui.collarStore();const n=ui.menu.node.children;
  n[3].children[2].click();assert.equal(S.pets.collars.length,0);assert.equal(state.collarOf(S.pets,'cat:1'),0);
- const before=S.coins;n[5].click();assert.equal(S.coins,before-12);assert.equal(state.collarOf(S.pets,'cat:1'),3);assert.equal(state.coatOf(S.pets,'cat:1'),2);
- ui.petCollarMenu('cat:1');const owned=ui.menu.node.children;owned[3].children[0].click();owned[5].click();assert.equal(state.collarOf(S.pets,'cat:1'),0);assert.equal(S.coins,before-12);
+ const before=S.coins;n[5].click();assert.equal(S.coins,before-25);assert.equal(state.collarOf(S.pets,'cat:1'),3);assert.equal(state.coatOf(S.pets,'cat:1'),2);
+ ui.petCollarMenu('cat:1');const owned=ui.menu.node.children;owned[3].children[0].click();owned[5].click();assert.equal(state.collarOf(S.pets,'cat:1'),0);assert.equal(S.coins,before-25);
 });
 
 test('homework lock blocks pet and collar purchases from previously opened fittings',()=>{
- const S={coins:150,home:{},...state.normalizeEquipment()};let allowed=true;
+ const S={coins:2000,home:{},...state.normalizeEquipment()};let allowed=true;
  const ui=setup(S,()=>allowed);
  ui.petDetail('dog:0');const n=ui.menu.node.children;allowed=false;n[5].click();
- assert.equal(S.coins,150);assert.deepEqual(S.pets.owned,[]);
- allowed=true;n[5].click();assert.equal(S.coins,103);assert.equal(S.pets.owned.length,1);
+ assert.equal(S.coins,2000);assert.deepEqual(S.pets.owned,[]);
+ allowed=true;n[5].click();assert.equal(S.coins,900);assert.equal(S.pets.owned.length,1);
  ui.collarStore();const collar=ui.menu.node.children;collar[3].children[2].click();allowed=false;collar[5].click();
- assert.equal(S.coins,103);assert.equal(S.pets.collars.length,0);
+ assert.equal(S.coins,900);assert.equal(S.pets.collars.length,0);
 });

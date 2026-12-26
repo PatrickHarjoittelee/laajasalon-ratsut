@@ -11,7 +11,7 @@ const variants={helmet:['sport','skull','wide'],shirtStyle:['polo','tshirt']};
 function meshHash(group){let h=createHash('sha256');group.traverse(o=>{if(o.geometry){const a=o.geometry.attributes.position.array;assert.ok(a.every(Number.isFinite));h.update(Buffer.from(a.buffer,a.byteOffset,a.byteLength));}});return h.digest('hex');}
 function skinCount(group){const c=new Color('#f0c9a0');let n=0;group.traverse(o=>{const a=o.geometry?.attributes.color;if(a)for(let i=0;i<a.count;i++){if(Math.abs(a.getX(i)-c.r)<1e-5&&Math.abs(a.getY(i)-c.g)<1e-5&&Math.abs(a.getZ(i)-c.b)<1e-5)n++;}});return n;}
 test('new garment products are paid, preserve legacy choices and round-trip ownership',()=>{
- let owned=['shirt:red','helmet:rose'],coins=200;
+ let owned=['shirt:red','helmet:rose'],coins=1000;
  const old=normalizeWardrobe({body:'boy',shirt:'red',helmet:'rose'},owned);assert.equal(old.look.shirtStyle,'classic');assert.equal(old.look.helmet,'rose');assert.equal(old.look.shirt,'red');
  for(const [key,ids] of Object.entries(variants))for(const id of ids){const price=riderOption(key,id).price;assert.ok(price>0);assert.equal(buyRiderOption(owned,price-1,key,id),null);const r=buyRiderOption(owned,coins,key,id);assert.equal(r.coins,coins-price);owned=r.owned;coins=r.coins;assert.equal(buyRiderOption(owned,coins,key,id),null);assert.equal(normalizeWardrobe({[key]:id},JSON.parse(JSON.stringify(owned))).look[key],id);}
  assert.equal(normalizeWardrobe({shirtStyle:'polo'},[]).look.shirtStyle,'classic');

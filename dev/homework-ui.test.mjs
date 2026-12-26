@@ -73,9 +73,9 @@ test('paid and free care are blocked even if menu callbacks predate the next hou
   const clean=app.guardCare(parkCareOptions({addStat:(k,v)=>s.stats[k]+=v,toast:()=>{},save:()=>{},refreshHud:()=>{}}))[1];
   clean.run();assert.equal(s.stats.clean,20);assert.equal(s.coins,12);
 });
-test('free school travel works at zero balance from recovery without restoring stats',()=>{
-  const s=state(),app=harness(s);s.coins=0;s.recovery={x:100,n:100,h:0,walked:12};
+test('free school travel works at zero balance and energy without restoring stats',()=>{
+  const s=state(),app=harness(s);s.coins=0;s.stats.energy=0;
   assert.equal(app.travelToSchool(school),true);
-  assert.equal(s.coins,0);assert.equal(s.recovery.walked,0);assert.equal(s.stats.water,20);
-  assert.equal(app.foot.x,school.hitch.x);assert.equal(app.foot.n,school.hitch.n);
+  assert.equal(s.coins,0);assert.equal(s.stats.energy,0);assert.equal(s.stats.water,20);
+  assert.equal(app.player.x,school.hitch.x);assert.equal(app.player.n,school.hitch.n);assert.equal(app.foot,null);
 });

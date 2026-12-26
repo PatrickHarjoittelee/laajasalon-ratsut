@@ -15,7 +15,7 @@ const snippet=main.slice(main.indexOf('let activePetModel=null'),main.indexOf('f
 const setup=new Function('THREE','createPetModel','createReins','petProduct','collarOf','coatOf','fitCarriedPet','followPet','ridingSupport','stepLimit','S','horse','scene','world','player',`let foot=null,homestead=null;const homeDoor=()=>homestead?'out':null;${snippet};return {run:updateCompanion,setFoot(f){foot=f},setHome(h){homestead=h},get model(){return activePetModel},get leash(){return petRope},get homeModels(){return homePetModels}}`);
 
 test('actual companion update follows the animated saddle, dismounts to a distinct hand leash, and stays home across reload',()=>{
- const s={coins:200,home:{x:0,n:0},...normalizeEquipment()};assert.equal(buyPet(s,'dog:0'),'ok');buyTack(s,'blanket','forest');
+ const s={coins:2000,home:{x:0,n:0},...normalizeEquipment()};assert.equal(buyPet(s,'dog:0'),'ok');buyTack(s,'blanket','forest');
  const horse=createHorse({tack:s.tack}),walker=createWalker(),scene=new THREE.Scene();scene.add(horse.group,walker.group);
  const world={walkable:()=>true,inWater:()=>false,heightAt:()=>0,roadHeightAt:()=>-Infinity,floorAt:()=>0};const player={x:5,n:2,h:.7};
  const rig=setup(THREE,createPetModel,createReins,petProduct,collarOf,coatOf,fitCarriedPet,followPet,ridingSupport,stepLimit,s,horse,scene,world,player);

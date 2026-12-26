@@ -91,19 +91,12 @@ test('actual mall world: one exterior hitch, physically accessible doors/four st
   assert.ok(!mall.contains(...Object.values(world.findFree(shop.x,shop.n,100,.35))));
  }
  // The original external shop POI remains an exact mounted arrival and
- // full recovery endpoint, not one of the horse-forbidden interior stalls.
- const {beginRecovery,nearestCare,careReady,recover}=await import('../js/traffic-contact.mjs');
+ // arrival, not one of the horse-forbidden interior stalls.
  const road={x:30,n:1137};
  assert.ok(world.walkable(road.x,road.n,.9));
- assert.ok(findRoute(road,mall.hitch,.9),'horse can be led from the Saari road to outdoor care');
+ assert.ok(findRoute(road,mall.hitch,.9),'horse can be led from the Saari road to the outside hitch');
  const outdoor={...mall.hitch,type:'landmark',cat:'mall',shop:true,r:20,name:'Kauppakeskus Saari'};
  assert.ok(!mall.contains(outdoor.x,outdoor.n)&&world.rideable(outdoor.x,outdoor.n,.9));
- const state={stats:{food:80,water:80,clean:80,energy:80,mood:80}};
- beginRecovery(state,{...road,h:0});
- const led={...mall.hitch,leading:true},walker={x:mall.hitch.x+.5,n:mall.hitch.n},target=nearestCare([outdoor],led);
- assert.equal(target.place,outdoor);assert.equal(careReady(state,led,walker,target),false);
- state.recovery.walked=2.1;assert.ok(careReady(state,led,walker,target));assert.ok(recover(state,led,walker,target));
- assert.ok(Object.values(state.stats).every(v=>v===100));
  const foot={...mall.hitch,tiedSaari:false};
  assert.equal(mallInteraction(mall,mall.hitch,null).type,'guide');
  assert.equal(mallInteraction(mall,mall.hitch,foot).type,'tie');
