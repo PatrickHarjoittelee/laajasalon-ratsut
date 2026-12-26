@@ -2,6 +2,8 @@
 // no external textures, loaders, or assets. Origin on the ground, forward +Z.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { petCoatPalette, petCoatChoices } from './pet-coats.mjs';
+export { petCoatChoices } from './pet-coats.mjs';
 
 export const PET_MODEL_VARIANTS = Object.freeze({
   dog: Object.freeze(['Labradori', 'Kultainennoutaja', 'Terrieri']),
@@ -76,8 +78,8 @@ function eyes(parts,at,sz,iris) {
     parts.push(ell(glint,[sz*.20,sz*.20,sz*.17],[s*x-.002,y+sz*.29,z+sz*.96]));
   }
 }
-function dogGeometry(v) {
-  const {coat,light,ear,size,head:hs,earType}=dogs[v],hip=.245,r=.031;
+function dogGeometry(v,c) {
+  const {coat,light,ear,size,head:hs,earType}={...dogs[v],...petCoatPalette('dog',v,c)},hip=.245,r=.031;
   const body=[ell(coat,[.132,.150,.247],[0,.331,-.033]),ell(coat,[.131,.15,.13],[0,.342,.148]),ell(light,[.107,.12,.10],[0,.301,.175]),ell(coat,[.115,.144,.127],[0,.421,.189],-.36),ell(coat,[.131,.133,.131],[0,.331,-.211])];
   const h=[0,.555,.267];const head=[ell(coat,[.115*hs,.097*hs,.125*hs],[0,0,0]),ell(light,[.084*hs,.057,.090*hs],[0,-.041,.103]),ell(light,[.073*hs,.049,.066*hs],[0,-.061,.113]),ell(nose,[.047*hs,.026,.027],[0,-.030,.183])];
   eyes(head,[.078*hs,.022,.092],.015,'#9b7955');
@@ -89,24 +91,24 @@ function dogGeometry(v) {
   const tail=v===1?[segment(coat,[0,0,0],[0,.077,-.13],.038),ell(light,[.038,.052,.11],[0,.103,-.154],.72)]:v===2?[segment(ear,[0,0,0],[0,.086,-.073],.028),ell(light,[.023,.043,.039],[0,.10,-.087],.65)]:[segment(coat,[0,0,0],[0,.045,-.16],.029),ell(coat,[.024,.029,.080],[0,.057,-.155],.43)];
   return {body,head,headOrigin:h,tail,tailOrigin:[0,.363,-.247],hip,r,size,coat,light,legX:.094,frontZ:.146,backZ:-.20,legWidth:.043,neck:[0,.442,.218],neckR:.107,neckTilt:.43};
 }
-function catGeometry(v) {
-  const {coat,light,ear,eyes:iris,size}=cats[v],hip=.184,r=.025;
+function catGeometry(v,c) {
+  const {coat,light,ear,eyes:iris,size,stripe='#8e532e'}={...cats[v],...petCoatPalette('cat',v,c)},hip=.184,r=.025;
   const body=[ell(coat,[.098,.114,.204],[0,.274,-.034]),ell(light,[.084,.075,.13],[0,.228,.025]),ell(coat,[.097,.097,.097],[0,.285,-.177]),ell(coat,[.075,.111,.080],[0,.339,.157],-.35)];
-  if(v===1)for(let i=0;i<4;i++)body.push(ell('#8e532e',[.078,.020,.023],[0,.367,-.16+i*.084],0,0,.03));
+  if(v===1)for(let i=0;i<4;i++)body.push(ell(stripe,[.078,.020,.023],[0,.367,-.16+i*.084],0,0,.03));
   const head=[ell(coat,[.093,.079,.084],[0,0,0]),ell(light,[.048,.035,.032],[-.032,-.029,.073]),ell(light,[.048,.035,.032],[.032,-.029,.073]),ell(v===0?'#523f43':'#c07779',[.023,.012,.014],[0,-.013,.105])];
   eyes(head,[.053,.014,.059],.017,iris);
-  if(v===1){head.push(ell('#8e532e',[.014,.028,.018],[0,.049,.055],0,.25));}
+  if(v===1){head.push(ell(stripe,[.014,.028,.018],[0,.049,.055],0,.25));}
   for(const s of [-1,1]) {
     head.push(cone(coat,[.045,.061,.038],[s*.061,.087,-.024],-.12,s*-.17),cone(ear,[.025,.038,.020],[s*.061,.093,.003],-.12,s*-.17));
     // two short whiskers per cheek; fine geometry, not giant cartoon wires
     for(const dy of [-.008,.008])head.push(segment(v===0?'#bcbcbc':'#826b5c',[s*.059,-.029,.088],[s*.117,-.027+dy,.104],.0025));
   }
   const tail=[segment(coat,[0,0,0],[0,.053,-.12],.026),segment(coat,[0,.053,-.12],[0,.163,-.17],.023),segment(v===2?light:coat,[0,.163,-.17],[0,.23,-.145],.021)];
-  if(v===1)tail.push(ell('#8e532e',[.024,.028,.025],[0,.175,-.166]));
+  if(v===1)tail.push(ell(stripe,[.024,.028,.025],[0,.175,-.166]));
   return {body,head,headOrigin:[0,.42,.202],tail,tailOrigin:[0,.306,-.206],hip,r,size,coat,light,legX:.072,frontZ:.126,backZ:-.16,legWidth:.030,neck:[0,.345,.157],neckR:.076,neckTilt:.50};
 }
-function capyGeometry(v) {
-  const {coat,light,ear,size}=capys[v],hip=.158,r=.032;
+function capyGeometry(v,c) {
+  const {coat,light,ear,size}={...capys[v],...petCoatPalette('capybara',v,c)},hip=.158,r=.032;
   const body=[ell(coat,[.141,.163,.235],[0,.295,-.056]),ell(light,[.12,.111,.18],[0,.222,-.023]),ell(coat,[.13,.14,.12],[0,.30,-.221]),ell(coat,[.112,.137,.121],[0,.359,.147],-.20)];
   const head=[ell(coat,[.118,.119,.130],[0,0,0]),ell(light,[.104,.089,.129],[0,-.032,.098]),ell(light,[.088,.075,.070],[0,-.034,.176]),ell(ear,[.069,.029,.036],[0,.014,.222])];
   for(const s of [-1,1])head.push(ell('#504035',[.018,.012,.013],[s*.039,.026,.245]),ell(ear,[.038,.046,.023],[s*.080,.083,-.066],.10,s*.20),ell(light,[.025,.029,.013],[s*.080,.088,-.041],.10,s*.20));
@@ -132,10 +134,11 @@ function makeLeg(root,material,origin,hipY,r,w,coat,light,i) {
   }};
 }
 
-export function createPetModel(kind, variant=0, collar=0) {
+export function createPetModel(kind, variant=0, collar=0, coat=0) {
   const species=Object.hasOwn(PET_MODEL_VARIANTS,kind)?kind:'dog';
   variant=index(variant,3);collar=index(collar,4);
-  const d=({dog:dogGeometry,cat:catGeometry,capybara:capyGeometry})[species](variant);
+  coat=Number.isInteger(Number(coat))&&Number(coat)>=0&&Number(coat)<petCoatChoices(species,variant).length?Number(coat):0;
+  const d=({dog:dogGeometry,cat:catGeometry,capybara:capyGeometry})[species](variant,coat);
   const group=new THREE.Group();group.name=`Pet ${species} ${variant}`;
   const rig=new THREE.Group();rig.name='Pet rig';rig.scale.setScalar(d.size);group.add(rig);
   const material=new THREE.MeshLambertMaterial({vertexColors:true});
@@ -151,18 +154,22 @@ export function createPetModel(kind, variant=0, collar=0) {
   const leashAnchor=new THREE.Object3D();leashAnchor.name='Pet leash clip';leashAnchor.position.set(d.neck[0],d.neck[1]+d.neckR*.83*Math.cos(d.neckTilt),d.neck[2]-d.neckR*.83*Math.sin(d.neckTilt));rig.add(leashAnchor);
   let phase=0,idle=0,carried=false,walk=0;
   const pose=()=>{
+    // Sit into the carrier with haunches down, chest up and folded paws.
+    // Rotate the internal rig rather than stretching the model vertically.
+    rig.rotation.x=carried?-.64:0;rig.position.y=carried?.12*d.size:0;
     const stride=(species==='cat'?.059:species==='capybara'?.046:.072)*walk;
     legs.forEach((leg,i)=>{
       const p=phase+(i===0||i===3?0:Math.PI), swing=Math.sin(p);
-      if(carried)leg.pose((i<2?.035:-.035),d.r+d.hip*.43);
+      if(carried)leg.pose((i<2?.016:-.045),d.r+d.hip*(i<2?.50:.65));
       else leg.pose(Math.cos(p)*stride,d.r+Math.max(0,swing)*stride*.60);
     });
-    head.rotation.x=(carried?-.07:Math.sin(phase*2)*.025*walk)+Math.sin(idle*1.8)*.012;
-    head.rotation.y=Math.sin(idle*.85)*.045*(1-walk);
-    tail.rotation.y=Math.sin(idle*(species==='dog'?5.0:1.8))*(carried?.07:species==='dog'?.37:.14);
+    head.rotation.x=carried?.58:Math.sin(phase*2)*.025*walk+Math.sin(idle*1.8)*.012;
+    head.rotation.y=carried?0:Math.sin(idle*.85)*.045*(1-walk);
+    tail.rotation.x=carried?1.27:0;
+    tail.rotation.y=carried?0:Math.sin(idle*(species==='dog'?5.0:1.8))*(species==='dog'?.37:.14);
   };
   pose();
-  return { group, leashAnchor, species, variant, collar,
+  return { group, leashAnchor, species, variant, collar, coat,
     update(dt,moving=false) {
       dt=clamp(Number.isFinite(dt)?dt:0,0,.1);idle+=dt;
       const speed=typeof moving==='number'?(Number.isFinite(moving)?Math.max(0,moving):0):moving?1.25:0;
@@ -172,7 +179,7 @@ export function createPetModel(kind, variant=0, collar=0) {
       phase+=dt*(4.4+Math.min(speed,3)*2.1)*walk;
       pose();
     },
-    setCarried(value){value=!!value;if(carried===value)return;carried=value;walk=0;pose();},
+    setCarried(value){value=!!value;if(carried===value)return;carried=value;walk=0;if(!carried){group.matrixAutoUpdate=true;group.updateMatrix();}pose();},
     dispose(){group.traverse(o=>{if(o.geometry)o.geometry.dispose();});material.dispose();},
   };
 }
