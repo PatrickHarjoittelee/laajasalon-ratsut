@@ -42,6 +42,7 @@ import { energyAfterMovement } from './stamina.mjs';
 import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { footSignal, readFootSignal } from './foot-signal.mjs';
+import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
 import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
@@ -1131,11 +1132,24 @@ function updateFriends(dt) {
 }
 
 // ---------- Oikeat kaverit (Apps Script / eristetty pelidata) ----------
+const outfits = new Map();                                // koodi -> { read, look }: kaverin asu säilyy, vaikka hän käy poissa
 const remote = new Map(); // koodi -> { horse, label, x, n, h, v, tx, tn, th, name, inv }
 const net = { code: null, friends: [], incoming: [], outgoing: [], ok: false, err: '' };
 let netBusy = false, aliasWarned = false;
 const seenInv = {}, seenMsg = {};
 let lastMsgSent = 0;
+
+const nextOutfitPart = outfitSender();
+let footSent = null;                                     // viimeksi lähetetty jalan-tila, null = ratsain
+// Ratsain kenttä kuljettaa aina asua, jalan vuorotellen asua ja hevosen paikkaa. Muuttunut tila lähtee heti.
+function motionSignal() {
+  const part = nextOutfitPart(S.rider, S.tack);
+  if (!foot) { footSent = null; return outfitSignal(part, false); }
+  const state = foot.leading ? 'talutus' : foot.calling ? 'kutsu' : 'odottaa';
+  if (footSent === state) { footSent = state + '+asu'; return outfitSignal(part, true); }
+  footSent = state;
+  return footSignal(player, foot, foot.leading);
+}
 
 async function netTick() {
   if (!syncEnabled() || netBusy || !started || document.hidden) return;
@@ -1144,7 +1158,7 @@ async function netTick() {
   try {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
-    const { x, n } = player, h = Math.atan2(Math.sin(player.h), Math.cos(player.h)), v = foot ? footSignal(player, foot, foot.leading) : player.v;   // jalan: pelaajan oma paikka, hevonen erikseen
+    const { x, n } = player, h = Math.atan2(Math.sin(player.h), Math.cos(player.h)), v = motionSignal();   // jalan: pelaajan oma paikka, hevonen erikseen
     const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look,
       share: sharing, ...(sharing ? { x, n, h, v, inv } : {}) });
     if (!syncEnabled()) return;
@@ -1165,9 +1179,12 @@ function applyRemote(list) {
   for (const f of list) {
     if (f.x == null || f.age > 90000) continue;
     live.add(f.code);
-    let r = remote.get(f.code);
+    let r = remote.get(f.code), outfit = outfits.get(f.code);
+    if (!outfit) outfits.set(f.code, outfit = { read: outfitReceiver(), look: null });
+    const part = readOutfitSignal(f.v), fresh = part && outfit.read(part);
+    if (fresh) { outfit.look = fresh; if (r) dressRemote(r, f, fresh); }
     if (!r) {
-      const h = createHorse({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.coat : '#8b5a2b', look: f.look, rider: '#2f9d9d' });
+      const h = createHorse(remoteStyle(f, outfit.look));
       scene.add(h.group);
       const label = makeLabel('👤 ' + f.name); label.scale.set(7, 1.5, 1); scene.add(label);
       r = { horse: h, label, x: f.x, n: f.n, h: f.h, v: 0, tx: f.x, tn: f.n, th: f.h, name: f.name, code: f.code };
@@ -1175,7 +1192,8 @@ function applyRemote(list) {
       toast(`👤 ${f.name} on paikalla`);
     }
     r.tx = f.x; r.tn = f.n; r.th = f.h; r.name = f.name; r.inv = f.inv;
-    setRemoteFoot(r, readFootSignal(f.v, f.x, f.n), f);
+    // Asupala jalan ei kerro hevosesta mitään uutta: talutus ja paikka pysyvät ennallaan.
+    setRemoteFoot(r, part ? (part.onFoot ? { leading: !!r.foot?.leading, horse: null } : null) : readFootSignal(f.v, f.x, f.n), f);
     r.invPoi = f.inv ? nearestPoi(f.inv.x, f.inv.n) : null;
     if (f.msg && PRESETS[f.msg.i] && seenMsg[f.code] !== f.msg.t) {
       seenMsg[f.code] = f.msg.t;
@@ -1186,6 +1204,21 @@ function applyRemote(list) {
   }
   for (const [c, r] of remote) if (!live.has(c)) { dropRemote(c, r); }
 }
+const remoteStyle = (f, outfit) => ({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.coat : '#8b5a2b', look: f.look,
+  ...(outfit ? { riderLook: outfit.rider, tack: outfit.tack } : { rider: '#2f9d9d' }) });
+// Kaverin asu selvisi tai vaihtui: uusi hevonen ja kävelijä vanhojen tilalle samaan paikkaan.
+function dressRemote(r, f, outfit) {
+  const old = r.horse, style = remoteStyle(f, outfit);
+  r.horse = createHorse(style);
+  r.horse.group.position.copy(old.group.position); r.horse.group.rotation.copy(old.group.rotation);
+  scene.remove(old.group); old.dispose(); scene.add(r.horse.group);
+  if (!r.foot) return;
+  r.horse.setRider(false);
+  const was = r.foot.figure;
+  r.foot.figure = createWalker(style);
+  r.foot.figure.group.position.copy(was.group.position); r.foot.figure.group.rotation.copy(was.group.rotation);
+  scene.remove(was.group); was.dispose(); scene.add(r.foot.figure.group);
+}
 // Kaveri laskeutui satulasta, nousi takaisin tai siirsi hevosensa.
 function setRemoteFoot(r, foot, f) {
   if (!foot) {
@@ -1193,7 +1226,7 @@ function setRemoteFoot(r, foot, f) {
     return;
   }
   if (!r.foot) {
-    const figure = createWalker({ look: f.look, rider: '#2f9d9d' });
+    const figure = createWalker(remoteStyle(f, outfits.get(f.code)?.look));
     scene.add(figure.group);
     r.horse.setRider(false);
     // Hevonen jää siihen, missä kaveri viimeksi ratsasti. Vasta paikalle tulleesta kaverista sitä ei tiedetä.
