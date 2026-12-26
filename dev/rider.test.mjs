@@ -11,7 +11,7 @@ test('legacy saves get a free starter outfit', () => {
 });
 
 test('purchases debit only once and survive a save round-trip', () => {
-  const first = buyRiderOption([], 17.5, 'shirt', 'red');
+  const first = buyRiderOption([], 32.5, 'shirt', 'red');
   assert.equal(first.coins, 7.5);
   assert.equal(buyRiderOption(first.owned, 100, 'shirt', 'red'), null);
   const loaded = normalizeWardrobe({ body: 'boy', shirt: 'red' }, JSON.parse(JSON.stringify(first.owned)));
@@ -22,11 +22,11 @@ test('purchases debit only once and survive a save round-trip', () => {
 });
 
 test('buying rejects insufficient balances and bad product IDs', () => {
-  assert.equal(buyRiderOption([], 5, 'glasses', 'clear'), null);
+  assert.equal(buyRiderOption([], 79, 'glasses', 'clear'), null);
   assert.equal(buyRiderOption([], NaN, 'shirt', 'red'), null);
   assert.equal(buyRiderOption([], 100, 'shirt', 'unlisted'), null);
   assert.equal(buyRiderOption([], 100, 'shirt', 'blue'), null);
-  assert.equal(buyRiderOption([], 6, 'glasses', 'clear').coins, 0);
+  assert.equal(buyRiderOption([], 80, 'glasses', 'clear').coins, 0);
 });
 
 test('invalid saved options and unowned gear fall back safely', () => {
@@ -36,4 +36,19 @@ test('invalid saved options and unowned gear fall back safely', () => {
   assert.equal(state.look.skin, 'light');
   assert.equal(state.look.saddle, 'brown');
   assert.equal(state.look.glasses, 'none');
+});
+
+test('all paid wardrobe prices are honored exactly and purchases remain owned after repricing', () => {
+  for (const {key,options} of RIDER_CATALOG) for (const item of options) {
+    if (!item.price) { assert.ok(ownsRiderOption([],key,item)); continue; }
+    assert.ok(Number.isInteger(item.price) && item.price>0);
+    assert.equal(buyRiderOption([],item.price-1,key,item.id),null);
+    const bought=buyRiderOption([],item.price,key,item.id);
+    assert.equal(bought.coins,0);
+    assert.ok(ownsRiderOption(bought.owned,key,item));
+    assert.equal(buyRiderOption(bought.owned,item.price,key,item.id),null);
+    assert.equal(normalizeWardrobe({[key]:item.id},bought.owned).look[key],item.id);
+  }
+  assert.ok(riderOption('saddle','black').price>riderOption('helmet','sport').price);
+  assert.ok(riderOption('helmet','sport').price>riderOption('shirtStyle','polo').price);
 });

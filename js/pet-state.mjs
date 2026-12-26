@@ -3,13 +3,13 @@ import { petCoatChoices } from './pet-coats.mjs';
 // sent to the friend service. Selecting an owned item never charges again.
 const product=(id,label,cost)=>Object.freeze({id,label,cost});
 export const TACK_CATALOG=Object.freeze({
-  pad:{label:'Satulahuovat',options:[product('none','Perushuopa',0),product('navy','Tummansininen',8),product('rose','Ruusunpunainen',10),product('forest','Metsänvihreä',10),product('cream','Kermanvaalea',12)]},
-  blanket:{label:'Loimet',options:[product('none','Ei loimea',0),product('navy','Sininen talliloimi',14),product('rose','Ruusunpunainen loimi',16),product('forest','Vihreä ulkoloimi',16)]},
-  saddlebag:{label:'Satulat ja laukut',options:[product('none','Tavallinen satula',0),product('bag','Satula lemmikkilaukulla',22)]},
+  pad:{label:'Satulahuovat',options:[product('none','Perushuopa',0),product('navy','Tummansininen',30),product('rose','Ruusunpunainen',35),product('forest','Metsänvihreä',35),product('cream','Kermanvaalea',45)]},
+  blanket:{label:'Loimet',options:[product('none','Ei loimea',0),product('navy','Sininen talliloimi',55),product('rose','Ruusunpunainen loimi',65),product('forest','Vihreä ulkoloimi',85)]},
+  saddlebag:{label:'Satulat ja laukut',options:[product('none','Tavallinen satula',0),product('bag','Satula lemmikkilaukulla',150)]},
 });
 export const PET_TYPES=Object.freeze({dog:{name:'Koira',emoji:'🐶',names:['Labradori','Kultainennoutaja','Terrieri']},cat:{name:'Kissa',emoji:'🐱',names:['Musta kissa','Punainen tiikeri','Harmaavalkoinen kissa']},capybara:{name:'Kapybara',emoji:'🐾',names:['Hunajanruskea','Kuparinruskea','Tummanruskea']}});
-export const PETS=Object.freeze(Object.entries(PET_TYPES).flatMap(([kind,t])=>t.names.map((name,variant)=>Object.freeze({id:`${kind}:${variant}`,kind,variant,name,cost:[25,30,34][variant],emoji:t.emoji}))));
-export const COLLARS=Object.freeze([product('0','Peruspanta',0),product('1','Punainen rusetti',7),product('2','Kukkapanta',9),product('3','Juhlapanta',12)]);
+export const PETS=Object.freeze(Object.entries(PET_TYPES).flatMap(([kind,t])=>t.names.map((name,variant)=>Object.freeze({id:`${kind}:${variant}`,kind,variant,name,cost:({dog:[950,1100,850],cat:[150,150,150],capybara:[750,750,750]})[kind][variant],emoji:t.emoji}))));
+export const COLLARS=Object.freeze([product('0','Peruspanta',0),product('1','Punainen rusetti',12),product('2','Kukkapanta',18),product('3','Juhlapanta',25)]);
 const opt=(group,id)=>TACK_CATALOG[group]?.options.find(o=>o.id===id);
 export const petProduct=id=>PETS.find(p=>p.id===id);
 const token=(key,id)=>`${key}:${id}`;

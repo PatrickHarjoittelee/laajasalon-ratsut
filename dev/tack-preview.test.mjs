@@ -42,8 +42,8 @@ test('actual tack shop fitting entry point previews unowned products and rotatio
   m.turn.children[0].click();assert.equal(h.calls.at(-1).angle,-Math.PI/4);
   assert.equal(JSON.stringify(s),initial,'fitting and rotating never buy or equip');
   assert.match(m.buy.textContent,/Osta ja ota käyttöön/);h.setStore(false);m.buy.click();assert.equal(JSON.stringify(s),initial);assert.equal(h.toasts.length,1);
-  h.setStore(true);m.buy.click();assert.equal(s.tack.pad,'rose');assert.equal(s.coins,190);assert.ok(ownsTack(s.tack,'pad','rose'));assert.equal(m.buy.disabled,true);
-  m.choose('none');m.buy.click();assert.equal(s.coins,190);assert.equal(s.tack.pad,'none');m.choose('rose');assert.equal(m.buy.textContent,'Ota käyttöön');m.buy.click();assert.equal(s.coins,190);
+  h.setStore(true);m.buy.click();assert.equal(s.tack.pad,'rose');assert.equal(s.coins,165);assert.ok(ownsTack(s.tack,'pad','rose'));assert.equal(m.buy.disabled,true);
+  m.choose('none');m.buy.click();assert.equal(s.coins,165);assert.equal(s.tack.pad,'none');m.choose('rose');assert.equal(m.buy.textContent,'Ota käyttöön');m.buy.click();assert.equal(s.coins,165);
 });
 test('blanket fitting is dismounted; pad and bag fitting show the riding version even if a blanket is owned, without mutating state',()=>{
   const s=state();buyTack(s,'blanket','forest');const before=JSON.stringify(s),h=menuHarness(s);
@@ -52,7 +52,7 @@ test('blanket fitting is dismounted; pad and bag fitting show the riding version
   m=h.open('saddlebag',true);m.choose('bag');assert.equal(h.calls.at(-1).tack.saddlebag,true);assert.equal(h.calls.at(-1).tack.blanket,'none');assert.equal(h.calls.at(-1).mounted,true);
   assert.equal(JSON.stringify(s),before);
   s.coins=0;m=h.open('blanket',true);m.choose('rose');assert.equal(m.buy.disabled,true);assert.equal(s.coins,0);
-  s.coins=200;buyPet(s,'dog:0');m=h.open('saddlebag',true);m.choose('none');assert.equal(m.buy.disabled,true);assert.equal(s.tack.saddlebag,true);
+  s.coins=2000;buyPet(s,'dog:0');m=h.open('saddlebag',true);m.choose('none');assert.equal(m.buy.disabled,true);assert.equal(s.tack.saddlebag,true);
 });
 
 test('existing riderPanel rotates clothing and helmets without purchase and resets close-up angle when category changes',()=>{

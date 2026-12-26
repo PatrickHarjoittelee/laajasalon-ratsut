@@ -51,12 +51,25 @@ function struck(h,a) {
 }
 
 export function createContacts() {
-  let touching=new Map();
+  let touching=new Map(),vehiclesTouching=new Set();
   return function detect(h,traffic,trams,dogWalkers) {
-    const now=new Map(), fines=[];
-    let crash=null, roof=null;
+    const now=new Map(), vehiclesNow=new Set(), fines=[];
+    let crash=null, roof=null, impact=null;
+    // Latch each vehicle until separation (with a small hysteresis margin).
+    // The old mandatory care lock prevented repeated damage; without that lock
+    // an overlap must not drain the meter every animation frame.
+    const markVehicle=(vehicle,label,hit)=>{
+      vehiclesNow.add(vehicle);
+      if(!hit)return;
+      if(!crash || label==='Raitiovaunu' || crash==='Auto' && label==='Bussi')crash=label;
+      if(!vehiclesTouching.has(vehicle) &&
+          (!impact || label==='Raitiovaunu' || impact==='Auto' && label==='Bussi'))impact=label;
+    };
     for(const tram of trams?.vehicles || []) {
-      if(tram.root.visible && tram.parts.some(part=>overlaps(h,part,'tram'))) crash='Raitiovaunu';
+      if(!tram.root.visible)continue;
+      const hit=tram.parts.some(part=>overlaps(h,part,'tram'));
+      if(hit || vehiclesTouching.has(tram) && tram.parts.some(part=>overlaps(h,part,'tram',.18)))
+        markVehicle(tram,'Raitiovaunu',hit);
     }
     for(const actors of [traffic?.actors, dogWalkers?.actors]) for(const a of actors || []) {
       const {kind,group}=a;
@@ -64,11 +77,16 @@ export function createContacts() {
       if(!group.visible || a.material.opacity<.45) continue;
       const vulnerable=kind==='pedestrian'||kind==='bike';
       const hard=vulnerable&&Math.abs(h.speed??0)>=HARD_IMPACT_SPEED&&struck(h,a);
-      if(!hard&&!overlaps(h,group,kind,touching.has(a) ? .18 : 0))continue;
-      if(kind==='bus') crash='Bussi';
+      if(!hard&&!overlaps(h,group,kind,touching.has(a)||vehiclesTouching.has(a) ? .18 : 0))continue;
+      if(kind==='bus') markVehicle(a,'Bussi',overlaps(h,group,kind));
       else if(kind==='car') {
-        if(h.y<=.03 && h.vy<=0) crash ||= 'Auto';
-        else roof=group;
+        const hit=overlaps(h,group,kind);
+        if(h.y<=.03 && h.vy<=0) markVehicle(a,'Auto',hit);
+        else if(hit) {
+          if(vehiclesTouching.has(a))vehiclesNow.add(a);
+          roof=group;
+        }
+        else if(vehiclesTouching.has(a))vehiclesNow.add(a);
       } else {
         // A gentle touch may turn into a harder push, but the margin only
         // keeps a contact latched: it never qualifies an impact on its own.
@@ -81,8 +99,8 @@ export function createContacts() {
         now.set(a,fined);
       }
     }
-    touching=now;
-    return {crash,roof,fines};
+    touching=now; vehiclesTouching=vehiclesNow;
+    return {crash,impact,roof,fines};
   };
 }
 
@@ -112,29 +130,17 @@ export function carLanding(player,roof,ground) {
   return true;
 }
 
-export function beginRecovery(state,h) {
-  for(const key of Object.keys(state.stats)) state.stats[key]=0;
-  state.recovery={x:h.x,n:h.n,h:h.h,walked:0};
+// Damage is expressed as percentage points of the maximum meter, clamped
+// at zero; all other care meters and the game wallet remain unchanged.
+export function applyVehicleImpact(state,kind) {
+  const damage=kind==='Raitiovaunu'?100:kind==='Bussi'||kind==='Auto'?50:0;
+  const before=state.stats.energy;
+  state.stats.energy=Math.max(0,before-damage);
+  return before-state.stats.energy;
 }
 
-export function nearestCare(pois,h) {
-  let best=null, distance=Infinity;
-  for(const p of pois) {
-    if(!p.shop && !['kiosk','stable','homestable'].includes(p.type)) continue;
-    const d=Math.hypot(p.x-h.x,p.n-h.n);
-    if(d<distance) { best=p;distance=d; }
-  }
-  return best && {place:best,distance};
-}
-
-export function careReady(state,horse,player,target) {
-  return !!(state.recovery && horse?.leading && target && state.recovery.walked>=2 &&
-    target.distance<=target.place.r &&
-    Math.hypot(player.x-target.place.x,player.n-target.place.n)<=target.place.r);
-}
-export function recover(state,horse,player,target) {
-  if(!careReady(state,horse,player,target)) return false;
-  for(const key of Object.keys(state.stats)) state.stats[key]=100;
+// Older saves may contain a mandatory collision-care lock. Remove only
+// the obsolete lock; do not invent or reset the player's saved care values.
+export function retireRecovery(state) {
   delete state.recovery;
-  return true;
 }

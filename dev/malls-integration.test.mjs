@@ -12,7 +12,6 @@ const {mallInteraction}=await import('../js/saari-mall.js');
 const {ridingSupport}=await import('../js/hoof-ground.mjs');
 const {WEST_BUILDINGS}=await import('../js/west-landmarks.mjs');
 const {project}=await import('../js/geo.js');
-const {beginRecovery,nearestCare,careReady,recover}=await import('../js/traffic-contact.mjs');
 const read=f=>readFileSync(new URL('../data/'+f,import.meta.url)),json=f=>JSON.parse(read(f)),pack=f=>JSON.parse(gunzipSync(read('regions/'+f+'.json.gz')));
 const main=readFileSync(new URL('../js/main.js',import.meta.url),'utf8');
 const ids=['saari','hertsi','redi','kulosaari-mall'];
@@ -94,11 +93,8 @@ test('regional base builds all four shopping centres from shared footprints; rea
   }
   assert.equal(mallInteraction(mall,mall.hitch,{...mall.hitch,tiedMall:mall.id}).type,'untie');
   assert.notEqual(mallInteraction(mall,mall.hitch,{...mall.hitch,tiedMall:'other'}).type,'untie');
-  // Recovery and fast travel continue to use an exterior POI.
-  const outdoor={...mall.hitch,type:'landmark',cat:'mall',shop:true,r:20,name:mall.name};
-  const state={stats:{food:80,water:80,clean:80,energy:80,mood:80}};beginRecovery(state,{...mall.hitch,h:0});
-  const led={...mall.hitch,leading:true},walker={x:mall.hitch.x+.5,n:mall.hitch.n},target=nearestCare([outdoor],led);
-  state.recovery.walked=2.1;assert.ok(careReady(state,led,walker,target));assert.ok(recover(state,led,walker,target));
+  // The outside hitch remains the mounted fast-travel arrival.
+  assert.ok(!mall.contains(mall.hitch.x,mall.hitch.n)&&world.rideable(mall.hitch.x,mall.hitch.n,.9));
   let vertices=0,meshes=0;mall.root.traverse(o=>{if(o.isMesh){vertices+=o.geometry.attributes.position.count;meshes++;}});
   assert.ok(vertices<145000&&meshes<100,prefix+'bounded geometry '+vertices+'/'+meshes);
   console.log(mall.id,'floor',mall.floor.toFixed(2),'hitch',mall.hitch.x.toFixed(2),mall.hitch.n.toFixed(2),'shops',mall.shops.map(s=>s.id).join('/'),'vertices',vertices,'meshes',meshes);

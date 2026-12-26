@@ -106,8 +106,8 @@ function picture(w, h, draw, lit = false) {
 
 // Ruoat: valmistuvat hellalla, syödään ruokapöydässä
 export const DISHES = {
-  pancakes: { name: 'Pannukakut', emoji: '🥞', cost: 2, gives: { mood: 16 }, note: 'Hevosen mieliala +16' },
-  soup: { name: 'Porkkanakeitto', emoji: '🥕', cost: 2, gives: { food: 16, mood: 4 }, note: 'Hevonen saa loput porkkanat: ruoka +16, mieliala +4' },
+  pancakes: { name: 'Pannukakut', emoji: '🥞', cost: 3, gives: { mood: 16 }, note: 'Hevosen mieliala +16' },
+  soup: { name: 'Porkkanakeitto', emoji: '🥕', cost: 3, gives: { food: 16, mood: 4 }, note: 'Hevonen saa loput porkkanat: ruoka +16, mieliala +4' },
   porridge: { name: 'Kaurapuuro', emoji: '🥣', cost: 1, gives: { food: 9 }, note: 'Hevonen saa loput kaurat: ruoka +9' },
 };
 function dishMesh(id) {
