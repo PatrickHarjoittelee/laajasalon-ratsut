@@ -1,4 +1,4 @@
-// Pelipalvelimen osoite koodattuna. Julkaisu täyttää sen GitHubin salaisuudesta PELIPALVELIN (tools/server-address.mjs).
+// Pelipalvelimen osoite koodattuna. Julkaisu täyttää sen oletuksella tai GitHubin salaisuudesta PELIPALVELIN (tools/server-address.mjs).
 // Koodaus pitää osoitteen poissa näkyvistä, mutta ei ole salaus: selaimen verkkoliikenteestä osoitteen näkee aina.
 export const SERVER = '';
 

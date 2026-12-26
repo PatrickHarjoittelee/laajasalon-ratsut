@@ -1,4 +1,4 @@
-// Kaverien löytäminen: ohut asiakas Google Apps Script -rajapintaan (eristetty pelitietovarasto).
+// Kaverien löytäminen: ohut asiakas pelipalvelimen rajapintaan (eristetty pelitietovarasto).
 // Ilman rajapinnan osoitetta peli toimii normaalisti yksin.
 import { SERVER, decodeAddress } from './server-address.mjs';
 const KEY = 'laajasalon-ratsut-api', OFF = 'off';
@@ -16,6 +16,9 @@ export function createAddress(ready) {
   };
 }
 const address = createAddress(decodeAddress(SERVER));
+// Nopea päivitys vain pelin omalla palvelimella, kun kaveri on mukana.
+export const liveServer = decodeAddress(SERVER).endsWith('.chatgpt.site/api');
+export const syncInterval = (live, friends) => live && friends.some(f => f.age < 45000) ? 1 : 6;
 export const serverBuiltIn = address.builtIn;
 export const setApiUrl = address.set, connectServer = address.connect;
 export const syncEnabled = () => !!address.get();

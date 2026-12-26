@@ -90,14 +90,20 @@ Testit: `node --test dev/*.test.mjs`.
 
 ## Kaverit (valinnainen)
 
-Peli toimii yksin ilman palvelua. Oikeiden kavereiden löytämiseen tarvitaan eristetty Google Apps Script -palvelu. Julkaistussa pelissä sen osoite on valmiina, ja yhteyden voi katkaista valikosta (`T` > Kaverit > Yhteys).
+Julkaistu peli käyttää oletuksena LC-Tallin omaa pelipalvelinta ja erillistä pelitietokantaa. Palvelin ei edellytä kirjautumista. Peli toimii myös yksin. Yhteyden voi katkaista tai palauttaa valikosta Kaverit > Yhteys. Valinta säilyy samalla selaimella.
 
-**Käyttöönotto (noin 5 min):**
+1. Avaa valikosta Kaverit (F). Kerro pelissä näkyvä kaverikoodi ja alias tutulle kaverille.
+2. Kaveri valitsee Lisää kaveri koodilla ja lähettää pyynnön. Tarkista kaverin alias ennen hyväksymistä.
+3. Kun olette molemmat pelissä ja jaatte sijaintinne, näette toisenne kartalla. Sijainti päivittyy yhteispelissä noin sekunnin välein. Ilman aktiivisia kavereita peli tarkistaa yhteyden noin kuuden sekunnin välein.
+
+Julkaisun yhteystesti käyttää kahta väliaikaista tunnusta ja poistaa ne lopuksi. Testin voi ajaa erikseen komennolla `CHECK_GAME_SERVER=1 node --test dev/multiplayer.test.mjs`.
+
+**Vaihtoehtoinen oma Apps Script -palvelin ylläpitäjälle**
 1. Luo oma tyhjä projekti osoitteessa https://script.google.com/ ja liitä `apps-script/Code.gs`. Projektin Yleiskatsaus > OAuth-käyttöoikeudet ei saa vaatia Sheets-, Drive- tai muita tilitietojen käyttöoikeuksia.
 2. Deploy > New deployment > Web app (Execute as: Me, Access: Anyone). Kopioi `/exec`-osoite.
 3. Tallenna osoite GitHubiin: Settings > Secrets and variables > Actions > New repository secret, nimi `PELIPALVELIN`. Julkaisu lisää osoitteen peliin koodattuna, joten sitä ei ole repossa eikä valikossa. Koodaus ei ole salaus: selaimen verkkoliikenteestä osoitteen voi yhä löytää. Pelidata tallentuu vain tämän projektin Script Properties -varastoon. Älä jaa editorilinkkiä. Pilottikäyttöön, ei suurten pelaajamäärien palvelimeksi.
 
-**Päivitys:** kun `apps-script/Code.gs` muuttuu, liitä uusi sisältö samaan projektiin ja valitse Deploy > Manage deployments > kynä > Version: New version > Deploy. Osoite ja tiedot säilyvät. Tulostaulu toimii vasta tämän jälkeen.
+**Oman Apps Script -palvelimen päivitys**. Kun `apps-script/Code.gs` muuttuu, liitä uusi sisältö samaan projektiin ja valitse Deploy > Manage deployments > kynä > Version: New version > Deploy. Osoite ja tiedot säilyvät. Tulostaulu toimii vasta tämän jälkeen.
 
 **Tietosuojan ja lasten turvallisuuden periaatteet:**
 - Pelissä näkyy vain **satunnainen alias** (adjektiivi + eläin, esim. "Tuulinen Hylje"). Palvelin korvaa muun nimen yleisnimellä Ratsastaja.
@@ -158,7 +164,7 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 
 ## Alias (ratsastajan nimi)
 
-Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Apps Script varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). Palvelun lähdekoodi on `apps-script/Code.gs`.
+Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Pelipalvelin varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). Vaihtoehtoisen Apps Script -palvelun lähdekoodi on `apps-script/Code.gs`.
 
 ## LC - Talli (Stansvik)
 
