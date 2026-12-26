@@ -3,7 +3,7 @@ import { fitBlanket, PAD_COLORS, BLANKET_COLORS } from './horse-tack.mjs';
 // Coordinates in metres, +z forward. One read-only source mesh for all saves.
 import * as T from 'three';
 import data from '../assets/lumi.mjs';
-import { parts, riderAccessories, createWalker as walkingRig, BREEDS, decodeLook, DEFAULT_LOOK } from './horse.js';
+import { parts, riderAccessories, createWalker as walkingRig, RIDER_LEG_EXTENSION, BREEDS, decodeLook, DEFAULT_LOOK } from './horse.js';
 import { riderColors } from './rider.mjs';
 import { garmentAccent } from './rider-patterns.mjs';
 import { shortSleeve, helmetHasDetail, helmetPaint, fitRiderApparel } from './rider-apparel.mjs';
@@ -137,8 +137,17 @@ export function riderModel(options,walking=false) {
   if (!options.riderLook && options.rider) colors.shirt=options.rider;
   const boy=look.body==='boy', sw=boy?1.12:1, skin=new T.Color(colors.skin);
   const group=new T.Group(); group.name='Ratsastaja';
+  const breed=BREEDS[decodeLook(options.look ?? DEFAULT_LOOK).breed];
+  const halfExtension=RIDER_LEG_EXTENSION/(2*breed.riderK);
   const geometryFor = lower => geometry(rider,({x,y,z,mat:m,part},p,c)=>{
     if ((part===3)!==lower || (walking && part===2)) return false;
+    if (lower) {
+      // Lumi's seated hip, knee and ankle heights. Move the stirrup with
+      // the boot and leave the foot below the ankle rigid.
+      const thigh=clamp((1.68-y)/(1.68-1.42));
+      const calf=clamp((1.42-y)/(1.42-1.155));
+      p.y-=halfExtension*(thigh+calf);
+    }
     if (m===3) c.copy(skin);
     if (m===11) c.set(colors.eyeColor);
     if (m===13) { c.set(colors.helmet); helmetPaint(look.helmet,{x,y,z},p,c); }
