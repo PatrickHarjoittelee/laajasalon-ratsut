@@ -16,6 +16,13 @@ export async function verifyGameServer(url, request = fetch) {
     check(data.ok, action);
     return data;
   }
+  // Varmista julkinen pääsy ennen kuin lähetetään tunnuksia. Älä seuraa kirjautumisohjausta.
+  const health = await request(url, { method: 'GET', headers: { Origin: origin },
+    redirect: 'manual', signal: AbortSignal.timeout(12000) });
+  check(health.ok, 'julkinen pääsy (HTTP ' + health.status + ')');
+  check(health.headers.get('access-control-allow-origin') === origin, 'pelin selainosoite');
+  check((await health.json()).service === 'laajasalon-ratsut', 'palvelun tunniste');
+  let originalError;
   try {
     const pos = { x: 52, n: 17, share: true };
     const [one, two] = await Promise.all([send(a), send(b)]);
@@ -36,9 +43,15 @@ export async function verifyGameServer(url, request = fetch) {
     }
     await send(a, 'removeFriend', { code: two.code });
     check(!(await send(b)).friends.length, 'poisto');
+  } catch (error) {
+    originalError = error;
+    throw error;
   } finally {
     const results = await Promise.allSettled([a, b].map(p => send(p, 'deletePlayer')));
-    check(results.every(r => r.status === 'fulfilled'), 'testipelaajien poisto');
+    if (results.some(r => r.status === 'rejected')) {
+      if (!originalError) throw new Error('Testipelaajien poisto epäonnistui');
+      console.warn('Testipelaajien poistoa ei voitu vahvistaa.');
+    }
   }
   console.log('Kaksi testipelaajaa, kaveruus, pelisijainnin jako, pikaviestit ja molemmat tulostaulut tarkistettu. Testipelaajat poistettu.');
 }

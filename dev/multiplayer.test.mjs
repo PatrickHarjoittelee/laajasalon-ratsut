@@ -27,3 +27,12 @@ test('Julkaisun oletusyhteys toimii ilman käsin asetettua osoitetta', async () 
 test('Kaksi testipelaajaa ja maastokisojen tulostaulut verkossa', {
   skip: process.env.CHECK_GAME_SERVER !== '1' && process.env.GITHUB_HEAD_REF !== 'feat/lc-verkkopeli',
 }, () => verifyGameServer(defaultAddress));
+
+test('Yksityisen palvelimen kirjautumisohjaus pysäyttää testin ennen tunnusten lähettämistä', async () => {
+  const calls = [];
+  await assert.rejects(verifyGameServer(defaultAddress, async (url, opts) => {
+    calls.push(opts.method);
+    return new Response(null, { status: 302 });
+  }), /julkinen pääsy .*302/);
+  assert.deepEqual(calls, ['GET']);
+});
