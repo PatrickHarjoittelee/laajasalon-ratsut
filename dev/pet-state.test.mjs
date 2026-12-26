@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {normalizeEquipment,buyTack,selectTack,buyPet,petCost,choosePetAtHome,buyCollar,selectCollar,collarOf,petMode,followPet,PETS,PET_TYPES,COLLARS} from '../js/pet-state.mjs';
+import {normalizeEquipment,buyTack,selectTack,buyPet,petCost,choosePetAtHome,buyCollar,selectCollar,collarOf,coatOf,selectPetCoat,petMode,followPet,PETS,PET_TYPES,COLLARS} from '../js/pet-state.mjs';
 const initial=(coins=100)=>({coins,home:{x:1,n:1},...normalizeEquipment()});
 test('all nine pet types, three per species, free default gear preserved, invalid save normalized',()=>{
  assert.equal(PETS.length,9);for(const key of Object.keys(PET_TYPES))assert.equal(PETS.filter(p=>p.kind===key).length,3);
@@ -28,4 +28,15 @@ test('leash follows on dry paths, keeps near while walking, reattaches after doo
  for(let i=0;i<100;i++){const player={x:0,n:i*.07,h:Math.PI};prev=followPet(prev,player,.05,open);assert.ok(prev&&open(prev.x,prev.n));assert.ok(Math.hypot(prev.x-player.x,prev.n-player.n)<=2.6);}
  const player={x:3,n:3,h:Math.PI};prev=followPet({x:1.9,n:3,h:0,v:0},player,.05,open);assert.ok(prev.x>=2.4);assert.ok(prev.reset);
  const moved=followPet(prev,{x:10,n:10,h:0},.05,open);assert.ok(moved.reset&&open(moved.x,moved.n));assert.equal(followPet(null,{x:0,n:20,h:0},.05,open),null);
+});
+
+test('coat choices are separate from breed/ownership and preserve legacy saves and costs',()=>{
+ const s=initial(100);assert.equal(buyPet(s,'dog:0',9),'invalid');assert.equal(s.coins,100);
+ assert.equal(buyPet(s,'dog:0',2),'ok');assert.equal(coatOf(s.pets,'dog:0'),2);assert.equal(s.coins,53);
+ assert.equal(selectPetCoat(s,'dog:1',1),'invalid');assert.equal(selectPetCoat(s,'dog:0',1),'ok');assert.equal(s.coins,53);
+ buyCollar(s,'2');assert.equal(collarOf(s.pets,'dog:0'),2);assert.equal(coatOf(s.pets,'dog:0'),1);
+ const saved=normalizeEquipment(s.tack,JSON.parse(JSON.stringify(s.pets)));
+ assert.equal(coatOf(saved.pets,'dog:0'),1);assert.equal(collarOf(saved.pets,'dog:0'),2);
+ delete s.pets.coats;assert.equal(coatOf(normalizeEquipment(s.tack,s.pets).pets,'dog:0'),0);
+ assert.deepEqual(normalizeEquipment(s.tack,{...s.pets,coats:{'dog:0':6,'dog:1':1}}).pets.coats,{});
 });

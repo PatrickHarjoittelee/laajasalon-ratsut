@@ -157,6 +157,7 @@ export function createHorse(options={}) {
   }
   animate(0,0);
   return { group,body,breed:B.name,animate,setRider,setTack,play,
+    petCarrier(){return mounted&&carrier?.group.visible?carrier.anchor:null;},
     petAnchor(out){
       if(!mounted||!carrier?.group.visible)return null;
       carrier.anchor.updateWorldMatrix(true,false);return carrier.anchor.getWorldPosition(out);

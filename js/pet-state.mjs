@@ -1,3 +1,4 @@
+import { petCoatChoices } from './pet-coats.mjs';
 // Local game-euro purchases; stable IDs preserve saves and no pet data is
 // sent to the friend service. Selecting an owned item never charges again.
 const product=(id,label,cost)=>Object.freeze({id,label,cost});
@@ -21,9 +22,10 @@ export function normalizeEquipment(rawTack,rawPets){
   const t={owned:Array.isArray(rawTack?.owned)?[...new Set(rawTack.owned.filter(v=>products.has(v)))]:[],pad:'none',blanket:'none',saddlebag:false};
   for(const key of ['pad','blanket']) if(ownsTack(t,key,rawTack?.[key]))t[key]=rawTack[key];
   t.saddlebag=!!rawTack?.saddlebag&&ownsBag(t);
-  const p={owned:Array.isArray(rawPets?.owned)?[...new Set(rawPets.owned.filter(v=>petProduct(v)))]:[],active:null,collars:Array.isArray(rawPets?.collars)?[...new Set(rawPets.collars.filter(v=>typeof v==='string'&&v!=='0'&&COLLARS.some(c=>c.id===v)))]:[],look:{}};
+  const p={owned:Array.isArray(rawPets?.owned)?[...new Set(rawPets.owned.filter(v=>petProduct(v)))]:[],active:null,collars:Array.isArray(rawPets?.collars)?[...new Set(rawPets.collars.filter(v=>typeof v==='string'&&v!=='0'&&COLLARS.some(c=>c.id===v)))]:[],look:{},coats:{}};
   if(p.owned.includes(rawPets?.active)&&ownsBag(t)){p.active=rawPets.active;t.saddlebag=true;}
   for(const id of p.owned) if(ownsCollar(p,rawPets?.look?.[id]))p.look[id]=rawPets.look[id];
+  for(const id of p.owned) if(validPetCoat(id,rawPets?.coats?.[id])&&rawPets.coats[id]!==0)p.coats[id]=rawPets.coats[id];
   return {tack:t,pets:p};
 }
 export function selectTack(s,key,id){
@@ -41,14 +43,14 @@ export function buyTack(s,key,id){
   s.coins-=item.cost;s.tack.owned.push(token(key,id));return selectTack(s,key,id);
 }
 export function petCost(s,id){const p=petProduct(id);return p?p.cost+(ownsBag(s.tack)?0:opt('saddlebag','bag').cost):0;}
-export function buyPet(s,id){
-  const p=petProduct(id);if(!p)return 'invalid';
+export function buyPet(s,id,coat=0){
+  const p=petProduct(id);if(!p||!validPetCoat(id,coat))return 'invalid';
   if(s.pets.owned.includes(id))return 'owned';
   if(s.pets.active)return 'pet';
   const cost=petCost(s,id);if(!paid(s.coins,cost))return 'short';
   s.coins-=cost;
   if(!ownsBag(s.tack))s.tack.owned.push('saddlebag:bag');
-  s.tack.saddlebag=true;s.pets.owned.push(id);s.pets.active=id;s.pets.look[id]='0';
+  s.tack.saddlebag=true;s.pets.owned.push(id);s.pets.active=id;s.pets.look[id]='0';if(coat!==0)s.pets.coats[id]=coat;
   return 'ok';
 }
 export function choosePetAtHome(s,id,atHome){
@@ -68,6 +70,14 @@ export function buyCollar(s,id){
 export function selectCollar(s,id,collar){
   if(!s.pets.owned.includes(id)||!ownsCollar(s.pets,collar))return 'invalid';
   s.pets.look[id]=collar;return 'ok';
+}
+// Coat selection does not change the animal identity, ownership, or collar.
+const validPetCoat=(id,coat)=>{const p=petProduct(id);return !!p&&Number.isInteger(coat)&&coat>=0&&coat<petCoatChoices(p.kind,p.variant).length;};
+export const coatOf=(pets,id)=>validPetCoat(id,pets.coats?.[id])?pets.coats[id]:0;
+export function selectPetCoat(s,id,coat){
+  if(!s.pets.owned.includes(id)||!validPetCoat(id,coat))return 'invalid';
+  if(coat===0)delete s.pets.coats[id];else s.pets.coats[id]=coat;
+  return 'ok';
 }
 export const collarOf=(pets,id)=>Number(pets.look[id]??0);
 export const petMode=(pets,walking)=>!pets.active?'home':walking?'leash':'bag';
