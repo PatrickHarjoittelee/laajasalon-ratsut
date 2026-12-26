@@ -1,9 +1,10 @@
 // Lisää pelipalvelimen osoitteen julkaistavaan peliin koodattuna. Ajetaan julkaisussa (.github/workflows/pages.yml).
-// Osoite luetaan ympäristömuuttujasta PELIPALVELIN, eikä sitä tulosteta.
+// PELIPALVELIN voi edelleen ohittaa julkaisun oletuksen omalla Apps Script -osoitteella.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { encodeAddress } from '../js/server-address.mjs';
+import { encodeAddress, defaultAddress } from '../js/server-address.mjs';
 
+export { defaultAddress };
 export const validAddress = (url) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]{20,}\/exec$/.test(url);
 export const withAddress = (source, url) => {
   const out = source.replace(/^export const SERVER = '[^']*';$/m, `export const SERVER = '${encodeAddress(url)}';`);
@@ -12,12 +13,18 @@ export const withAddress = (source, url) => {
 };
 
 async function main() {
-  const url = (process.env.PELIPALVELIN || '').trim();
-  if (!url) return console.log('Salaisuutta PELIPALVELIN ei ole asetettu: peli julkaistaan ilman valmista osoitetta.');
-  if (!validAddress(url)) { console.log('::error::Salaisuus PELIPALVELIN ei ole muotoa https://script.google.com/macros/s/…/exec'); process.exitCode = 1; return; }
+  const url = (process.env.PELIPALVELIN || '').trim() || defaultAddress;
+  if (url !== defaultAddress && !validAddress(url)) { console.log('::error::Salaisuus PELIPALVELIN ei ole muotoa https://script.google.com/macros/s/…/exec'); process.exitCode = 1; return; }
   const file = new URL('../js/server-address.mjs', import.meta.url);
   writeFileSync(file, withAddress(readFileSync(file, 'utf8'), url));
   console.log('Pelipalvelimen osoite lisätty koodattuna.');
+  if (url === defaultAddress) {
+    const { verifyGameServer } = await import('./verify-game-server.mjs');
+    // Julkaise yksinpelin päivitykset myös lyhyen palvelukatkon aikana.
+    try { await verifyGameServer(url); }
+    catch { console.warn('::warning::Pelipalvelimen yhteystesti epäonnistui. Tarkista kaveripeli.'); }
+    return;
+  }
   // Tunnukseton kysely ei tallenna mitään: uusi palvelin vastaa "bad identity", vanha "unknown action".
   try {
     const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: '{"action":"board"}', signal: AbortSignal.timeout(20000) });

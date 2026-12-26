@@ -13,7 +13,7 @@ test('osoite säilyy koodauksessa eikä näy julkaistussa tiedostossa', async ()
   const built = await import('data:text/javascript;base64,' + Buffer.from(out).toString('base64'));
   assert.equal(built.decodeAddress(built.SERVER), url);
 });
-test('repossa ei ole osoitetta, ja rikkinäinen koodi tulkitaan puuttuvaksi', () => {
+test('koonnin korvauskenttä on aluksi tyhjä ja rikkinäinen koodi tulkitaan puuttuvaksi', () => {
   assert.equal(SERVER, ''); assert.equal(decodeAddress(''), ''); assert.equal(decodeAddress('%%%'), '');
 });
 test('vain Apps Scriptin julkaisuosoite kelpaa', () => {

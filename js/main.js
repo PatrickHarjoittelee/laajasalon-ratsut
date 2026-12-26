@@ -53,7 +53,7 @@ import { BOTS, planLcTalli, buildLcTalli, botHorse } from './lctalli.js';
 import { QUESTS, findQuest, raceQuest, questStage, normalizeQuests, followQuest, pickUpQuestItem, deliverQuestItem, recordQuestRace } from './quests.mjs';
 import { placeQuestItems, questBearing, makeQuestPickup, makeQuestCharm } from './quest-world.js';
 import { createBoard, normalizeQueue, queueResult, RECORD_PRIZE, BOARD_COURSES } from './leaderboard.mjs';
-import { api, syncEnabled, serverBuiltIn, connectServer, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
+import { api, syncEnabled, liveServer, syncInterval, serverBuiltIn, connectServer, setApiUrl, newIdentity, randomAlias, isAlias, ADJ, ANI, PRESETS } from './sync.js';
 
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -1124,17 +1124,24 @@ let lastMsgSent = 0;
 async function netTick() {
   if (!syncEnabled() || netBusy || !started || document.hidden) return;
   netBusy = true;
+  const sharing = S.share;
   try {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
-    const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look, ...(foot ? { x: foot.x, n: foot.n, h: foot.h, v: foot.v } : { x: player.x, n: player.n, h: player.h, v: player.v }), share: S.share, inv });
+    const { x, n, h, v } = foot || player;
+    const res = await api('sync', { id: S.id, secret: S.secret, name: S.alias, msg, coat: S.coat, look: S.look,
+      share: sharing, ...(sharing ? { x, n, h, v, inv } : {}) });
+    if (!syncEnabled()) return;
     if (res.aliasTaken && !aliasWarned) { aliasWarned = true; if (isAlias(res.alias)) S.alias = res.alias; save(); toast('Aliasisi on jo toisella pelaajalla – valitse uusi'); setTimeout(() => { if (!menuBuild) aliasMenu(); }, 1200); }
     net.code = res.code; net.friends = res.friends || []; net.incoming = res.incoming || []; net.outgoing = res.outgoing || [];
     net.ok = true; net.err = '';
     void board.flush();                                  // aiemmin lähettämättä jääneet kisatulokset
     applyRemote(net.friends);
   } catch (e) { net.ok = false; net.err = String(e.message || e).slice(0, 60); }
-  netBusy = false;
+  finally {
+    netBusy = false;
+    if (sharing !== S.share) void netTick();
+  }
 }
 
 function applyRemote(list) {
@@ -1314,7 +1321,7 @@ function connectMenu() {
     title: 'Yhteys kavereihin', sub: syncEnabled() ? 'Yhteys on käytössä' : 'Yhteys ei ole käytössä', node,
     items: [
       { label: serverBuiltIn ? 'Yhdistä' : 'Tallenna ja yhdistä', disabled: serverBuiltIn && syncEnabled(), run: () => { const own = node.querySelector('#au')?.value.trim(); if (serverBuiltIn) connectServer(); else if (own) setApiUrl(own); toast(syncEnabled() ? 'Yhdistetään…' : 'Anna ensin yhteysosoite'); closeMenu(); if (syncEnabled()) { netT = 5; setTimeout(friendsMenu, 400); } } },
-      { label: 'Katkaise yhteys', disabled: !syncEnabled(), run: () => { setApiUrl(''); for (const [c, r] of remote) dropRemote(c, r); toast('Yhteys katkaistu'); closeMenu(); } },
+      { label: 'Katkaise yhteys', disabled: !syncEnabled(), run: () => { setApiUrl(''); Object.assign(net, { code: null, friends: [], incoming: [], outgoing: [], ok: false, err: '' }); for (const [c, r] of remote) dropRemote(c, r); toast('Yhteys katkaistu'); closeMenu(); } },
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
   }));
@@ -2937,7 +2944,7 @@ function loop(now) {
     }
     hudT += dt; saveT += dt;
     if (hudT > 0.25) { hudT = 0; refreshHud(); drawMini(); drawFriendsHud(); if (big.open) drawBig(); if (menuLive && menuBuild) renderMenu(); }
-    netT += dt; if (netT > 6) { netT = 0; netTick(); }
+    netT += dt; if (netT > syncInterval(liveServer && net.ok, net.friends)) { netT = 0; netTick(); }
     if (saveT > 8) { saveT = 0; save(); }
     if (!updatePois.warned && Math.min(S.stats.food,S.stats.water,S.stats.clean,S.stats.mood) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
