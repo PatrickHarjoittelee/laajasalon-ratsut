@@ -1,4 +1,5 @@
 // Laajasalon Ratsut — pelin pääsilmukka, hoito, kioskit, kaverit ja käyttöliittymä.
+import { createAccounts } from './account-menu.mjs';
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
 import { westLandmarkLabels } from './west-landmarks.mjs';
@@ -59,7 +60,7 @@ const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const params = new URLSearchParams(location.search);
 
-// ---------- Tallennus (vain selaimessa) ----------
+// ---------- Paikallinen tallennus ja valinnainen pelitili ----------
 const SAVE_KEY = 'laajasalon-ratsut-v1';
 const COATS = ['#a8582a', '#8b5a2b', '#3b2a22', '#1d1b1b', '#d8d0c0', '#b9783a', '#6f6a66', '#e6c27a'];
 let S = {
@@ -70,7 +71,19 @@ let S = {
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
 retireRecovery(S); // Vanhassa tallennuksessa ollut kolari ei enää lukitse hevosta.
-const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* ei haittaa */ } };
+let accounts, staleTab = false;
+addEventListener('storage', e => {
+  if (e.key !== SAVE_KEY) return;
+  const next = JSON.parse(e.newValue || '{}');
+  if (next.id !== S.id || next.cloud?.device !== S.cloud?.device) {
+    staleTab = true;
+    location.reload();
+  }
+});
+const save = () => {
+  if (staleTab || accounts?.leaving()) return;
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch { /* ei haittaa */ }
+};
 const wardrobe = normalizeWardrobe(S.rider, S.riderOwned);
 S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
@@ -1316,7 +1329,7 @@ function addFriendMenu() {
 
 function connectMenu() {
   const node = document.createElement('div');
-  node.innerHTML = `${serverBuiltIn ? '' : '<input type="password" id="au" placeholder="Yhteysosoite" autocomplete="off">'}<p class="note">${serverBuiltIn ? 'Ilman yhteyttä' : 'Kavereiden löytämiseen tarvitaan pelin oma yhteysosoite. Ilman osoitetta'} peli toimii yksin. Palvelussa ovat vain pelitunnus, alias, kaveruudet, maastokisojen ajat, hahmon ulkonäkö, valmiit pikaviestit ja jaettu pelimaailman sijainti (ei GPS:ää). Sijainnin voi piilottaa.</p>`;
+  node.innerHTML = `${serverBuiltIn ? '' : '<input type="password" id="au" placeholder="Yhteysosoite" autocomplete="off">'}<p class="note">${serverBuiltIn ? 'Ilman yhteyttä' : 'Kavereiden löytämiseen tarvitaan pelin oma yhteysosoite. Ilman osoitetta'} peli toimii yksin. Palvelussa ovat vain pelitunnus, alias, kaveruudet, maastokisojen ajat, hahmon ulkonäkö, valmiit pikaviestit ja jaettu pelimaailman sijainti (ei GPS:ää). Sijainnin voi piilottaa. Jos suojaat pelitilin, myös pelin edistyminen tallentuu pilveen. Kotipaikka jää laitteelle.</p>`;
   openMenu(() => ({
     title: 'Yhteys kavereihin', sub: syncEnabled() ? 'Yhteys on käytössä' : 'Yhteys ei ole käytössä', node,
     items: [
@@ -2210,6 +2223,10 @@ function openSettings() {
 }
 $('#gameSettings').addEventListener('click', openSettings);
 
+accounts = createAccounts({ s:S, saveKey:SAVE_KEY, persist:save, openMenu, toast,
+  back: () => S.started ? openMainMenu() : startMenu() });
+const accountItems = () => liveServer ? [{ label:'🔐 Oma pelitili', note:S.cloud?'Pilvitallennus ja laitteet':'Suojaa peli tai kirjaudu', run:accounts.open }] : [];
+
 function openMainMenu() {
   openMenu(() => ({
     title: 'Pelivalikko',
@@ -2218,6 +2235,7 @@ function openMainMenu() {
       { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Käy koulussa ennen muita tehtäviä':'3. luokka · matematiikka, maantieto, englanti',run:homeworkMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
+      ...accountItems(),
       { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota yhteys käyttöön', run: () => friendsMenu() },
       { label: '🧭 Pikamatka', run: () => travelMenu() },
       ...(!S.home ? [
@@ -2279,7 +2297,7 @@ function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
     title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit', node: ed.node, closable: false,
-    items: [{ label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
+    items: [...accountItems(), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: 'Aloita ratsastus', run: async () => { if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
   }));
 }
 
@@ -3018,6 +3036,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
+    accounts.initial();
     window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, startRace, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
