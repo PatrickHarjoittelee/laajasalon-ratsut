@@ -95,7 +95,7 @@ for (const [mode, load] of Object.entries(scenes)) {
     const data = load();
     const world = buildWorld(scene, data);
     const races = createCourses(scene, world, data, { makeLabel: () => new THREE.Object3D(), toast: () => {}, onFinish: (r) => { result = r; }, now: () => time });
-    assert.equal(races.list.length, 4);
+    assert.equal(races.list.filter(c=>!c.trail).length, 4);
     for (const c of races.list) {
       const start = c.gate.getObjectByName('LÄHTÖ');
       const finish = c.group.getObjectByName('MAALI');
@@ -117,7 +117,7 @@ for (const [mode, load] of Object.entries(scenes)) {
         assert.ok(finish.position.y > end.h + 3);
       }
     }
-    for (const c of races.list.filter((r) => r.kind === 'xc')) {
+    for (const c of races.list.filter((r) => r.kind === 'xc' && !r.trail)) {
       assert.equal(!!c.long, mode === 'map');
       if (!c.long) assert.equal(c.items.length, XC_GATE_COUNT);
       assert.deepEqual(c.items.map((g) => g.idx), c.items.map((_, i) => i + 1));

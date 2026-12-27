@@ -261,3 +261,12 @@ todentamaan moninpeliaikaan.
 Pelivalikko → Kaverit → Kutsu kaveri peliin: jaa tai kopioi julkinen kaverikoodilinkki. Linkki ei sisällä tilin kirjautumistunnusta. Uusi pelaaja valitsee hahmonsa ja aloittaa kutsulla; olemassa oleva pelaaja voi lähettää kaveripyynnön mutta ei saa uuden tilin palkintoa. Kaveruus vaatii edelleen molemminpuolisen hyväksynnän; kutsulla aloittaneen sijainnin jako on aluksi pois päältä.
 
 LC-Tallin oletuspalvelimella uusi pelaaja ja kutsuja saavat kumpikin 500 pelieuroa, kun kutsuja on suojannut pelitilinsä ennen uuden pelaajan ensimmäistä palvelinrekisteröintiä ja uusi pelaaja suojaa tilinsä pääsyavaimella tai vahvistetulla sähköpostilla. Enintään viidestä uudesta tilistä kutsujaa kohden viimeisen 24 tunnin aikana voi saada palkinnon. Palvelin kirjaa uuden tilin palkinnon kerran ja hyvittää kutsujalle sen seuraavan pilvitallennuksen yhteydessä. Pelkkä linkin avaaminen, aiempi vierastili, oman koodin käyttäminen tai olemassa olevan tilin palautus eivät tuota palkintoa. Peliraha ei ole oikeaa rahaa.
+
+### Pururatakisat
+Laajasalon Yliskylän ja Aittasaaren pururatakisoissa kierretään kartan oikeita
+ulkoilureittejä 15 portin kautta. Näiden paikallisten kisojen ajat ja palkinnot
+tallentuvat pelitallennukseen; kahden alkuperäisen pitkän maastoradan
+verkkotulostaulut pysyvät käytössä. Aittasaaren puusilta säilyy puupintaisena.
+Havumetsän tiheys, puulajit sekä golfkentän pelilliset väylät ja liput ovat
+maisemallisia arvioita, eivät mitattuja puu- tai golfkenttätietoja.
+Karttalinjaukset: © OpenStreetMap contributors (ODbL).

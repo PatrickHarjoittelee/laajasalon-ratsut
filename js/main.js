@@ -543,7 +543,7 @@ function startRace(c) {
   mountUp();
   Object.assign(player, { ...c.start, v: 0, y: 0, vy: 0 });
   cameraJump = true;
-  if (c.kind === 'xc') { gaitSel = 3; refreshSpeedButton(); }
+  if (c.kind === 'xc') { gaitSel = c.trail ? 2 : 3; refreshSpeedButton(); }
   gallopCharge = 0;
   camOffYaw = 0;
   jumpReq = -1e9;
@@ -598,9 +598,9 @@ function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
   save(); refreshHud();
   const lines = document.createElement('div');
   const cause = c.kind === 'show' ? `Pudotuksia: ${faults}` : `Kolautuksia: ${hits} · ohitettuja: ${faults}`;
-  if (c.long && !practice && queueResult(S.raceQueue, c.id, total)) save();
+  if (BOARD_COURSES.includes(c.id) && c.long && !practice && queueResult(S.raceQueue, c.id, total)) save();
   lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause} (+${penaltySeconds.toFixed(0)} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
-  if (c.long && !practice) lines.append(boardNode(c));
+  if (BOARD_COURSES.includes(c.id) && c.long && !practice) lines.append(boardNode(c));
   openMenu(() => ({
     title: practice ? 'Rata ratsastettu! 🎉' : result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
     items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
@@ -612,11 +612,12 @@ function courseMenu(c) {
   const node = document.createElement('div');
   node.innerHTML = `<p>${c.kind === 'show'
     ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
+    : c.trail ? `Pururatakisa: ${(c.length / 1000).toFixed(2).replace('.', ',')} km. Seuraa punaista viivaa 15 portin kautta maaliin. Ohitettu portti +10 s. Hevonen laukkaa automaattisesti, vauhti on rajattu mutkaiseen maastoon.`
     : c.long ? `Maastokisa: ${(c.length / 1000).toFixed(1).replace('.', ',')} km kiitolaukkaa. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Seuraa punaista viivaa maaliin. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
     <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
-  if (c.long && quest) node.append(boardNode(c));
+  if (BOARD_COURSES.includes(c.id) && c.long && quest) node.append(boardNode(c));
   openMenu(() => ({
     title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
     items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
@@ -788,7 +789,7 @@ function clearingsForPlants() {
     const path = coursePath(c);
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i], steps = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.n - a.n) / 4));
-      for (let k = 0; k <= steps; k++) clearings.push([a.x + (b.x - a.x) * k / steps, a.n + (b.n - a.n) * k / steps, 6]);
+      for (let k = 0; k <= steps; k++) clearings.push([a.x + (b.x - a.x) * k / steps, a.n + (b.n - a.n) * k / steps, c.trail ? 3.2 : 6]);
     }
   }
   return clearings;
@@ -811,7 +812,7 @@ function installArea(part){
   finishArea(part,group,splitIntoTiles(group));
 }
 function finishArea(part,group,chunks){
-  const planting={trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
+  const planting={trailForestRegion:part.id,trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
   const plants=createFlora(group,planting,part.city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
   layers.push({plants,chunks});
   scene.add(group);
@@ -873,7 +874,7 @@ function plantWorld(city,parts) {
       setDetail:d=>layers.forEach(l=>l.plants.setDetail(d)),
       clear:(...a)=>layers.forEach(l=>l.plants.clear(...a)),
     };
-  }else flora = createFlora(scene,data,city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
+  }else flora = createFlora(scene,data.demo?data:{...data,trailForestRegion:"all"},city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
   grass = createGrass(scene, world.flora, detail());
   tiles = splitIntoTiles(scene);
 }
@@ -2844,7 +2845,7 @@ function updatePlayer(dt) {
   let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
   let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -stickSteer(touch.x, touch.y);
   if (foot) return updateOnFoot(dt, fwd, steer);
-  const racing = !!courses?.racing, gait = racing ? 3 : gaitSel;
+  const racing = !!courses?.racing, trailRace = racing && courses.active?.trail, gait = racing ? (trailRace ? 2 : 3) : gaitSel;
   if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
   if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
   const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kisassa vain rotu ratkaisee vauhdin
@@ -2853,7 +2854,7 @@ function updatePlayer(dt) {
   gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
   const [walk, trot, canter, top] = gaitSpeeds(traits());                    // rodun huippunopeus määrää askellajit
   const base = player.swim ? trot : [walk, trot, canter, canter + (top - canter) * gallopCharge][gait];   // uinti = täysi ravi
-  const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
+  const target = fwd > 0 ? fwd * Math.min(base, trailRace ? courses.active.speedCap : Infinity) * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
   const turnAngle = turning.step(steer * rideTurn(player.v), dt, DAMPING.ride);

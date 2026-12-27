@@ -27,6 +27,8 @@ export const QUESTS = Object.freeze([
   race('race-urheilupuisto', 'urheilupuisto', 'Urheilupuiston estekisa', 110, 34),
   race('race-tullisaari', 'tullisaari', 'Tullisaaren maastokisa', 150, 30, LONG),
   race('race-jollas', 'jollas', 'Jollaksen maastokisa', 150, 30, LONG),
+  race('race-laajasalo-pururata', 'laajasalo-pururata', 'Laajasalon pururatakisa', 180, 30, {repeat:true,min:40}),
+  race('race-aittasaari', 'aittasaari', 'Aittasaaren pururatakisa', 240, 40, {repeat:true,min:80}),
 ]);
 
 const QUEST_BY_ID = new Map(QUESTS.map((q) => [q.id, q]));

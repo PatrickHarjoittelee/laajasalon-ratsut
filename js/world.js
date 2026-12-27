@@ -1,3 +1,5 @@
+import { paintTrailGolf, buildTrailGolf } from './trail-golf.js';
+import { markTrailRoads, TRAIL_WOODS } from './forest-trails.mjs';
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
 import { foundationProfile, foundationDatum } from './building-foundations.mjs';
@@ -247,6 +249,7 @@ function roofGeo(pts, h, color, chimney, o = {}) {
 
 
 export function buildWorld(scene, data, { lite = false } = {}) {
+  if(!data.demo) data={...data,roads:markTrailRoads(data.roads)};
   const W = WORLD;
   const GW = Math.ceil((W.maxX - W.minX) / CELL) + 1;
   const GH = Math.ceil((W.maxN - W.minN) / CELL) + 1;
@@ -313,6 +316,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const greens = data.green.filter((g) => KIND_COLOR[g.kind]).sort((a, b) => (KIND_LAYER[a.kind] ?? 2) - (KIND_LAYER[b.kind] ?? 2));
   for (const g of greens) tpoly(g.pts, KIND_COLOR[g.kind]);
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
+  if(!data.demo){paintTrailGolf(tpoly);TRAIL_WOODS.forEach(w=>tpoly(w.poly,'#6aa561'));}
   data.water.forEach((w) => tpoly(w, '#3f86b0'));
   // Kaupungin kentät, aukiot ja pysäköintialueet: oikea pinta (nurmi, hiekka, kivituhka, asfaltti)
   const fields = data.built ? decodeLegacyGrid(data.built.surfaces.field) : null;
@@ -490,6 +494,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const inForest = (x, n) => { const i = Math.floor(TX(x)), j = Math.floor(TY(n)), k = (j * tw + i) * 4; return i >= 0 && j >= 0 && i < tw && j < th && pix[k] === 0x6a && pix[k + 1] === 0xa5 && pix[k + 2] === 0x61; };
   const usable = (s) => (HOOF_SOUND[s] ? s : null);
   const surfaced = (road) => {
+    if(road.forestTrail)return [road];
     if (road.kind === 'path') { const m = road.pts[Math.floor(road.pts.length / 2)]; if (inForest(m[0], m[1])) road = { ...road, wild: true }; }
     if (!grids) return [road];
     const layer = road.kind === 'path' ? grids.foot : grids.drive;
@@ -829,6 +834,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     },
   };
   const result = { addDistrict, flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  if(!data.demo)buildTrailGolf(scene,result);
   // The shared collision footprint layer exists even for areas awaiting
   // district detail streaming. Every mall uses the same interior builder.
   result.malls = mallPlans.map(plan=>{
