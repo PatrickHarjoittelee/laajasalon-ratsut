@@ -7,7 +7,7 @@ const { findQuest } = await import('../js/quests.mjs');
 const { TRAITS, gaitSpeeds, raceTarget } = await import('../js/breed-traits.mjs');
 let time = 0, result = null;
 const races = createCourses(scene, world, data, { makeLabel: () => new THREE.Object3D(), toast() {}, onFinish: (r) => { result = r; }, now: () => time });
-const long = races.list.filter((c) => c.kind === 'xc');
+const long = races.list.filter((c) => c.kind === 'xc' && !c.trail);
 const GALLOP = 70 / 3.6;                                 // m/s, nopeimman rodun kiitolaukka
 
 test('pitkät reitit ovat oikeassa pelimaailmassa vapaita, kuivalla maalla ja riittävän loivia', () => {

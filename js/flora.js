@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip, area } from './geo.js';
+import { TRAIL_WOODS, openGolf } from './forest-trails.mjs';
+import { district } from './regions.mjs';
 import { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER, VARIANTS, mulberry32, leafAtlas, treeModel, bushModel, flowerModel } from './tree-models.js';
 export { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER };
 
@@ -14,6 +16,8 @@ const SIZE = [0.42, 0.6, 0.78, 0.95, 1.12, 1.3];         // puurekisterin kokolu
 export function planFlora(data, city, { free, clearings = [] }) {
   const rnd = mulberry32(12345);
   const plants = [];                                     // [x, n, laji, koko]
+  const localWoods = data.trailForestRegion ? TRAIL_WOODS : [];
+  const woodAt=(x,n)=>localWoods.find(w=>x>=w.minX&&x<=w.maxX&&n>=w.minN&&n<=w.maxN&&pip(x,n,w.poly));
   const blockedBy = new Map();                           // raivatut paikat ruuduittain
   for (const c of clearings) {
     for (let i = Math.floor((c[0] - c[2]) / TILE); i <= Math.floor((c[0] + c[2]) / TILE); i++) for (let j = Math.floor((c[1] - c[2]) / TILE); j <= Math.floor((c[1] + c[2]) / TILE); j++) {
@@ -48,6 +52,7 @@ export function planFlora(data, city, { free, clearings = [] }) {
   for (const [x, n] of data.trees || []) if (!seen.has(cell(x, n))) add(x, n, rnd() < 0.25 ? BIRCH : LEAF, 0.65 + rnd() * 0.4, 0.3);
   for (const bed of city?.beds || []) scatter(bed.pts, bed.kind === 'kukka' ? 1.6 : 3.2, (x, n) => add(x, n, bed.kind === 'kukka' ? FLOWER : BUSH, bed.kind === 'kukka' ? 0.7 + rnd() * 0.4 : 0.6 + rnd() * 0.4, 0.2));
 
+  const mappedCount=plants.length;
   for (const w of data.wood || []) {
     scatter(w, 90, (x, n) => add(x, n, forestKind(x, n), 0.7 + rnd() * 0.55, 2));
     scatter(w, 380, (x, n) => add(x, n, BUSH, 0.6 + rnd() * 0.6, 1));
@@ -59,6 +64,28 @@ export function planFlora(data, city, { free, clearings = [] }) {
     else if (['park', 'garden', 'common', 'village_green', 'recreation_ground', 'cemetery'].includes(g.kind)) scatter(g.pts, 1100, (x, n) => inTown(x, n, 2, rnd() < 0.4 ? BIRCH : LEAF, 0.6 + rnd() * 0.5));
     else if (g.kind === 'bare_rock') scatter(g.pts, 420, (x, n) => add(x, n, PINE, 0.45 + rnd() * 0.35, 2));
     else if (g.kind === 'meadow' || g.kind === 'grassland') scatter(g.pts, 700, (x, n) => add(x, n, BUSH, 0.6 + rnd() * 0.5, 1));
+  }
+  if(localWoods.length){
+    // Retain registered trees and planting beds; replace only procedural trees.
+    const all=plants.slice(0,mappedCount), generated=plants.slice(mappedCount).filter(p=>!woodAt(p[0],p[1])&&!openGolf(p[0],p[1]));
+    plants.length=0; plants.push(...all,...generated);
+    // Keep seeded positions consistent between initially loaded and streamed districts.
+    const trailRandom=mulberry32(180207);
+    const occupied=new Set();
+    const cellKey=(x,n)=>Math.round(x/4)+':'+Math.round(n/4);
+    for(const [x,n,kind] of all)if(kind<4)occupied.add(cellKey(x,n));
+    for(const w of localWoods){
+      const x0=Math.floor(w.minX/7)*7,n0=Math.floor(w.minN/7)*7;
+      for(let x=x0;x<=w.maxX;x+=7)for(let n=n0;n<=w.maxN;n+=7){
+        const px=x+trailRandom()*5,pn=n+trailRandom()*5,seed=trailRandom(),size=.9+trailRandom()*.5;
+        if(!pip(px,pn,w.poly)||woodAt(px,pn)!==w)continue;
+        if(data.trailForestRegion!=='all' && district(px,pn)?.id!==data.trailForestRegion)continue;
+        if(occupied.has(cellKey(px,pn)))continue;
+        const species=seed<.86?(w.dominant==='pine'?PINE:SPRUCE):seed<.95?(w.dominant==='pine'?SPRUCE:PINE):BIRCH;
+        add(px,pn,species,size,1.8);
+        if(seed<.19 && woodAt(px+2.6,pn-1.6)===w) add(px+2.6,pn-1.6,BUSH,.75,1);
+      }
+    }
   }
   return plants;
 }

@@ -7,6 +7,8 @@ import { project } from './geo.js';
 import { raceRoute, makeRaceLine } from './race-line.mjs';
 import { courseMarkColors, gateSides, gateFlag, finishStrip } from './race-decor.mjs';
 import { XC_ROUTES } from './xc-routes.mjs';
+import { FOREST_TRAILS } from './forest-trails.mjs';
+import { planTrail } from './trail-course.mjs';
 import { planCourse, buildJump, routeDistance, JUMPS, JUMP_WIDTH } from './xc-course.mjs';
 import { RACE_PENALTY, XC_COUNTDOWN, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
@@ -312,6 +314,18 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     return c;
   }
 
+  function buildTrail(def) {
+    const plan = planTrail(def.points, (x,n,r)=>world.onLand(x,n) && world.walkable(x,n,r), def.speedCap ?? 10);
+    if(!plan) { console.warn('[rata] Pururata ei ole kokonaan vapaa:',def.name); return null; }
+    const p=plan.route[plan.route.length>>1];
+    const c=newCourse({...def,kind:'xc',emoji:'🌲',color:def.color??'#578c4e',trail:true}, {cx:p.x,cn:p.n,found:true});
+    const col=collector();
+    Object.assign(c,{...plan,long:true});
+    c.items=c.items.map(p=>addGate(c,col,p,p.idx));
+    const m=col.mesh();if(m)c.group.add(m);
+    return c;
+  }
+
   function buildXc(def, place) {
     const long = buildLong(def);
     if (long) return long;
@@ -369,7 +383,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     if (!c.fixed && !c.long) { const p = c.route[Math.min(3, c.route.length - 1)]; c.start.h = Math.atan2(p.x - c.start.x, -(p.n - c.start.n)); }   // lähtö langan suuntaan
     // main.js positions the start POI. The finish stays on the timing plane:
     // the separate XC gate or the final jump, including both LC courses.
-    c.gate = banner('LÄHTÖ', 2.4, c.color, 3.65, c.start, c.start.h);
+    c.gate = banner('LÄHTÖ', c.trail ? 1.65 : 2.4, c.color, 3.65, c.start, c.start.h);
     const end = c.finish || c.items.at(-1);
     const angle = c.finish ? Math.atan2(end.dx, -end.dn) : end.ang;
     const finish = banner('MAALI', c.finish ? end.halfWidth : end.w / 2 + 0.94,
@@ -410,6 +424,14 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     } catch (e) { console.warn('Rata ei rakentunut', def.id, e); }
   }
 
+  if(!data.demo) for(const def of FOREST_TRAILS){
+    try{
+      const c=buildTrail(def);
+      if(!c)continue;
+      scene.add(c.group); c.fences=[]; drawLine(c); list.push(c);
+    }catch(e){console.warn('Pururata ei rakentunut',def.id,e);}
+  }
+
   const reset = (c) => {
     c.state = { t: 0, startedAt: now() + (c.kind === 'xc' ? XC_COUNTDOWN * 1000 : 0), hits: 0, faults: 0, next: 0, passed: 0, from: c.start, finished: false };
     for (const o of c.fences) { o.down = false; o.rails.forEach((h) => { h.position.y = h.userData.y; h.rotation.x = 0; h.position.x = o.x; h.position.z = -o.n; }); }
@@ -444,7 +466,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
       reset(c);
       active = c;
       show(c, true);
-      toast(c.kind === 'show' ? `${c.name}: matkaan! Hyppää esteet järjestyksessä.` : c.long ? 'Seuraa punaista viivaa ja hyppää esteiden yli!' : `${c.name}: matkaan! Ratsasta porttien 1–${c.items.length} välistä.`);
+      toast(c.kind === 'show' ? `${c.name}: matkaan! Hyppää esteet järjestyksessä.` : c.trail ? 'Seuraa pururataa ja ratsasta 15 portin läpi!' : c.long ? 'Seuraa punaista viivaa ja hyppää esteiden yli!' : `${c.name}: matkaan! Ratsasta porttien 1–${c.items.length} välistä.`);
       return true;
     },
     cancel(msg) { if (active && msg) toast(msg); if (active) show(active, false); active = null; nextMarker.visible = false; },
