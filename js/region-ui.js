@@ -3,14 +3,16 @@ import {VERSION} from './version.js';
 
 export function chooseRegions(start){
   const form=document.querySelector('#regions'), screen=document.querySelector('#loading');
+  const required=regions.find(r=>r.id===start?.id) ?? regions.find(r=>r.id==='west');
+  form.replaceChildren();
   screen.classList.add('choosing');
-  document.querySelector('#status').textContent='Valitse ladattavat alueet. Muut latautuvat matkalla.';
+  document.querySelector('#status').textContent='Lähtöalue (koti tai talli) on valittu valmiiksi. Valitse halutessasi lisää alueita; muut latautuvat matkalla.';
   form.hidden=false;
   for(const r of regions){
     const row=document.createElement('label'), box=document.createElement('input');
-    box.type='checkbox';box.name='area';box.value=r.id;box.checked=true;
+    box.type='checkbox';box.name='area';box.value=r.id;box.checked=r===required;
     row.append(box,r.name);
-    if(r===start){
+    if(r===required){
       box.disabled=true;
       const note=document.createElement('small');note.textContent='Lähtöalue';row.append(note);
     }
@@ -21,7 +23,8 @@ export function chooseRegions(start){
     form.onsubmit=e=>{
       e.preventDefault();
       const selected=new Set([...form.querySelectorAll('input:checked')].map(i=>i.value));
-      form.hidden=true;screen.classList.remove('choosing');
+      selected.add(required.id);
+      form.hidden=true;screen.classList.remove('choosing');screen.scrollTop=0;
       resolve(selected);
     };
   });

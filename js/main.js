@@ -794,7 +794,7 @@ function clearingsForPlants() {
 }
 
 const activeAreas=new Set(), layers=[];
-let mapBase=null, loadingArea=false;
+let mapBase=null, loadingArea=false, loadingRegionId=null;
 function missing(x,n){
   if(!data?.regional || activeAreas.size===regions.length)return null;
   const r=district(x,n);
@@ -817,9 +817,16 @@ function finishArea(part,group,chunks){
   mapBase=null;
 }
 const nextFrame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+// Anna selaimen piirtää lähde- ja vaiheteksti ennen raskasta mallinnustyötä.
+async function loadingStage(text){
+  $('#status').textContent=text;
+  await nextFrame();
+  await nextFrame();
+}
 async function buildOnApproach(part){
   validateArea(part);
   const group=new THREE.Group(), chunks=[];
+  if(loadingRegionId===part.id)await loadingStage('Rakennetaan alueen taloja ja katuvaloja · OpenStreetMap ja Helsingin kaupunki');
   for(const batch of buildingBatches(part,data.buildings)){
     await nextFrame();
     const cell=new THREE.Group();
@@ -828,6 +835,7 @@ async function buildOnApproach(part){
     group.add(cell);
   }
   await nextFrame();
+  if(loadingRegionId===part.id)await loadingStage('Istutetaan puut ja kasvillisuus · Helsingin kaupunki ja OpenStreetMap');
   finishArea(part,group,{update:(...args)=>chunks.forEach(c=>c.update(...args))});
 }
 const ensureArea=regionLoader(activeAreas,readPack,buildOnApproach);
@@ -839,9 +847,10 @@ const prefetchNearby=approachLoader(activeAreas,ensureArea,(err,r)=>{
 async function loadArea(r,after){
   if(loadingArea)return;
   loadingArea=true;
+  loadingRegionId=r.id;
   const screen=$('#loading');
   screen.style.display='flex';
-  $('#status').textContent='Ladataan aluetta · '+r.name;
+  $('#status').textContent='Ladataan aluetta · '+r.name+' · OpenStreetMap ja Helsingin kaupunki';
   try {
     await ensureArea(r);
     loadingArea=false;
@@ -851,7 +860,7 @@ async function loadArea(r,after){
     toast(err.message.startsWith('Kartta on')?err.message:'Lataus epäonnistui. Yritä uudelleen. Matkaa ei veloitettu.');
   } finally {
     screen.style.display='none';
-    loadingArea=false;
+    loadingArea=false;loadingRegionId=null;
     last=performance.now();
   }
 }
@@ -2497,6 +2506,13 @@ accounts = createAccounts({ s:S, saveKey:SAVE_KEY, persist:save, openMenu, toast
   back: () => S.started ? openMainMenu() : startMenu() });
 const accountItems = () => liveServer ? [{ label:'🔐 Oma pelitili', note:S.cloud?'Pilvitallennus ja laitteet':'Suojaa peli tai kirjaudu', run:accounts.open }] : [];
 
+function openSources(back=openMainMenu, backLabel='← Pelivalikko') {
+  openMenu(()=>({
+    title:'Karttalähteet ja lisenssit',sub:'Laajasalon Ratsut · '+VERSION,
+    node:$('#sourceDetails').content.cloneNode(true),
+    items:[{label:backLabel,run:back}],
+  }));
+}
 function openMainMenu() {
   openMenu(() => ({
     title: 'Pelivalikko',
@@ -2522,6 +2538,7 @@ function openMainMenu() {
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
       { label: '🐴 Hevosen varusteet', run: () => tackMenu() },
       { label: '🐾 Omat lemmikit', note: S.pets.active ? petDisplayName(S.pets.active) : 'Lemmikkikauppa kauppakeskuksessa', run: petMenu },
+      {label:'ⓘ Karttalähteet ja lisenssit',run:()=>openSources()},
       ...pois.filter((p) => p.shop).map((p) => ({ label: '🛍️ Pikamatka: '+p.name, note: 'Ratsastusvaatteet ja varusteet', cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, true) })),
     ],
   }));
@@ -3191,6 +3208,11 @@ $('#bmPlus').addEventListener('click', () => bigZoom(1.5));
 $('#bmMinus').addEventListener('click', () => bigZoom(1 / 1.5));
 $('#bmMe').addEventListener('click', () => { big.vx = player.x; big.vn = player.n; big.s=Math.max(big.s,localScale(innerWidth,innerHeight)); drawBig(); });
 $('#bmClose').addEventListener('click', closeBigMap);
+$('#bmSources').addEventListener('click',()=>{
+  const view={s:big.s,vx:big.vx,vn:big.vn};
+  closeBigMap();
+  openSources(()=>{closeMenu();openBigMap();Object.assign(big,view);drawBig();},'← Palaa kartalle');
+});
 $('#mini').addEventListener('click', openBigMap);
 addEventListener('resize', () => { if (big.open) { bigResize(); drawBig(); } });
 
@@ -3270,7 +3292,8 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     const demo=params.has('demo');
     const start=S.home?{x:S.home.sx,n:S.home.sn}:{x:-1226,n:-732};
     const selected=demo?null:await chooseRegions(district(start.x,start.n));
-    status('Ladataan karttaa…');
+    const creditStart=performance.now();
+    await loadingStage(demo?'Ladataan harjoituskarttaa…':'Ladataan katu- ja tieverkostoa sekä rakennuksia ja siltoja · OpenStreetMap ja Helsingin kaupunki');
     const [cityFences, marineData, parkingData]=demo?[]:['fences','marinas','parking'].map(loadCity);
     let parts=null;
     if(!demo){
@@ -3278,20 +3301,21 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
       parts=chosen;
       data=base.map;
       data.trees=parts.flatMap(p=>p.trees);
+      await loadingStage('Ladataan maaston korkeusmallia · Helsingin kaupunki');
       data.elev=await loadElevation(base.west);
       if(!data.elev)throw Error('Korkeusmallia ei saatu ladattua');
     }else{
       data=await loadData(status,{forceDemo:demo});
       if (!data.demo || params.has('elev')) { status('Ladataan korkeusmallia…'); data.elev = await loadElevation(); }
     }
-    status(`Rakennetaan maailmaa (${parts?parts.reduce((sum,p)=>sum+p.buildings.length,0):data.buildings.length} rakennusosaa)…`);
-    await new Promise((r) => setTimeout(r, 30));
+    await loadingStage(demo?'Rakennetaan harjoitusmaailmaa…':`Rakennetaan tiet, sillat ja talot (${parts?parts.reduce((sum,p)=>sum+p.buildings.length,0):data.buildings.length} rakennusosaa) · OpenStreetMap ja Helsingin kaupunki`);
     data.reserve = [planLcTalli(data)];            // LC - Talli Stansvikin puistossa
     data.marine = data.demo ? null : await marineData;
     const mappedFences = await cityFences;
     data.fences = !data.demo && mappedFences?.v === 1 ? mappedFences.fences : [];
     world = buildWorld(scene, data, { lite: isTouch });
     for(const school of world.schools||[])school.root.visible=false;
+    await loadingStage(demo?'Luodaan harjoitusliikennettä…':'Luodaan liikenne ja raitioreitit · HSL 24.12.2026, OpenStreetMap ja Helsingin kaupunki');
     trams = createTrams(scene, world, !data.demo, 680);
     saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch, districts:true});
     dogWalkers = createDogWalkers(scene, world, data, {lite: isTouch});
@@ -3302,8 +3326,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
       makeBeacon('#d6a049'), { emoji: '🎟️', color: '#d6a049', key: 'zoo-gate', r: 16 });
     questSpots = placeQuestItems(pois, world);
     questPickup = makeQuestPickup(scene, makeLabel);
-    status('Istutetaan puut ja pensaat…');
-    await new Promise((r) => setTimeout(r, 0));
+    await loadingStage(demo?'Luodaan harjoitusmaailman pysäköintiä…':'Sijoitetaan pysäköidyt autot · OpenStreetMap ja Helsingin kaupunki');
     const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
     const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
     for(const mall of [...world.malls,...(world.schools||[])])parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
@@ -3315,8 +3338,12 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
       }
     }
     parkedCars = createParkedCars(scene, world, data, await parkingData, {lite:isTouch,city:vegetation,avoid:parkingAvoid});
+    await loadingStage(demo?'Istutetaan harjoitusmaailman kasvit…':'Istutetaan puut, pensaat ja ruoho · Helsingin kaupunki ja OpenStreetMap');
     plantWorld(vegetation,parts);
     updateLighting(); applyShadows(); setInterval(updateLighting, 60000);
+    // Lähteet näkyvät luettavasti myös nopealla latauksella. Ei viivettä myöhemmin ladattaville alueille.
+    const remaining=5000-(performance.now()-creditStart);
+    if(remaining>0){status('Peli on valmis · viimeistellään aloitus');await new Promise(r=>setTimeout(r,remaining));}
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
