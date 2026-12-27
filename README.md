@@ -83,6 +83,10 @@ Ohjaus on vaimennettu (`js/steering.mjs`): kääntyminen kiihtyy ja hidastuu peh
 - **Varusteet ja lemmikit:** Kauppakeskusten sisällä on kuvitteellinen lemmikkikauppa. Ratsastusliikkeissä on neljä uutta satulahuopaa, kolme loimea, lemmikkilaukullinen satula, kolme kypärää, T-paita ja pikee. Omat varusteet vaihdetaan pelivalikosta; loimi näkyy hevosen päällä vain jalan ollessa. Lemmikkikaupassa on yhdeksän koira-, kissa- ja kapybaravaihtoehtoa sekä kolme juhlapantaa. Ensimmäisen lemmikin hinta sisältää laukun, mikäli sitä ei vielä omista. Yksi lemmikki kerrallaan matkustaa mukana laukussa tai jalan hihnassa. Pelivalikko → Omat lemmikit: jätä tai hae lemmikki oman kodin luona. Varusteet, vaatteet, lemmikit ja pannat voi sovittaa käännettävässä 3D-esikatselussa ennen ostamista. Jokaisella lemmikkivaihtoehdolla on kolme turkin väritystä; omistetun lemmikin väri vaihdetaan ilmaiseksi kohdassa Omat lemmikit. Laukussa eläimen istuma-asento ja koko sovitetaan laukun sisämittoihin. Omistukset, värit, pannat ja mukana oleva lemmikki säilyvät paikallisessa tallennuksessa, ja ne varmuuskopioidaan vain suojatun pelitilin pilvitallennukseen. Ei oikeaa rahaa.
 - **Hinnasto:** todellista hintatasoa mukailevat pelieurohinnat. Koirat 850–1100, kissat 150 ja fiktiiviset kapybarat 750; laukkulisä 150, satulahuovat 30–45, loimet 55–85, kypärät 70–145 ja satulat 450–750. Ruoka- ja hoitotuotteissa pienemmät hinnat; vesi, oman tallin hoito, perusvarusteet ja jo omistettujen tuotteiden käyttöönotto ilmaisia. Pelihinnat eivät ole todellisia kauppatarjouksia. Palkinnot ja omistukset säilyvät.
 
+## Palvelukuvaus
+
+Tarina, palvelun sisältö, tietosuoja, tekninen selostus ja arkkitehtuuri ovat sivulla `pk/` (julkaistuna `https://<käyttäjä>.github.io/<repo>/pk`). Sivu avautuu myös pelistä: Asetukset > Palvelukuvaus. Päivitä `pk/index.html`, kun yhteispeli, tietosuoja tai arkkitehtuuri muuttuu. Fontti Barlow (SIL OFL) on kansiossa `pk/fontit/`.
+
 ## Tehtävät ja kolikot
 
 - **20 tehtävää:** 8 löytöä, 8 toimitusta ja 4 aikakisaa. Valitse tehtävä kirjasta ja käytä vihjettä. E poimii lähellä olevan esineen tai luovuttaa sen oikealle vastaanottajalle. Omat löydöt jäävät kokoelmaan; yhden voi ottaa käyttöön satulan onnenkoruna.
@@ -124,7 +128,7 @@ Julkaisun yhteystesti käyttää kahta väliaikaista tunnusta ja poistaa ne lopu
 - Sijainti on pelimaailman sijainti (ei GPS) ja näkyy vain molemminpuolisille kavereille. Sijainnin jaon voi kytkeä pois.
 - Kaveri näkee myös ratsastajasi vaatteet ja hiukset, hevosen varusteet, mukana olevan lemmikin ja sen, istutko. Verkossa kulkevat vain pelin valikoiman järjestysnumerot, ja nekin vain, kun sijainnin jako on päällä.
 - Maastokisojen tulostaulussa (10 parasta rataa kohti) näkyvät kaikille palveluun yhdistäneille vain alias ja aika, ei kaverikoodia, sijaintia eikä tunnistetta. Aika tulee pelaajan omasta selaimesta, joten lista sopii tutun porukan leikkimieliseen kisaan; palvelin hylkää vain mahdottomat ajat.
-- Kotiosoite ei koskaan lähde selaimesta. Kodin ja kotitallin paikka pelikartalla näkyy kavereille vain, jos pelaaja sallii sen (Kaverit > Koti näkyy kavereille). Osoitehaulla asetettu koti on aina aluksi piilossa.
+- Kotiosoite ei koskaan mene pelipalvelimelle eikä kavereille. Osoitehaku lähettää kirjoitetun osoitteen selaimesta OpenStreetMapin Nominatim-palveluun, ja peliin tallentuvat vain koordinaatit. Haun voi välttää asettamalla kodin paikan päällä (H). Kodin ja kotitallin paikka pelikartalla näkyy kavereille vain, jos pelaaja sallii sen (Kaverit > Koti näkyy kavereille). Osoitehaulla asetettu koti on aina aluksi piilossa.
 
 Paikallinen testipalvelin: `node dev/mock-api.js` (osoite `http://localhost:8790`).
 

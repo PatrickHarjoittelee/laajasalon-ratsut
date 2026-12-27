@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="fi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laajasalon Ratsut palvelukuvaus</title>
+<meta name="description" content="Palvelukuvaus selaimessa pelattavasta 3D-ratsastuspelistä Laajasalon Ratsut (LC - Talli). Alussa kuvitettu tarina kolmen kaveruksen pelipäivästä, sitten palvelun sisältö, yhteispeli, tietosuoja ja rajaukset, lopuksi tekninen selostus ja arkkitehtuurikaavio. Service description, technical overview and architecture of a browser horse riding game.">
+<link rel="icon" href="../assets/app-icon-192.png">
+<style>
+@font-face{font-family:Otsikko;font-weight:700;src:url(fontit/barlow-condensed-latin-700-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Otsikko;font-weight:700;font-style:italic;src:url(fontit/barlow-condensed-latin-700-italic.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Leipa;font-weight:400;src:url(fontit/barlow-latin-400-normal.woff2) format("woff2");font-display:swap}
+@font-face{font-family:Leipa;font-weight:600;src:url(fontit/barlow-latin-600-normal.woff2) format("woff2");font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1d1013);--ink:light-dark(#2a1216,#fbeff0);--dim:light-dark(#6b4a50,#d3b5ba);--line:light-dark(#e6d3d6,#4c2c33);--field:light-dark(#fbeef0,#2b171c);--pink:light-dark(#c4005c,#ff7db3);--sea:light-dark(#0b6d77,#5fd0d8);--barn:#7a1a26}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Leipa,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Otsikko,"Arial Narrow",sans-serif;font-weight:700;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(44px,7vw,68px);font-style:italic}h2{font-size:clamp(34px,4.6vw,50px);font-style:italic}h3{font-size:27px;margin-top:44px}
+p{margin:12px 0;max-width:66ch}img{display:block;width:100%;height:auto}a{color:var(--pink)}
+.band{padding:clamp(40px,6vw,84px) max(5vw,16px)}.in{max-width:1180px;margin:auto}
+.hero{background:linear-gradient(#a99fb8,#e0bfa9 62%,#6b7a4a 62%);color:#2a1216}
+.hero .in{max-width:none;display:grid;grid-template-columns:minmax(0,1fr)}
+.hero .txt{padding:clamp(28px,5vw,72px) max(5vw,16px) 28px}.hero p{font-size:19px;max-width:46ch}
+.hero img{object-fit:cover;height:100%;min-height:300px}
+.btn{display:inline-block;background:#c4005c;color:#fff;font-weight:600;padding:12px 22px;border-radius:8px;text-decoration:none;margin-top:8px}
+@media(min-width:900px){.hero{background:#d9b9ad}.hero .in{grid-template-columns:minmax(0,5fr) minmax(0,7fr);min-height:560px}.hero .txt{align-self:center}}
+nav{background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(5vw,16px);display:flex;gap:26px;overflow-x:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;padding:14px 0}
+nav a:hover{color:var(--pink)}a:focus-visible,summary:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
+@media(min-width:900px){nav{position:sticky;top:0;z-index:2}}
+.tarina{background:var(--barn);color:#fff}
+.koh{display:grid;gap:18px clamp(24px,5vw,72px);margin-top:clamp(40px,6vw,80px);align-items:center}
+.koh img{border-radius:10px}.koh h3{margin:0;font-size:34px;color:#ffd6e4}.koh p{font-size:18px}
+.koh .peli{font-size:16px;color:#ffe3ea;border-top:1px solid #b45a68;padding-top:12px;margin-top:18px}
+.pari{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(min-width:760px){.koh{grid-template-columns:minmax(0,6fr) minmax(0,5fr)}.koh:nth-of-type(even){grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.koh:nth-of-type(even)>:first-child{order:2}}
+.kaksi{display:grid;gap:8px clamp(28px,5vw,72px)}@media(min-width:820px){.kaksi{grid-template-columns:1fr 1fr}}
+table{width:100%;border-collapse:collapse;margin:18px 0;font-size:16px}th{text-align:left;font-weight:600;color:var(--dim)}
+td,th{padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{font-weight:600}
+ol,ul{padding-left:22px;max-width:68ch}li{margin:7px 0}li::marker{color:var(--pink);font-weight:600}
+.luvut{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:24px;margin:28px 0}
+.luvut b{display:block;font:italic 700 46px/1 Otsikko,"Arial Narrow",sans-serif;color:var(--pink)}
+.tek{background:var(--field)}
+.scroll{overflow-x:auto}figure{margin:26px 0}svg{display:block;width:100%;min-width:820px;height:auto}figcaption{color:var(--dim);max-width:70ch;margin-top:10px}
+code{font-size:.92em;overflow-wrap:anywhere}
+footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0 3px 8em}.stack td::before{content:attr(data-l);float:left;width:7.5em;margin-left:-8em;color:var(--dim);font-weight:400}}
+</style></head><body>
+
+<header class="hero"><div class="in">
+<div class="txt"><h1>Laajasalon Ratsut</h1>
+<p>Selaimessa pelattava 3D-ratsastuspeli, jossa kaverukset hoitavat hevosiaan, tekevät läksyt ja ratsastavat yhdessä oikean Laajasalon kartalla. Peli on ilmainen, eikä sitä tarvitse asentaa.</p>
+<a class="btn" href="../">Avaa peli</a></div>
+<img src="kuvat/ranta.jpg" alt="Kolme ratsastajaa peräkkäin rantaniityllä auringonlaskun aikaan">
+</div></header>
+<nav aria-label="Sisältö"><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
+
+<main>
+<section class="band tarina" id="tarina"><div class="in">
+<h2>Kolmen kaveruksen lauantai</h2>
+<p>Tuulinen Hylje, Utelias Kettu ja Reipas Orava ovat koulukavereita. Pelissä he tuntevat toisensa näillä nimillä, ja jokaisella on oma hevonen.</p>
+
+<article class="koh"><img src="kuvat/aamu.jpg" alt="Punatukkainen hahmo paistaa pannukakkuja kotikeittiössä"><div><h3>Pannukakkuja ennen tallia</h3>
+<p>Aamun läksyt on tehty ruokapöydän ääressä. Hylje paistaa hellalla pinon pannukakkuja ja istuu syömään. Silloin ruudulle ilmestyy Ketun viesti: ”Mennään ratsastamaan 🐎”. Hylje vastaa: ”Odota hetki”.</p>
+<p class="peli">Viestit valitaan 14 valmiin pikaviestin listasta. Vapaata tekstiä ei voi kirjoittaa.</p></div></article>
+
+<article class="koh"><img src="kuvat/talli.jpg" alt="Hahmo seisoo ruskean hevosen vieressä karsinassa"><div><h3>Salama odottaa karsinassa</h3>
+<p>Kotitallissa Salama saa heinää, vettä ja harjausta. Hylje tarkistaa vielä mittarit, sillä tänään mennään pitkälle.</p>
+<p class="peli">Hevosella on energia, ruoka, vesi, puhtaus ja mieliala. Hoito omassa tallissa on ilmaista.</p></div></article>
+
+<article class="koh"><img src="kuvat/tapaaminen.jpg" alt="Kaksi ratsastajaa vierekkäin punaisen tallin edessä"><div><h3>Treffit LC-Tallilla</h3>
+<p>Kettu on jo Stansvikissa valkoisella hevosellaan. Hylje näkee kartalta, missä Kettu odottaa, ja huomaa heti kaverin uuden turkoosin paidan. Orava tulee mustalla hevosellaan viimeisenä, niin kuin aina.</p>
+<p class="peli">Hyväksytyt kaverit näkevät toistensa paikan, hevosen, vaatteet ja varusteet, kun molemmat jakavat sijaintinsa.</p></div></article>
+
+<article class="koh"><img src="kuvat/metsa.jpg" alt="Kolme ratsastajaa rinnakkain puistotiellä"><div><h3>Kolme rinnakkain</h3>
+<p>Puistotiellä mahtuu ratsastamaan vierekkäin. Kavio kopisee asfaltilla eri tavalla kuin soralla. Kettu lähettää: ”Laukataanko kisa? 🏁”. Kukaan ei ehdi vastata, koska kaikki laukkaavat jo.</p>
+<p class="peli">Tiet, polut, puut ja maaston korkeudet perustuvat avoimeen kartta-aineistoon.</p></div></article>
+
+<article class="koh"><img src="kuvat/laksyt.jpg" alt="Hahmoja pulpeteissa luokkahuoneessa"><div><h3>Uusi tunti, uudet läksyt</h3>
+<p>Kello lyö tasan, ja on seuraavan aineen vuoro. Hylje valitsee biologian, Kettu matematiikan ja Orava englannin. Kaksikymmentä kysymystä myöhemmin jokaisella on taskussa vähän pelirahaa.</p>
+<p class="peli">Jokainen tekee omat läksynsä koulussa tai kotona. Oikeasta vastauksesta saa 2 pelieuroa, väärästä menettää yhden.</p></div></article>
+
+<article class="koh"><div class="pari"><img src="kuvat/koira.jpg" alt="Hahmo ja kultainennoutaja hihnassa kauppakeskuksessa"><img src="kuvat/laukku.jpg" alt="Koira istuu hevosen satulalaukussa"></div><div><h3>Neljäs kaveri mukaan</h3>
+<p>Kauppakeskus Saaressa hevoset jäävät kiinnityspaikalle. Hylje on säästänyt viikkoja, ja nyt lemmikkikaupasta lähtee mukaan kultainennoutaja. Koira hyppää satulalaukkuun, ja kaverit näkevät sen heti.</p>
+<p class="peli">Varusteet ja lemmikit ostetaan pelirahalla. Oikealla rahalla ei voi ostaa mitään.</p></div></article>
+
+<article class="koh"><img src="kuvat/silta.jpg" alt="Kaksi ratsastajaa Kruunuvuorensillalla, vieressä raitiovaunu"><div><h3>Sillan yli iltaruskoon</h3>
+<p>Kruunuvuorensillan valot syttyvät. Raitiovaunu ohittaa ratsukot, ja toisella puolella odottaa Korkeasaari.</p>
+<p class="peli">Valo seuraa auringon oikeaa asemaa Helsingissä. Linjojen 11 ja 12 ratikat kulkevat oikeita reittejään, mutta eivät oikean aikataulun mukaan.</p></div></article>
+
+<article class="koh"><img src="kuvat/apinat.jpg" alt="Hahmo kantaa apinaa selässään eläintarhan aitauksen luona"><div><h3>Apinat karkasivat!</h3>
+<p>Apinatarhan ovi on jäänyt lukitsematta. Kaverukset hajaantuvat saarelle ja kantavat karkulaisia takaisin yksi kerrallaan. Kuka saa omat viisitoista apinaansa ensin kotiin?</p>
+<p class="peli">Jokaisella pelaajalla on omat 15 karkulaistaan. Yhdestä palautuksesta saa 100 pelieuroa.</p></div></article>
+
+<article class="koh"><img src="kuvat/maasto.jpg" alt="Ratsastaja laukkaa metsäistä maastorataa punaisen langan vierellä"><div><h3>Kello käy Jollaksessa</h3>
+<p>Puunrunko, tukkipino, kukkapenkki ja lopuksi parkkeerattu auto. Hylje pääsee maaliin ja katsoo tulostaulua: Kettu oli kaksi sekuntia nopeampi. Uudestaan!</p>
+<p class="peli">Kaverit ratsastavat radan kukin omalla ajallaan ja vertaavat tuloksia yhteisellä tulostaululla.</p></div></article>
+
+<article class="koh"><img src="kuvat/uinti.jpg" alt="Kolme ratsastajaa hevosineen uimassa"><div><h3>Uimaan ennen iltaa</h3>
+<p>Hevoset hyppäävät laiturilta mereen. Illalla koko porukka menee kylään Ketun kotiin, joka näkyy kartalla, koska Kettu on antanut siihen luvan. Viimeinen viesti on ”Nähdään myöhemmin”.</p>
+<p class="peli">Kaverin kotiin ja kotitalliin pääsee kylään vain, jos kaveri on sallinut sen itse.</p></div></article>
+</div></section>
+
+<section class="band" id="palvelu"><div class="in">
+<h2>Palvelukuvaus</h2>
+<div class="kaksi"><div><h3>Tarkoitus</h3><p>Laajasalon Ratsut on alkuperäinen selainpeli, jonka pelimaailma perustuu oikeaan Laajasaloon ja sen lähialueisiin. Se yhdistää hevosen hoidon, tutkimisen, kisat, läksyharjoittelun ja turvallisen yhteispelin tuttujen kavereiden kanssa.</p></div>
+<div><h3>Kenelle</h3><p>Peli on suunniteltu lapsille ja kaveriporukoille. Läksyt ovat 3. luokan harjoittelutasoa. Peli toimii myös yksin ilman yhteyttä kavereihin.</p></div></div>
+
+<h3>Mitä palvelu sisältää</h3>
+<table class="stack"><thead><tr><th>Osa</th><th>Sisältö</th></tr></thead><tbody>
+<tr><td>Hevonen</td><td>Kahdeksan rotua, joilla on omat nopeudet, ruokavarastot ja kulutukset. Väri, merkit, harja ja nimi ovat valittavissa.</td></tr>
+<tr><td>Ratsastaja</td><td>Hahmon ulkonäkö, hiukset, vaatteet ja varusteet. Ostoksia voi sovittaa 3D-esikatselussa.</td></tr>
+<tr><td>Pelialue</td><td>Seitsemän aluetta: Yliskylä ja Saari, Jollas ja Hevossalmi, Kruunuvuorenranta ja Stansvik, Tullisaari ja Herttoniemenranta, Mustikkamaa ja Kulosaari, Korkeasaari sekä Kalasatama ja Merihaka.</td></tr>
+<tr><td>Koti ja talli</td><td>Oma koti, jossa voi laittaa ruokaa, syödä, tehdä läksyt ja istua sohvalla. Vieressä on kotitalli ja karsina. Yhteinen kohtaamispaikka on LC-Talli Stansvikissa.</td></tr>
+<tr><td>Tehtävät</td><td>20 tehtävää (8 löytöä, 8 toimitusta ja 4 aikakisaa) sekä Korkeasaaren apinatehtävä.</td></tr>
+<tr><td>Kisat</td><td>Kaksi esterataa sekä noin 2,5 kilometrin maastoradat Tullisaaressa ja Jollaksessa.</td></tr>
+<tr><td>Läksyt</td><td>Matematiikka, maantieto, biologia ja englanti. Joka päivä on tarjolla kolme ainetta, ja kussakin on 20 kysymystä. Kun läksyvuoro on auki, tehtävät, ostokset ja hevosen hoito odottavat yhden aineen valmistumista.</td></tr>
+<tr><td>Kaupat</td><td>Neljä käveltävää kauppakeskusta, kioskit sekä ruokakaupat oikeilla paikoillaan. Ketjut eivät liity peliin.</td></tr>
+<tr><td>Lemmikit</td><td>Koirat, kissat ja kapybarat kulkevat mukana satulalaukussa tai hihnassa.</td></tr>
+</tbody></table>
+
+<div class="kaksi"><div><h3>Käyttöönotto</h3><ol><li>Avaa peli selaimessa puhelimella, tabletilla tai tietokoneella.</li><li>Valitse lähtöalue, hevonen, ratsastaja ja alias.</li><li>Avaa Kaverit ja kerro kaverikoodisi tutulle pelin ulkopuolella, tai jaa kutsulinkki.</li><li>Tarkista kaverin alias ja hyväksy pyyntö.</li><li>Halutessasi suojaa peli omalla pelitilillä, niin pääset siihen myös toiselta laitteelta.</li></ol></div>
+<div><h3>Hinta ja peliraha</h3><p>Peli ei maksa mitään, eikä siinä ole ostoja oikealla rahalla. Pelieuroja ansaitsee ratsastamalla, tehtävistä, läksyistä ja kisoista. Pikamatka maksaa 3 pelieuroa.</p>
+<h3>Tarvittavat välineet</h3><p>Ajantasainen selain ja verkkoyhteys. Pelin voi lisätä aloitusnäytölle, mutta se ei toimi ilman verkkoa. Kuvan tarkkuutta voi keventää vanhalla laitteella.</p></div></div>
+
+<h3 id="yhteispeli">Mitä kaverukset tekevät yhdessä</h3>
+<p>Yhteispeli perustuu siihen, että kaverit näkevät toisensa samassa maailmassa. Edistyminen, raha ja tehtävät ovat jokaisen omia.</p>
+<table class="stack"><thead><tr><th>Toiminto</th><th>Yhteistä</th><th>Jokaisella oma</th></tr></thead><tbody>
+<tr><td>Ratsastus</td><td>Paikka ja liike näkyvät kaverille noin sekunnin välein.</td><td>Hevosen mittarit ja energia</td></tr>
+<tr><td>Ulkonäkö</td><td>Vaatteet, hiukset, varusteet, lemmikki ja istuminen</td><td>Omistukset ja ostokset</td></tr>
+<tr><td>Tapaaminen</td><td>Pikaviestit, kutsu tapaamispaikalle ja pikamatka kaverin luo</td><td>Pikamatkan hinta</td></tr>
+<tr><td>Koti</td><td>Koti ja kotitalli kartalla, jos omistaja sallii</td><td>Kodin sijainti ja lupa näyttää se</td></tr>
+<tr><td>Maastokisat</td><td>Tulostaulu, jossa on kymmenen parasta rataa kohti</td><td>Oma suoritus ja palkinto</td></tr>
+<tr><td>Läksyt ja tehtävät</td><td>Voi tehdä samaan aikaan samassa paikassa</td><td>Kysymykset, eteneminen ja palkkiot</td></tr>
+</tbody></table>
+
+<h3 id="tietosuoja">Lasten turvallisuus ja tietosuoja</h3>
+<div class="kaksi"><ul><li>Muut näkevät vain aliaksen, joka on adjektiivi ja eläin. Oikeaa nimeä ei kysytä.</li><li>Kaveruus vaatii molempien hyväksynnän. Pelaajia ei voi hakea eikä selata.</li><li>Pikaviesteissä ei ole vapaata tekstiä eikä numeroita.</li><li>Sijainti on hahmon paikka pelissä, ei laitteen GPS-sijainti. Jaon voi kytkeä pois.</li></ul>
+<ul><li>Koti on kavereilta piilossa, kunnes pelaaja sallii sen näyttämisen. Peli neuvoo kysymään ensin aikuiselta, jos koti on oikean osoitteen kohdalla.</li><li>Jos kodin asettaa osoitehaulla, kirjoitettu osoite lähetetään OpenStreetMapin Nominatim-hakupalveluun. Pelipalvelimelle osoite ei mene. Haun voi välttää asettamalla kodin kartalla paikan päällä.</li><li>Tulostaulussa näkyvät kaikille yhteyttä käyttäville vain alias ja aika.</li><li>Sähköposti on vapaaehtoinen osa pelitiliä, ja se näkyy vain, jos palvelu on siihen määritetty.</li></ul></div>
+
+<h3>Rajaukset ja vastuut</h3>
+<ul><li>Sisätilat, kauppojen valikoima, eläinten hoitopisteet ja tallitoiminta ovat kuvitteellisia. Kartta ei sovellu navigointiin.</li><li>Palvelulle ei ole määritelty saatavuuslupausta, tukikanavaa eikä vasteaikoja.</li><li>Repossa ei ole nimetty rekisterinpitäjää, tietosuojaselostetta eikä tietojen säilytysaikoja. Ne kannattaa päättää ennen laajempaa jakelua, koska pelaajat ovat lapsia.</li></ul>
+</div></section>
+
+<section class="band tek" id="tekniikka"><div class="in">
+<h2>Tekninen selostus</h2>
+<p>Peli on staattinen verkkosivu, joka pyörii kokonaan pelaajan selaimessa. Erillistä koontivaihetta ei ole. Vain kaveritoiminnot, tulostaulu ja pelitilit tarvitsevat palvelinta.</p>
+<div class="luvut"><div><b>117</b>JavaScript-tiedostoa</div><div><b>17 100</b>koodiriviä (noin)</div><div><b>95</b>testitiedostoa</div><div><b>7</b>pelialuetta ja yhteinen pohja</div><div><b>2,1 Mt</b>karttapaketteja pakattuna</div></div>
+
+<h3 id="arkkitehtuuri">Arkkitehtuuri</h3>
+<figure><div class="scroll" tabindex="0" role="region" aria-label="Arkkitehtuurikaavio">
+<svg viewBox="0 0 980 520" role="img" aria-label="Avoin kartta-aineisto paketoidaan repoon ja julkaistaan GitHub Pagesiin. Selain lataa pelin sieltä ja vaihtaa kaveritiedot pelipalvelimen kanssa." font-family="Leipa,sans-serif" font-size="13" fill="currentColor" text-anchor="middle">
+<defs><marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g fill="var(--bg)" stroke="currentColor" stroke-width="1.5"><rect x="10" y="20" width="170" height="80" rx="8"/><rect x="270" y="20" width="170" height="80" rx="8"/><rect x="530" y="20" width="170" height="80" rx="8"/><rect x="790" y="20" width="170" height="80" rx="8"/>
+<rect x="10" y="190" width="680" height="310" rx="12" stroke="var(--pink)" stroke-width="2.5"/>
+<rect x="790" y="235" width="170" height="70" rx="8"/><rect x="790" y="385" width="170" height="100" rx="8" stroke="var(--sea)" stroke-width="2.5"/></g>
+<g fill="var(--field)" stroke="currentColor"><rect x="30" y="240" width="180" height="70" rx="8"/><rect x="255" y="240" width="180" height="70" rx="8"/><rect x="480" y="240" width="180" height="70" rx="8"/><rect x="30" y="400" width="180" height="70" rx="8"/><rect x="255" y="400" width="180" height="70" rx="8"/><rect x="480" y="400" width="180" height="70" rx="8"/></g>
+<g font-weight="600" font-size="15"><text x="95" y="55">Avoin aineisto</text><text x="355" y="55">Työkalut</text><text x="615" y="55">GitHub-repo</text><text x="875" y="55">GitHub Pages</text><text x="350" y="220" font-size="17">Pelaajan selain</text>
+<text x="120" y="270">Aluelataaja</text><text x="345" y="270">Pelimaailma</text><text x="570" y="270">Pelisilmukka</text><text x="120" y="430">Selaimen tallennus</text><text x="345" y="430">Valikot ja tehtävät</text><text x="570" y="430">Kaveriasiakas</text><text x="875" y="265">Nominatim</text><text x="875" y="425">Pelipalvelin</text></g>
+<text x="95" y="77">OSM, Helsinki, HSL</text><text x="355" y="77">tools/</text><text x="615" y="77">koodi ja data/regions/</text><text x="875" y="77">staattiset tiedostot</text>
+<text x="120" y="292">regions.mjs</text><text x="345" y="292">world.js, Three.js</text><text x="570" y="292">main.js</text><text x="120" y="452">localStorage, IndexedDB</text><text x="345" y="452">quests, homework</text><text x="570" y="452">sync.js, cloud.mjs</text><text x="875" y="287">osoitehaku</text><text x="875" y="447">kaverit, tulokset,</text><text x="875" y="465">pelitilit</text>
+<g stroke="currentColor" stroke-width="1.5" fill="none" marker-end="url(#n)"><path d="M180 60H268"/><path d="M440 60H528"/><path d="M700 60H788"/><path d="M875 100V150H350V188"/><path d="M210 275H253"/><path d="M435 275H478"/><path d="M255 435H212"/><path d="M690 270H788"/></g>
+<g stroke="currentColor" stroke-width="1.5" fill="none" marker-start="url(#n)" marker-end="url(#n)"><path d="M570 312V398"/><path d="M345 312V398"/><path d="M662 435H788"/></g>
+<text x="224" y="50">haku</text><text x="484" y="50">paketointi</text><text x="744" y="50">Actions</text><text x="612" y="142">sivu, koodi ja alueiden karttapaketit</text><text x="740" y="260">haku</text><text x="740" y="425">sync</text><text x="376" y="360" text-anchor="start">kohteet</text><text x="582" y="360" text-anchor="start">paikka ja asu</text>
+</svg></div><figcaption>Peli toimii selaimessa ilman pelipalvelinta. Palvelimen katkos vie vain kaverit, tulostaulun ja pilvitallennuksen.</figcaption></figure>
+
+<h3>Osat ja vastuut</h3>
+<table class="stack"><thead><tr><th>Osa</th><th>Tehtävä</th><th>Tiedostoja</th></tr></thead><tbody>
+<tr><td>Piirto</td><td>Three.js r188 on mukana repossa. Tiet, talot ja lamput piirretään ruutuina, joten näkymän ulkopuoliset osat eivät kuormita. Tarkkuus sopeutuu laitteeseen.</td><td><code>vendor/</code>, <code>js/tiles.js</code>, <code>js/detail.mjs</code></td></tr>
+<tr><td>Maailma</td><td>Muuttaa kartta-aineiston maastoksi, teiksi, taloiksi, metsiksi ja törmäyksiksi.</td><td><code>js/world.js</code>, <code>js/geo.js</code>, <code>js/built.mjs</code></td></tr>
+<tr><td>Alueet</td><td>Lataa ja purkaa alueen paketin, kun sen raja on 500 metrin päässä.</td><td><code>js/regions.mjs</code>, <code>js/region-ui.js</code></td></tr>
+<tr><td>Hahmot</td><td>Hevosen ja ratsastajan mallit, askellajit ja vaimennettu ohjaus.</td><td><code>js/horse.js</code>, <code>js/lumi.js</code>, <code>js/steering.mjs</code></td></tr>
+<tr><td>Pelisisältö</td><td>Tehtävät, kisat, läksyt, koti, kaupat ja eläintarha.</td><td><code>js/quests.mjs</code>, <code>js/courses.js</code>, <code>js/homestead.js</code></td></tr>
+<tr><td>Yhteispeli</td><td>Kaverit, pikaviestit ja tulokset sekä liikkeen, asun ja kodin pakkaaminen lyhyiksi luvuiksi.</td><td><code>js/sync.js</code>, <code>js/*-signal.mjs</code></td></tr>
+<tr><td>Pelitili</td><td>Pääsyavain, siirtolinkki ja pilvitallennus.</td><td><code>js/cloud.mjs</code>, <code>js/account-menu.mjs</code></td></tr>
+</tbody></table>
+
+<div class="kaksi"><div><h3>Näin kaveri ilmestyy ruudulle</h3>
+<ol><li>Selain lähettää <code>sync</code>-pyynnön: alias, hevosen ulkonäkö, paikka, suunta, liikeluku ja mahdollinen viesti.</li><li>Palvelin tarkistaa tunnisteen ja palauttaa vain molemminpuolisesti hyväksyttyjen kaverien tiedot.</li><li>Selain purkaa liikeluvusta, onko kaveri ratsain, jalan vai istumassa, ja kokoaa asun ja kodin useasta peräkkäisestä osasta.</li><li>Hahmo liikkuu pehmeästi päivitysten välissä.</li></ol>
+<p>Pyyntö lähtee noin sekunnin välein, kun kaveri on paikalla, ja muuten noin kuuden sekunnin välein. Piilotettu välilehti ei lähetä mitään.</p></div>
+<div><h3>Missä tiedot ovat</h3>
+<ul><li><b>Selaimessa:</b> pelitilanne, kodin paikka, päivän läksyt ja laiteasetukset.</li><li><b>Pelipalvelimella:</b> satunnainen pelaajatunniste, alias, kaveruudet, jaettu pelisijainti ja kisatulokset.</li><li><b>Pelitilillä, jos sellainen on:</b> tallennus rahasta, omistuksista ja tehtävistä. Koti ja päivän läksyt eivät siirry.</li></ul>
+<p>Laitteen allekirjoitusavainta ei voi viedä ulos selaimesta, ja istuntotunnus on vain muistissa. Siirtolinkki toimii kerran ja vanhenee 10 minuutissa.</p></div></div>
+
+<h3>Aineistot</h3>
+<table class="stack"><thead><tr><th>Lähde</th><th>Käyttö</th><th>Lisenssi</th></tr></thead><tbody>
+<tr><td>OpenStreetMap</td><td>Tiet, rakennukset, vedet, metsät, laiturit, pysäköinti, kaupat ja sillat</td><td>ODbL</td></tr>
+<tr><td>Helsingin kaupunki</td><td>Korkeusmalli, puut, rakennustiedot, pinnat, aidat ja palvelukartta</td><td>CC BY 4.0</td></tr>
+<tr><td>HSL</td><td>Raitiolinjojen 11 ja 12 reitit</td><td>CC BY 4.0</td></tr>
+<tr><td>Three.js</td><td>3D-piirto</td><td>MIT</td></tr>
+</tbody></table>
+
+<h3>Laadunvarmistus ja julkaisu</h3>
+<ol><li>Muutos tehdään omaan haaraan, ja pull request ajaa syntaksitarkistuksen ja kaikki testit.</li><li>Karttapaketit tuotetaan lähteistä uudelleen, ja testi vertaa niitä julkaistaviin tiedostoihin.</li><li>Yhdistäminen päähaaraan käynnistää julkaisun. Se laskee versionumeron, esimerkiksi 26Jou27.6, ja poistaa kehitystiedostot.</li><li>Lopuksi tarkistetaan julkisen sivun versio ja kokeillaan yhteispeliä kahdella väliaikaisella testipelaajalla, jotka poistetaan.</li></ol>
+
+<h3 id="rajat">Tunnetut rajoitteet</h3>
+<table class="stack"><thead><tr><th>Rajoite</th><th>Vaikutus</th><th>Korjaus</th></tr></thead><tbody>
+<tr><td>Kaksi julkaisutapaa</td><td>GitHubin oma julkaisu voi ohittaa työnkulun, jolloin versionumero puuttuu.</td><td>Pages-asetuksissa lähteeksi GitHub Actions</td></tr>
+<tr><td>Palvelimen koodi</td><td>Käytössä olevan pelipalvelimen koodi ei ole tässä repossa. Repossa on vain vaihtoehtoinen Apps Script -versio, johon mahtuu enintään 250 pelaajaa.</td><td>Palvelin versionhallintaan ja sille palautussuunnitelma</td></tr>
+<tr><td>Kisa-ajat</td><td>Aika tulee pelaajan selaimesta, ja palvelin hylkää vain mahdottomat ajat.</td><td>Riittää tutun porukan kisaan, ei viralliseen kilpailuun</td></tr>
+<tr><td>Palvelimen osoite</td><td>Osoite on koodattu, mutta sen voi silti löytää verkkoliikenteestä.</td><td>Suojaus perustuu tunnisteisiin ja palvelimen tarkistuksiin</td></tr>
+<tr><td>Suuri päätiedosto</td><td><code>main.js</code> on noin 3 400 riviä, joten rinnakkaiset muutokset osuvat helposti päällekkäin.</td><td>Valikot ja kaverinäkymä omiin moduuleihin</td></tr>
+</tbody></table>
+</div></section>
+</main>
+<footer class="band"><div class="in"><p>Kuvaus perustuu repon tilaan 27.12.2026 (muutos <code>02d4865</code>). Tarina on keksitty, ja sen kuvat ovat pelin trailerista.</p>
+<p>Karttadata © <a href="https://www.openstreetmap.org/copyright">OpenStreetMapin tekijät</a> (ODbL). © Helsingin kaupunki ja © HSL, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Fontti Barlow, SIL Open Font License.</p></div></footer>
+<script>{for(const c of document.querySelectorAll('.stack td'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex].textContent}</script>
+</body></html>
