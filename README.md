@@ -143,8 +143,10 @@ Kauppakeskus Saaren itäpuolella kulkee autoja ja busseja noin 125 metrin tieosu
 
 ## Lähteet ja lisenssit
 
-- Karttadata © OpenStreetMapin tekijät (ODbL).
-- Puut, istutukset, talojen tiedot ja tiepinnat: Helsingin kaupungin puurekisteri, rakennukset ja yleisten alueiden rekisteri, Helsingin kaupunki, CC BY 4.0 (muokattu pelin muotoon).
+- Karttadata © [OpenStreetMapin tekijät](https://www.openstreetmap.org/copyright) (ODbL). Kartta-aineistojen ODbL-oikeudet ja lähdetiedot koskevat myös ladattavia OSM-pohjaisia aineistoja.
+- [Helsingin kaupungin avoimet paikkatiedot](https://kartta.hel.fi/avoindata/): puurekisteri, rakennusrekisteri, liikenneväylät ja YLRE:n pinnat, viherosat ja aidat, Maavesi, kantakartta ja Korkeusmalli 2021 (1 m). [Palvelukartta](https://palvelukartta.hel.fi/): palvelujen sijainnit ja nimet. © Helsingin kaupunki, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- © [HSL 24.12.2026](https://www.hsl.fi/hsl/avoin-data), GTFS-raitioreitit 11 ja 12, CC BY 4.0.
+- Aineistot on yhdistetty, rajattu, yksinkertaistettu ja muunnettu pelin 3D-maailmaan; liikenne ja rakenteet ovat pelimalleja. Lähteet näkyvät latausruudussa ja ovat aina luettavissa Pelivalikosta tai ison kartan ⓘ-painikkeella. Aluevalinnassa vain lähtö-/kotialue valitaan oletuksena. Muut voi valita käsin tai ne latautuvat matkalla.
 - Three.js (MIT) on kopioitu kansioon `vendor/`.
 
 ## Valmiiksi haettu karttadata (suositus julkaisuun)

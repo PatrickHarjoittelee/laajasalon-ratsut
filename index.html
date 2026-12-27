@@ -22,11 +22,18 @@
   canvas#c { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   .panel { background: var(--panel); border-radius: 14px; backdrop-filter: blur(6px); }
 
-  #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #fff; color: #233446; text-align: center; padding: 18px 24px 44px; }
+  #loading { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 10px; background: #fff; color: #233446; text-align: center; padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); overflow: auto; touch-action: pan-y; }
   #loading .load-media { position: relative; width: min(440px, 100%); }
-  #loading .load-art { display: block; width: 100%; max-height: 47dvh; object-fit: contain; }
+  #loading > * { flex-shrink: 0; }
+  #loading .load-art { display: block; width: 100%; max-height: 34dvh; object-fit: contain; }
   #loading .load-motion { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-  #loading .ver { position: absolute; left: 0; right: 0; bottom: max(14px, env(safe-area-inset-bottom)); font-size: 13px; color: #526371; }
+  #loading .ver { font-size: 12px; color: #526371; }
+  #loading .load-credits { width: min(620px,100%); background: #f0f5f4; border: 1px solid #d7e4e0; border-radius: 12px; padding: 9px 12px; color: #233446; font-size: 14px; line-height: 1.4; }
+  #loading .load-credits b { display:block; margin-bottom:3px; }
+  #loading .load-credits a { color:#145c4d; white-space: normal; }
+  #loading .load-credits .credit-license { font-size: 12px; }
+  #loading .load-credits .ver { display:block; margin-top: 4px; }
+
   #loading h1 { margin: 0; font-size: clamp(24px, 6vw, 34px); line-height: 1.1; }
   #loading .intro { margin: 0 0 4px; color: #435465; }
   #loading .bar { width: min(320px, 70vw); height: 6px; background: #e8edf0; border-radius: 6px; overflow: hidden; }
@@ -36,13 +43,20 @@
   #loading.choosing { touch-action:pan-y; overflow:auto; justify-content:safe center; gap:8px; }
   #loading.choosing > * { flex-shrink:0; }
   #loading.choosing .load-art { max-height:21dvh }
-  #loading.choosing :is(.intro,.bar,.ver) { display:none }
+  #loading.choosing :is(.intro,.bar) { display:none }
+  @media (max-height:430px) {
+    #loading { gap: 5px; padding-block: 8px; }
+    #loading .load-art { max-height: 19dvh; }
+    #loading h1 { font-size: 22px; }
+    #loading .intro { display:none; }
+    #loading .load-credits { padding: 6px 10px; font-size: 13px; }
+  }
   #regions { width:min(400px,100%); text-align:left; }
   #regions label { display:flex; align-items:center; gap:10px; min-height:40px; border-bottom:1px solid #e4eced; font-size:15px; }
   #regions input { width:20px; height:20px; accent-color:#166755; }
   #regions button, #loading .retry { background:#126351; color:white; font:600 16px system-ui; border:none; border-radius:14px; padding:13px; width:100%; margin-top:12px; }
   #regions small { margin-left:auto; color:#526371; }
-  #status { color: #526371; min-height: 1.4em; }
+  #status { color: #233446; min-height: 1.4em; max-width: min(620px,100%); font-weight: 600; }
 
   #hud { position: fixed; left: 12px; top: 12px; width: 210px; padding: 10px 12px; z-index: 5; }
   #hud .name { font-weight: 700; display: flex; justify-content: space-between; margin-bottom: 6px; }
@@ -73,8 +87,11 @@
   #toast.show { opacity: 1; }
 
   .help { position: fixed; left: 12px; bottom: 10px; z-index: 4; padding: 7px 12px; font-size: 12px; color: var(--dim); max-width: min(560px, calc(100vw - 24px)); }
-  .attr { position: fixed; right: 8px; bottom: 6px; z-index: 4; font-size: 11px; color: #fff; text-shadow: 0 1px 3px #000c; }
-  .attr a { color: #fff; }
+  .build-version { position: fixed; right: max(8px,env(safe-area-inset-right)); bottom: max(6px,env(safe-area-inset-bottom)); z-index: 4; font-size: 11px; color: #fff; text-shadow: 0 1px 3px #000c; pointer-events: none; }
+  .source-list { font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+  .source-list h3 { margin: 14px 0 4px; font-size: 16px; }
+  .source-list p { margin: 4px 0 10px; }
+  .source-list a { color: #b6e4d7; }
 
   #modal { position: fixed; inset: 0; z-index: 40; display: none; align-items: center; justify-content: center; background: #0006; padding: 12px; }
   #modal.open { display: flex; }
@@ -210,7 +227,13 @@
   <div class="bar"><i></i></div>
   <form id="regions" hidden></form>
   <div id="status" role="status">Käynnistetään…</div>
-  <div class="ver"></div>
+  <div class="load-credits" aria-label="Kartta-aineistojen lähteet">
+    <b>Kartta-aineistot</b>
+    © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMapin tekijät</a> (ODbL)<br>
+    © <a href="https://kartta.hel.fi/avoindata/" target="_blank" rel="noopener">Helsingin kaupunki</a> · © <a href="https://www.hsl.fi/hsl/avoin-data" target="_blank" rel="noopener">HSL 24.12.2026</a><br>
+    <span class="credit-license"><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> · aineistot muokattu peliin</span>
+    <span class="ver"></span>
+  </div>
 </div>
 
 <div id="hud" class="panel" hidden>
@@ -234,7 +257,7 @@
 <div class="help panel" id="help" hidden>
   <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ratsasta · <kbd>Shift</kbd> vauhti (kävely, ravi, laukka, kiitolaukka) · <kbd>Väli</kbd> hyppy · <kbd>R</kbd> alas / ylös / taluta / irrota / kutsu hevonen · <kbd>E</kbd> nouda/toimita/asioi · <kbd>Q</kbd> tehtäväkirja · <kbd>H</kbd> koti · <kbd>T</kbd> valikko · <kbd>F</kbd> kaverit · <kbd>C</kbd> pikaviesti · <kbd>M</kbd> iso kartta · <kbd>L</kbd> valo · hiirellä kamera · rulla tai <kbd>+</kbd><kbd>−</kbd> zoom
 </div>
-<div class="attr"><span class="ver"></span> · Kartta © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMapin tekijät</a> · Puut, talot, pinnat, aidat ja korkeudet © <a href="https://hri.fi/data/fi/dataset/helsingin-kaupungin-puurekisteri" target="_blank" rel="noopener">Helsingin kaupunki</a> · Raitioreitit © <a href="https://www.hsl.fi/hsl/avoin-data" target="_blank" rel="noopener">HSL 24.12.2026</a> (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>)</div>
+<div class="build-version ver" aria-label="Pelin versio"></div>
 
 <div id="mountMenu" class="panel" hidden>
   <button id="mmUp"><kbd>1</kbd><i class="ic" style="--i:5"></i>Ylös</button>
@@ -252,11 +275,23 @@
 
 <div id="bigmap" hidden>
   <canvas id="bigCanvas"></canvas>
-  <div class="tools"><button id="bmClose" title="Sulje">✕</button><button id="bmPlus">+</button><button id="bmMinus">−</button><button id="bmMe" title="Minä">📍</button></div>
+  <div class="tools"><button id="bmClose" title="Sulje">✕</button><button id="bmPlus">+</button><button id="bmMinus">−</button><button id="bmMe" title="Minä">📍</button><button type="button" id="bmSources" title="Karttalähteet ja lisenssit" aria-label="Karttalähteet ja lisenssit">ⓘ</button></div>
   <div class="legend panel"><b>Kartta</b> · vedä siirtääksesi · nipistä tai rulla zoomaa · napauta paikkaa pikamatkaa varten<br>🐴 tallit · 🍦 kioskit ja kaupat · 🏫 koulut · ⛪ kirkot · 🛍️ kauppakeskus · 🏖️ rannat · ⛵ venesatamat</div>
 </div>
 
 <div id="modal"><div id="card" class="panel"></div></div>
+<template id="sourceDetails">
+  <div class="source-list">
+    <h3>© OpenStreetMapin tekijät</h3>
+    <p>Karttadata: tiet ja polut, rakennusten ääriviivat, maankäyttö, vesialueet, sillat, satamat, laiturit, pysäköinti ja maamerkit. <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap – ODbL-lisenssi ja tekijät</a>.</p>
+    <h3>© Helsingin kaupunki</h3>
+    <p><a href="https://kartta.hel.fi/avoindata/" target="_blank" rel="noopener">Avoimet paikkatiedot</a> (WFS/WCS): Liikenneväylät, rakennusrekisteri, yleisten alueiden rekisteri (YLRE: pinnat, viheralueet, aidat ja kaiteet), puurekisteri, maa- ja merialueet (Maavesi, kantakartta), Korkeusmalli 2021 (1 m). <a href="https://palvelukartta.hel.fi/" target="_blank" rel="noopener">Palvelukartta</a>: palvelupaikkojen nimet ja sijainnit. <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>.</p>
+    <h3>© HSL 24.12.2026</h3>
+    <p><a href="https://www.hsl.fi/hsl/avoin-data" target="_blank" rel="noopener">HSL:n avoin GTFS-aineisto</a>, raitiolinjojen 11 ja 12 reitit. <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Raitioliikenne on pelin simulaatio, ei reaaliaikainen aikataulu.</p>
+    <p>Aineistot on yhdistetty, rajattu, yksinkertaistettu ja muokattu pelin 3D-maailmaan. Rakennukset, sillat ja liikenne ovat pelillisiä malleja. Peli ei ole virallinen kartta tai navigointiohje. Aineistojen käyttö ei tarkoita tarjoajien hyväksyntää tai suositusta.</p>
+    <p><a href="https://github.com/PatrickHarjoittelee/laajasalon-ratsut#lähteet-ja-lisenssit" target="_blank" rel="noopener">Tarkemmat aineisto- ja lisenssitiedot</a>.</p>
+  </div>
+</template>
 
 <script type="module" src="./js/loading-motion.js"></script>
 <script type="module" src="./js/main.js"></script>
