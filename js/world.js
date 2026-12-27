@@ -1,5 +1,5 @@
 import { paintTrailGolf, buildTrailGolf } from './trail-golf.js';
-import { markTrailRoads, TRAIL_WOODS } from './forest-trails.mjs';
+import { markTrailRoads, TRAIL_WOODS, GOLF_ROCK, golfRockHeight } from './forest-trails.mjs';
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
 import { createColliders } from './collision.mjs';
 import { foundationProfile, foundationDatum } from './building-foundations.mjs';
@@ -316,7 +316,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const greens = data.green.filter((g) => KIND_COLOR[g.kind]).sort((a, b) => (KIND_LAYER[a.kind] ?? 2) - (KIND_LAYER[b.kind] ?? 2));
   for (const g of greens) tpoly(g.pts, KIND_COLOR[g.kind]);
   data.wood.forEach((w) => tpoly(w, '#6aa561'));
-  if(!data.demo){paintTrailGolf(tpoly);TRAIL_WOODS.forEach(w=>tpoly(w.poly,'#6aa561'));}
+  if(!data.demo){TRAIL_WOODS.filter(w=>w.paint!==false).forEach(w=>tpoly(w.poly,'#6aa561'));paintTrailGolf(tpoly);}
   data.water.forEach((w) => tpoly(w, '#3f86b0'));
   // Kaupungin kentät, aukiot ja pysäköintialueet: oikea pinta (nurmi, hiekka, kivituhka, asfaltti)
   const fields = data.built ? decodeLegacyGrid(data.built.surfaces.field) : null;
@@ -360,6 +360,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const ax = Math.max(0, Math.min(1, fx - i)), ay = Math.max(0, Math.min(1, fy - j)), k = j * E.w + i, v = E.vals;
     return ((v[k] * (1 - ax) + v[k + 1] * ax) * (1 - ay) + (v[k + E.w] * (1 - ax) + v[k + E.w + 1] * ax) * ay) * E.unit;
   };
+  const rockBase = E && !data.demo ? eAt(...GOLF_ROCK.centre) : 0;
   const T = 12.5;
   const NX = Math.ceil((tw * TS) / T) + 1, NZ = Math.ceil((th * TS) / T) + 1;
   const TH = new Float32Array(NX * NZ);     // pelin maanpinta (>= 0.05)
@@ -367,7 +368,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   for (let j = 0; j < NZ; j++) {
     for (let i = 0; i < NX; i++) {
       const x = W.minX + i * T, n = W.minN + j * T;
-      const g = E ? Math.max(0.05, eAt(x, n)) : 0.05;
+      const raw = E ? Math.max(0.05, eAt(x, n)) : 0.05;
+      const g = E && !data.demo ? golfRockHeight(x,n,raw,rockBase) : raw;
       TH[j * NX + i] = g;
       if (!isWaterPx(x, n)) { meshY[j * NX + i] = g; continue; }
       meshY[j * NX + i] = -0.6;

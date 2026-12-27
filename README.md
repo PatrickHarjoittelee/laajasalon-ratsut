@@ -268,5 +268,8 @@ ulkoilureittejä 15 portin kautta. Näiden paikallisten kisojen ajat ja palkinno
 tallentuvat pelitallennukseen; kahden alkuperäisen pitkän maastoradan
 verkkotulostaulut pysyvät käytössä. Aittasaaren puusilta säilyy puupintaisena.
 Havumetsän tiheys, puulajit sekä golfkentän pelilliset väylät ja liput ovat
-maisemallisia arvioita, eivät mitattuja puu- tai golfkenttätietoja.
+maisemallisia arvioita, eivät mitattuja puu- tai golfkenttätietoja. Golfkentän
+reunoilla ja metsäsaarekkeissa on kuusikkoa ja keskellä pelillinen kallionousu.
+Pururatakisoissa kiitolaukka on käytettävissä rodun huippunopeudella;
+tavoiteajat säilyvät ennallaan. Vauhdin voi myös pudottaa mutkassa.
 Karttalinjaukset: © OpenStreetMap contributors (ODbL).
