@@ -3,7 +3,8 @@ import { registerHooks } from 'node:module';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fenceStyle, fenceSegments, makeFenceIndex } from '../js/map-fences.mjs';
-import { DOG_PARKS, alepaSpots } from '../js/local-landmarks.mjs';
+import { DOG_PARKS } from '../js/local-landmarks.mjs';
+import { GROCERY_SITES } from '../js/grocery-sites.mjs';
 registerHooks({resolve(specifier, context, next) {
   if(specifier==='three') return next(new URL('../vendor/three.module.js',import.meta.url).href,context);
   if(specifier.startsWith('three/addons/')) return next(new URL('../vendor/'+specifier.slice(6),import.meta.url).href,context);
@@ -55,7 +56,7 @@ test('real-world fencing collides at actual low fence, riding jump may pass',()=
  const x=(f.a[0]+f.b[0])/2,n=(f.a[1]+f.b[1])/2;
  assert.equal(w.rideable(x,n,.9),false);assert.equal(w.rideable(x,n,.9,{y:1.2,speed:12}),true);
  for(const p of DOG_PARKS) assert.ok(w.findFree(p.x,p.n,24,2.5),p.name+' has a reachable marker');
- for(const p of alepaSpots(data)) assert.ok(w.findFree(p.x,p.n,28,2.5),p.name+' has a reachable shop sign');
+ for(const p of GROCERY_SITES) if(p.stop && Math.hypot(p.x,p.n)<3200) assert.ok(w.walkable(...p.stop,1.2),p.name+' has a reachable shop door');
  const trams=createTrams(scene,w,true);
  assert.equal(trams.vehicles.length,4);assert.ok(scene.getObjectByName('Raitiokiskot'));
  const v=trams.vehicles[0], pos=sampleTrack(v.track,v.d);trams.update(0,pos);
