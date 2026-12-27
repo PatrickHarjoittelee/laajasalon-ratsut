@@ -25,9 +25,11 @@ import { createHorse, createWalker, GAIT_NAME, BREEDS, FACE_NAMES, SOCK_NAMES, B
 import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } from './rider.mjs';
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
-import { alepaSpots, isAlepa } from './local-landmarks.mjs';
+import { CHAINS, chainOf, drawPlaque, markerWidth } from './groceries.mjs';
+import { GROCERY_SITES } from './grocery-sites.mjs';
+import { placeStorefront, placeMallSigns } from './storefronts.js';
 import { planWestServices, parkCareLocations, parkCareSpot } from './west-services.mjs';
-import { makeAlepaSign, makeParkCareStop, makeServiceSign } from './landmark-models.js';
+import { makeParkCareStop, makeServiceSign } from './landmark-models.js';
 import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
 import { stepLimit, trackedGroundPose, ridingSupport } from './hoof-ground.mjs';
@@ -394,6 +396,7 @@ function addPoi(type, name, x, n, group, extra = {}) {
 }
 function facing(x, n, tx, tn) { return Math.atan2(tx - x, -(tn - n)); }
 
+let groceries = [];                                       // kaikki ruokakaupat, myös kauppakeskuksissa olevat
 function placePois() {
   const spots = (arr, min) => {
     const out = [];
@@ -425,7 +428,7 @@ function placePois() {
 
   // Kioskit, kaupat ja pizzeriat (oikeat OSM-paikat ensin)
   const prio = ['kiosk', 'pizza', 'ice_cream', 'convenience', 'fast_food', 'cafe', 'supermarket', 'restaurant'];
-  const sorted = [...data.kiosks].filter(k => data.demo || !isAlepa(k)).sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
+  const sorted = [...data.kiosks].filter(k => data.demo || !chainOf(k.name)).sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
   const osmKiosks = spots(sorted.map((s) => ({ ...s, name: s.name || (FOOD[s.kind] || FOOD.kiosk)[1], tag: 'kiosk' })), 60).slice(0, 12);
   const kiosks = [...osmKiosks];
   for (const [name, la, lo] of [['Rantakioski', 60.1745, 25.0525], ['Puistokioski', 60.1655, 25.0565], ['Satamakioski', 60.1615, 25.0425]]) {
@@ -438,14 +441,18 @@ function placePois() {
     addPoi('kiosk', k.name, k.x, k.n, makeKiosk(color), { r: 11, emoji, key: k.key });
   }
 
-  // Actual stores get their own signs, rather than a generic kiosk model.
-  for (const k of alepaSpots(data)) {
-    const f = world.findFree(k.x, k.n, 28, 2.5);
-    if (!f) continue;
-    addPoi('kiosk', k.name, f.x, f.n, makeAlepaSign(), {
-      r: 11, emoji: '🛒', color: '#ffd72a', cat: 'alepa',
-      key: `kiosk|${k.sourceName}|${Math.round(k.x / 25)},${Math.round(k.n / 25)}`,
-    });
+  // Ruokakaupat: julkisivu oikeaan seinään, ovi kadulle. Kauppakeskusten kaupoista tulee kyltit pääoven päälle.
+  groceries = [];
+  if (!data.demo) {
+    for (const s of GROCERY_SITES) {
+      const chain = CHAINS[chainOf(s.name)], mall = s.mall && world.malls.find((m) => m.id === s.mall);
+      if (s.mall) { if (mall) groceries.push({ ...s, chain, mall, goto: mall.hitchValid ? mall.hitch : mall.entry }); continue; }
+      const [x, n] = s.stop, front = placeStorefront(scene, world, s);
+      const poi = addPoi('kiosk', s.name, x, n, new THREE.Group(), { r: 9, emoji: '🛒', color: chain.back, cat: 'grocery', key: s.key });
+      poi.label.position.y = front.position.y + 5;
+      Object.assign(poi, { chain, front, door: s.door }); groceries.push(poi);
+    }
+    for (const mall of world.malls) { const names = groceries.filter((g) => g.mall === mall).map((g) => g.name); if (names.length) placeMallSigns(scene, mall, names); }
   }
   // Park labels use real location points; enclosure geometry is rendered by the city fence layer.
   const parks = parkCareLocations(data);
@@ -513,18 +520,14 @@ function placePois() {
   // The western map has its own uncapped, sparse selection of actual service
   // locations; legacy kiosk slots, quest anchors and saved keys remain unchanged.
   for (const p of planWestServices(data, world, pois)) {
+    if (chainOf(p.name)) continue;                       // ruokakaupoilla on jo oma julkisivu
     if (p.type === 'stable') {
       const model = makeStable({wall:'#9f5240', roof:'#43555a'}); model.scale.setScalar(.72);
       addPoi('stable', p.name, p.x, p.n, model, { r: 14, key:p.key, cat:'game_stable' });
       continue;
     }
     const [emoji,,color] = FOOD[p.kind] || FOOD.kiosk;
-    const alepa=isAlepa(p);
-    const model = alepa ? makeAlepaSign() : makeServiceSign(color);
-    if(alepa) model.scale.setScalar(.66);
-    addPoi('kiosk', p.name, p.x, p.n, model, {
-      r: 11, emoji, color:alepa?'#ffd72a':color, cat:alepa?'alepa':'west_service', key:p.key,
-    });
+    addPoi('kiosk', p.name, p.x, p.n, makeServiceSign(color), { r: 11, emoji, color, cat: 'west_service', key: p.key });
   }
   if (data.demo) toast('Demoalue: oikeaa karttaa ei saatu ladattua');
 }
@@ -895,10 +898,12 @@ function homeAction() {
   if (door === 'in') return { label: own ? 'Mene kotiin sisälle' : 'Mene kaverin luo kylään', run: () => useHomeDoor('in') };
   if (!door || !foot) return null;
   if (foot.cooking) return { label: `Kokataan: ${DISHES[kitchen.dish].name} ${DISHES[kitchen.dish].emoji}`, busy: true };
-  if (foot.seat?.eat > 0) return { label: 'Syödään…', busy: true };
+  if (foot.seat?.eat > 0 && !homeworkDue()) return { label: 'Syödään…', busy: true };
+  if (foot.seat?.desk) return { label: 'Jatka läksyjä / nouse pöydästä', run: homeworkMenu };
   if (foot.seat) return { label: 'Nouse ylös', run: standUp };
-  const at = here.spotAt(player.x, player.n, own && kitchen && kitchen.left <= 0), spot = own || at?.kind === 'sofa' ? at : null;
+  const at = here.spotAt(player.x, player.n, own), served = kitchen && kitchen.left <= 0, spot = own || at?.kind === 'sofa' ? at : null;
   if (spot?.kind === 'stove') return { label: 'Laita ruokaa', run: () => cookMenu(spot) };
+  if (spot?.kind === 'table' && (homeworkDue() || !served)) return { label: '📚 Istu pöytään tekemään läksyjä', run: () => { sitDown(spot); foot.seat.desk = true; homeworkMenu(); } };
   if (spot?.kind === 'table') return { label: `Istu syömään ${DISHES[kitchen.dish].emoji}`, run: () => {if(homeworkGuard())sitDown(spot,EAT_TIME);} };
   if (spot?.kind === 'sofa') return { label: 'Istu sohvalle', run: () => { sitDown(spot); toast('Televisiossa on heppaohjelma 📺 Hevonen lepää pihalla.'); } };
   return { label: 'Mene ulos', run: () => useHomeDoor('out') };
@@ -1081,7 +1086,7 @@ function hangoutMenu(poi) {
   openMenu(() => {
     const real = [...remote.values()].filter((r) => Math.hypot(r.x - poi.x, r.n - poi.n) < 40).map((r) => r.name);
     const sub = [
-      isCare ? 'Pelin hoitopaikka aidan ulkopuolella' : isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
+      isCare ? 'Pelin hoitopaikka aidan ulkopuolella' : poi.chain ? 'Ruokakauppa' : isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
       friends.length ? `Paikalla: ${friends.map((f) => f.name).join(', ')}` : null,
       real.length ? `Oikeat kaverit täällä: ${real.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
@@ -1618,7 +1623,7 @@ function tickHomework(){
   if(advanceHomework(S.homework,now))save();
   const due=homeworkDue();lastHomeworkDue=due;
   if(due&&(!before||day!==S.homework.day)){
-    if(courses?.active)courses.cancel('Läksyt aktivoituivat. Käy koulussa ja aloita kisa uudelleen.');
+    if(courses?.active)courses.cancel('Läksyt aktivoituivat. Tee ne kotona tai koulussa ja aloita kisa uudelleen.');
     if(menuBuild&&!homeworkView&&started)closeMenu();
     toast('📚 Läksyt odottavat! Tee yksi aine, niin muut toiminnot avautuvat.');
   }
@@ -1633,7 +1638,7 @@ function homeworkGuard(){
   if(advanceHomework(S.homework))save();
   if(!homeworkDue())return true;
   if(courses?.active)courses.cancel('Läksyt aktivoituivat.');
-  toast('🔒 Tee läksyt koulussa ensin. Avaa pelivalikon Läksyt.');
+  toast('🔒 Tee läksyt ensin kotona tai koulussa. Avaa pelivalikon Läksyt.');
   return false;
 }
 function schoolContext(){
@@ -1677,10 +1682,28 @@ function travelToSchool(school){
   toast('🏫 '+school.name+' · kiinnitä hevonen ja mene luokkaan.');
   return true;
 }
+// Läksypaikka: koulun pulpetti tai oman kodin ruokapöytä
+function homeworkDesk(){
+  const seat=foot?.seat;
+  if(seat?.school&&world.schoolAt?.(player.x,player.n))return 'school';
+  return seat?.desk&&homestead?.inHouse(player.x,player.n)?'home':null;
+}
+function travelHomeToStudy(){
+  if(advanceHomework(S.homework))save();
+  if(loadingArea||!S.home||!homestead)return false;
+  if(!homeworkDue())return teleport(S.home.x,S.home.n,'Koti');
+  const area=missing(S.home.x,S.home.n);
+  if(area){void loadArea(area,travelHomeToStudy);return false;}
+  const front=homestead.houseFront;
+  courses?.cancel();roofRide=null;
+  mountUp();Object.assign(player,front,world.findFree(front.x,front.n,40,1.2)||{},{v:0,y:0,vy:0,swim:false,sink:0});
+  cameraJump=true;camOffYaw=0;closeMenu();closeBigMap();save();
+  toast('🏠 Kotona! Mene ovesta sisään ja istu ruokapöytään.');
+  return true;
+}
 function homeworkMenu(){
   if(advanceHomework(S.homework))save();
-  const seat=foot?.seat;
-  const school=seat?.school&&world.schoolAt?.(player.x,player.n);
+  const desk=homeworkDesk(),atHome=!!homestead?.inHouse(player.x,player.n);
   const schools=(world.schools||[]).filter(s=>s.hitchValid).sort((a,b)=>Math.hypot(a.hitch.x-player.x,a.hitch.n-player.n)-Math.hypot(b.hitch.x-player.x,b.hitch.n-player.n));
   openMenu(()=>({
     title: '📚 Päivän läksyt · 3. luokka',
@@ -1688,15 +1711,15 @@ function homeworkMenu(){
     items:[
       ...SUBJECTS.filter(sub=>dailySubjects(S.homework).includes(sub.id)).map(sub=>{
         const progress=S.homework.subjects[sub.id]?.index||0;
-        return {label:sub.label+' · '+progress+'/20',note:progress===20?'✓ Tehty tänään':school?'Oikein +2 €, väärin −1 €':'Valitse pulpetti koulun luokassa',disabled:!school||progress===20,run:()=>homeworkQuiz(sub.id)};
+        return {label:sub.label+' · '+progress+'/20',note:progress===20?'✓ Tehty tänään':desk?'Oikein +2 €, väärin −1 €':'Istu kotona ruokapöytään tai koulussa pulpettiin',disabled:!desk||progress===20,run:()=>homeworkQuiz(sub.id)};
       }),
-      ...(school?[{label:'Nouse pulpetista',run:()=>{standUp();closeMenu();}}]:schools.map(s=>({label:'🏫 '+s.name,note:homeworkDue()?'Ilmainen koulumatka':'Pikamatka 3 €',run:()=>travelToSchool(s)}))),
+      ...(desk?[{label:desk==='home'?'Nouse pöydästä':'Nouse pulpetista',run:()=>{standUp();closeMenu();}}]:[...(S.home&&!atHome?[{label:'🏠 Koti',note:homeworkDue()?'Ilmainen kotimatka':'Pikamatka 3 €',run:()=>travelHomeToStudy()}]:[]),...schools.map(s=>({label:'🏫 '+s.name,note:homeworkDue()?'Ilmainen koulumatka':'Pikamatka 3 €',run:()=>travelToSchool(s)}))]),
       {label:'Sulje',run:closeMenu},
     ]
   }),{homework:true});
 }
 function homeworkQuiz(id,feedback=null){
-  if(!foot?.seat?.school||!world.schoolAt?.(player.x,player.n))return homeworkMenu();
+  if(!homeworkDesk())return homeworkMenu();
   const sub=SUBJECTS.find(s=>s.id===id);
   if(!sub)return homeworkMenu();
   const attempt=beginHomework(S.homework,id,drawHomework);save();
@@ -1761,7 +1784,7 @@ function interact() {
   if(world.schoolAt?.(player.x,player.n))return toast('Valitse vapaa pulpetti ja paina toimintopainiketta.');
   if(homeworkDue()){
     const mall=mallContext();if(['tie','untie','guide'].includes(mall?.action?.type))return mallAction()?.run();
-    const door=homeDoor();if(door==='in'||door==='out')return useHomeDoor(door);
+    const home=homeAction();if(home)return home.run?.();
     return homeworkMenu();
   }
   const zoo = zooGateAction(); if (zoo) return zoo.run();
@@ -1806,14 +1829,15 @@ function teleport(x, n, label, exact = false, cost = TRAVEL_COST) {
   S.coins -= cost;
   if (courses?.active) courses.cancel('Aikakisa keskeytettiin pikamatkan vuoksi');
   mountUp();   // hevonen tulee mukaan
-  // Kotona perille tullaan oven eteen, kasvot taloon päin
+  // Kotona perille tullaan oven eteen, kasvot taloon päin; kaupalla ovi on edessä
+  const store = exact && groceries.find((g) => g.door && g.x === x && g.n === n);
   const front = !homestead ? null : x === S.home.x && n === S.home.n ? homestead.houseFront : x === S.home.sx && n === S.home.sn ? homestead.barnFront : null;
   const f = exact ? { x, n } : front ? world.findFree(front.x, front.n, 40, 1.2) || front : world.findFree(x + 12, n + 6, 40, 1.5) || { x, n };
   const destination = zooVisit?.travelDestination(f, S) || f;
   const gateRedirect = destination !== f;
   roofRide=null; player.y=player.vy=0;
   player.x = destination.x; player.n = destination.n; player.v = 0;
-  player.h = gateRedirect ? 0 : facing(f.x, f.n, x, n) + (front ? 0 : Math.PI);
+  player.h = gateRedirect ? 0 : store ? facing(x, n, ...store.door) : facing(f.x, f.n, x, n) + (front ? 0 : Math.PI);
   camOffYaw = 0;
   closeMenu();
   toast('Perillä: ' + (gateRedirect ? 'Korkeasaaren portti' : label) + (cost ? ` · −${cost} 🪙` : ''));
@@ -2478,7 +2502,7 @@ function openMainMenu() {
     title: 'Pelivalikko',
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
-      { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Käy koulussa ennen muita tehtäviä':'3. luokka · päivän kolme ainetta',run:homeworkMenu },
+      { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Tee läksyt kotona tai koulussa ennen muita tehtäviä':'3. luokka · päivän kolme ainetta',run:homeworkMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       ...accountItems(),
@@ -2878,7 +2902,8 @@ function updatePois(dt) {
   let best = 1e9;const due=homeworkDue();
   for (const p of pois) {
     const d = Math.hypot(p.x - player.x, p.n - player.n);
-    p.label.visible = d < (p.type === 'landmark' ? 420 : 260);
+    p.label.visible = (!p.chain || d > 35) && d < (p.chain ? 160 : p.type === 'landmark' ? 420 : 260);
+    if (p.front) p.front.visible = d < 500;
     if (p.shop && p.label.visible) {
       const inside = world.mallAt(player.x,player.n);
       const depth = labelDelta.copy(p.label.position).sub(camera.position).dot(camera.getWorldDirection(labelForward));
@@ -2897,7 +2922,7 @@ function updatePois(dt) {
   const school=schoolAction();
   const task = questInteraction(), home = !due&&(zooGateAction() || animals?.action(player) || homeAction()), mall=mallAction();
   if(school&&!menuBuild){el.textContent=(isTouch?'Toimintopainike · ':'E · ')+school.label;el.style.display='block';}
-  else if(due&&!menuBuild){el.textContent=homeDoor()==='in'?'E · Mene kotiin sisälle':foot&&homeDoor()==='out'?'E · Mene ulos':mall&&['tie','untie','guide'].includes(mallContext()?.action?.type)?'E · '+mall.label:'📚 Läksyt tekemättä · avaa Läksyt pelivalikosta';el.style.display='block';}
+  else if(due&&!menuBuild){const at=homeAction();el.textContent=at?'E · '+at.label:mall&&['tie','untie','guide'].includes(mallContext()?.action?.type)?'E · '+mall.label:'📚 Läksyt tekemättä · avaa Läksyt pelivalikosta';el.style.display='block';}
   else if (home && !menuBuild) {
     el.innerHTML = (home.busy ? '' : '<kbd>E</kbd> ') + home.label;
     el.style.display = 'block';
@@ -2912,7 +2937,7 @@ function updatePois(dt) {
     el.textContent = 'Myymälät keskikäytävän varrella';
     el.style.display = 'block';
   } else if (nearest && !menuBuild) {
-    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (nearest.mallId ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
+    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (nearest.mallId ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.chain ? 'osta evästä ja tapaa kaverit' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
@@ -3034,8 +3059,14 @@ function drawBig() {
     if (forceLabel || showAll) wantLabel(p.name, sx, sy, p.type === 'kiosk' ? 4 : p.type === 'landmark' ? 3 : 2, 13);
   };
   // Kioskit ensin (alle), sitten tallit ja maamerkit päälle
-  for (const p of pois) if (p.type === 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, p.cat === 'alepa'); }
+  for (const p of pois) if (p.type === 'kiosk' && !p.chain) { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y); }
   for (const p of pois) if (p.type !== 'kiosk') { const [x, y] = toScr(p.x, p.n); drawMarker(p, x, y, true); }
+  for (const g of groceries) {
+    const [x, y] = toScr(g.x, g.n), h = showAll ? 20 : 12, w = markerWidth(g.chain, h);
+    if (x < -40 || y < -40 || x > W + 40 || y > H + 40) continue;
+    drawPlaque(c, g.chain, x, y, w, h, g.chain.short);
+    if (showAll) { markRects.push([x - w / 2, y - h / 2, x + w / 2, y + h / 2]); wantLabel(g.name, x, y, 4, h / 2); }
+  }
   // Rakennus- ja eläintarhanimet ovat karttatekstejä, eivät pikamatkakohteita.
   for (const item of westLandmarkLabels(data)) {
     if(pois.some(p=>p.mallId&&p.name===item.name))continue;
@@ -3132,14 +3163,15 @@ function bigTap(sx, sy) {
   // Kaikki napautuskohdan lähellä olevat kohteet (sormi on isompi kuin merkki); useampi → valintalista
   const hits = [];
   for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
+  for (const p of groceries) if (p.mall) { const [x, y] = toScr(p.x, p.n), d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
   if (!hits.length) return;
   hits.sort((u, v) => u.d - v.d);
-  const subOf = (q) => q.schoolId ? 'Koulu · läksyt' : q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
+  const subOf = (q) => q.chain ? (q.mall ? 'Ruokakauppa · ' + q.mall.name : 'Ruokakauppa') : q.schoolId ? 'Koulu · läksyt' : q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
   const open = (best) => openMenu(() => ({
-    title: `${best.emoji || ''} ${best.name}`,
+    title: `${best.emoji || (best.chain ? '🛒' : '')} ${best.name}`,
     sub: subOf(best)+(missing(best.x,best.n)?' · Alue ladataan ennen matkaa':''),
     items: [
-      { label: '🧭 Pikamatka tänne', cost: best.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => { if (teleport(best.x, best.n, best.name, best.shop || !!best.schoolId || best.type === 'zoo-gate')) closeBigMap(); } },
+      { label: '🧭 Pikamatka tänne', cost: best.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => { const to = best.goto || best; if (teleport(to.x, to.n, best.name, best.shop || !!best.chain || !!best.schoolId || best.type === 'zoo-gate')) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
@@ -3149,7 +3181,7 @@ function bigTap(sx, sy) {
     title: 'Mikä kohde?',
     sub: 'Napautuskohdan lähellä on useita kohteita',
     items: [
-      ...list.map(({ p }) => ({ label: `${p.emoji || '📍'} ${p.name}`, run: () => open(p) })),
+      ...list.map(({ p }) => ({ label: `${p.emoji || (p.chain ? '🛒' : '📍')} ${p.name}`, run: () => open(p) })),
       { label: '🔍 Lähennä tähän', run: () => { closeMenu(); const [px, py] = [sx, sy]; const wx = (px - innerWidth / 2) / big.s + big.vx, wn = big.vn - (py - innerHeight / 2) / big.s; big.vx = wx; big.vn = wn; bigZoom(3); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],

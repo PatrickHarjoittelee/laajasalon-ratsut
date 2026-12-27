@@ -65,7 +65,8 @@ Kosketuslaitteella: ruudun joystick, Laukka-, E- ja valikkopainikkeet.
 
 Ohjaus on vaimennettu (`js/steering.mjs`): kääntyminen kiihtyy ja hidastuu pehmeästi, ja eteen työnnetty joystick kulkee suoraan, vaikka peukalo olisi noin 15° vinossa.
 
-- **Maamerkit:** kuusi kaupungin palvelukartan koira-aitausta, Alepa Jollas, Kruunuvuorenranta ja Herttoniemi sekä koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
+- **Maamerkit:** kuusi kaupungin palvelukartan koira-aitausta, koulut, kirkot, kauppakeskus, uimarannat, venesatamat, kirjasto sekä oikeat kioskit, kaupat ja pizzeriat haetaan OpenStreetMapista. Majakat näkyvät kauas, ja uuden paikan löytäminen antaa kolikoita.
+- **Ruokakaupat:** kaikki kartta-alueen Alepat, S-marketit, Prisma, K-Marketit, K-Supermarketit ja Lidlit ovat OpenStreetMapin mukaisilla paikoillaan (`js/grocery-sites.mjs`, 27.12.2026). Lasiovi, portti ja kyltti ovat oikean rakennuksen kadunpuoleisessa seinässä; kauppakeskusten kaupoilla kyltit ovat pääoven päällä. Kyltit ja karttamerkit on piirretty peliin ketjujen väreillä, eivätkä ketjut liity peliin. Päivitys: `node tools/groceries.mjs osm.json`.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
 - **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim). Ovesta pääsee sisään E:llä: keittiö, ruokapöytä sekä sohva ja televisio. Hevonen odottaa pihalla. E:llä voi myös laittaa hellalla ruokaa, syödä sen pöydässä ja istua sohvalle katsomaan televisiota.
@@ -232,7 +233,7 @@ Saaren edustan lisäksi autoja ja busseja kulkee leveillä tieosuuksilla, joiden
 
 Koulujen pelillinen yhteinen luokkahuone käyttää olemassa olevia
 karttarakennuksia (sisätilat, pulpetit ja hevosparkit ovat kuvitteellisia).
-Kävele luokkaan, valitse pulpetti ja istu toimintopainikkeella. Ensimmäinen
+Kävele luokkaan, valitse pulpetti ja istu toimintopainikkeella. Läksyt voi tehdä myös omassa kodissa istumalla ruokapöytään. Ensimmäinen
 versio on 3. luokan harjoittelutasolla: matematiikka, maantieto, biologia ja englanti.
 Neljästä aineesta kolme on tarjolla joka päivä uusin kysymyksin, ja poisjäävä aine vaihtuu päivittäin.
 Kunkin aineen 20 kysymystä arvotaan suuremmasta pankista, kolme vaihtoehtoa
@@ -243,7 +244,7 @@ Ensimmäinen aine on tehtävä, kun päivän pelaaminen alkaa. Kun velvoite on
 täytetty, seuraava tasatunti Suomen ajassa avaa seuraavan velvoitteen;
 tekemättömät tunnit eivät kasaannu. Kaikki kolme voi tehdä heti. Kun
 läksyvelvoite on auki, muut tehtävät, ostaminen ja hevosen hoitaminen
-lukitaan; koulumatka on tällöin ilmainen myös hevosen energian ollessa nollassa.
+lukitaan; koulumatka ja kotimatka ovat tällöin ilmaisia myös hevosen energian ollessa nollassa.
 Päivän kolme suoritusta säilytetään selaimen pelitallennuksessa ja
 nollataan seuraavana Suomen kalenteripäivänä, ei sivun päivityksessä.
 Läksyt eivät kerää oikeaa ikää tai luokkatietoja, eikä kaveripalvelu

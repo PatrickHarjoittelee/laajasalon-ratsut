@@ -365,28 +365,4 @@ export const DOG_PARKS = Object.freeze(
 }
 ]);
 
-// Existing OSM shop positions from data/laajasalo.json, names verified at S-kaupat
-// (Jollaksentie 33, Henrik Borgströmin tie 2, Hiihtomäentie 14).
-export const ALEPA = Object.freeze([
-  { name: 'Alepa Herttoniemi', x: -1197.8, n: 2817.3 },
-  { name: 'Alepa Kruunuvuorenranta', x: -754.3, n: 584.8 },
-  { name: 'Alepa Jollas', x: 577.7, n: -579.7 },
-]);
-
-// Keep all real Alepa POIs, even when the ordinary 12-kiosk selection fills up.
-// OSM cache/live positions take precedence within 80m of a known store.
-export const isAlepa = (item) => /\balepa\b/i.test(item?.name || '');
-export function alepaSpots(data) {
-  if (data.demo) return [];
-  const input = (data.kiosks || []).filter(isAlepa);
-  const picked = new Set(), found = [];
-  for (const known of ALEPA) {
-    const near = input.filter((p) => Math.hypot(p.x-known.x,p.n-known.n) < 80);
-    near.forEach(p => picked.add(p));
-    const match = near.sort((a,b) => Math.hypot(a.x-known.x,a.n-known.n)-Math.hypot(b.x-known.x,b.n-known.n))[0];
-    found.push({ ...known, x:match?.x ?? known.x,n:match?.n ?? known.n, kind:'convenience', sourceName:match?.name || 'Alepa' });
-  }
-  for(const p of input) if(!picked.has(p) && !found.some(f => Math.hypot(p.x-f.x,p.n-f.n)<60)) found.push({...p,sourceName:p.name});
-  return found;
-}
 export function dogParkSpots(data) { return data.demo ? [] : DOG_PARKS; }

@@ -12,7 +12,7 @@ export const MALL_SITES=Object.freeze([
  {id:'redi',name:'REDI',partIds:[-872803],height:13.5,
   entry:[-3902.06,1941.98],entranceNode:5936529665,sourceWays:[574607670,574607671,1449865954],
   excludeIds:[-876802,-876083,-878119,-882094,-882095,-882093,-879858,-794099],
-  shopNames:{rider:'Ratsastustarvikkeet',pets:'Lemmikkikauppa',kmarket:'K-Supermarket',smarket:'Ruokatori'}},
+  shopNames:{rider:'Ratsastustarvikkeet',pets:'Lemmikkikauppa',kmarket:'K-Supermarket',smarket:'S-market'}},
  {id:'kulosaari-mall',name:'Kulosaaren ostoskeskus',partIds:[-744072],height:4.0,
   entry:[-2405.36,1865.75],entranceNode:7437121149,sourceWays:[123495741,829459889],
   shopNames:{rider:'Ratsastustarvikkeet',pets:'Lemmikkikauppa',kmarket:'Alepa',smarket:'Herkkupuoti'}},
