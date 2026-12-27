@@ -115,7 +115,7 @@ gameAudio.setVisible(!document.hidden);
 const unlockAudio = () => { if (started) void gameAudio.unlock(); };
 addEventListener('pointerup', unlockAudio, true);
 addEventListener('keydown', unlockAudio, true);
-document.addEventListener('visibilitychange', () => gameAudio.setVisible(!document.hidden));
+document.addEventListener('visibilitychange', () => gameAudio.setVisible(!document.hidden && !document.getElementById('videoGuide')?.open));
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const esc = (t) => String(t).replace(/[<>&"]/g, '');
 
@@ -286,6 +286,7 @@ function cycleGait() {
 }
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
 addEventListener('keydown', (e) => {
+  if (document.getElementById('videoGuide')?.open) return;
   if (loadingArea || !started && !$('#regions').hidden) return;
   if (e.code === 'Escape') { if (menuBuild && menuBuild().closable !== false) closeMenu(); else if (!menuBuild && big.open) closeBigMap(); return; }
   if (menuBuild || e.target.matches?.('input, select, textarea')) return;
@@ -2434,6 +2435,26 @@ function refreshFullscreenButton() {
 document.addEventListener('fullscreenchange', () => { resize(); refreshFullscreenButton(); });
 document.addEventListener('webkitfullscreenchange', () => { resize(); refreshFullscreenButton(); });
 
+function openVideoGuide() {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'videoGuide';
+  dialog.setAttribute('aria-label', 'Video-ohjeet');
+  dialog.style.cssText = 'width:100%;height:100%;max-width:none;max-height:none;padding:0;border:0;background:#09242c;overflow:hidden';
+  const frame = document.createElement('iframe');
+  frame.title = 'LC-Tallin video-ohjeet';
+  frame.src = './ohje/';
+  frame.allowFullscreen = true;
+  frame.style.cssText = 'display:block;width:100%;height:100%;border:0;touch-action:auto';
+  dialog.append(frame);
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    gameAudio.setVisible(!document.hidden);
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  gameAudio.setVisible(false);
+}
+
 function settingsNode() {
   const box = document.createElement('section');
   box.className = 'game-sounds';
@@ -2452,7 +2473,13 @@ function settingsNode() {
     refreshFullscreenButton();
     if (!ok && screen.isConnected) note.textContent = 'Selaimen koko näytön pyyntö ei onnistunut. Kokeile selaimen valikosta.';
   };
-  box.append(screen);
+  const guide = document.createElement('button');
+  guide.type = 'button';
+  guide.className = 'item';
+  guide.textContent = '▶ Video-ohjeet';
+  guide.setAttribute('aria-haspopup', 'dialog');
+  guide.onclick = openVideoGuide;
+  box.append(guide, screen);
   for (const [key, title] of [['music', 'Tunnussävel'], ['effects', 'Peliäänet']]) {
     const onKey = key + 'On';
     const row = document.createElement('div');
@@ -3366,6 +3393,8 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
   let lastBack = 0;
   addEventListener('popstate', () => {
     history.pushState({ game: 1 }, '');
+    const guide = document.getElementById('videoGuide');
+    if (guide?.open) { guide.close(); return; }
     if (big.open) { closeBigMap(); return; }
     if (modal.classList.contains('open') && S.started) { closeMenu(); return; }
     const now = Date.now();

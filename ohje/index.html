@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09242c">
+  <title>Video-ohjeet | LC-Talli</title>
+  <link rel="stylesheet" href="ohje.css">
+  <script defer src="ohje.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+        <path d="M5 5h8l-1 14a8 8 0 1 0 16 0L27 5h8l1 14a16 16 0 0 1-32 0Z" fill="#9ce6c7"/>
+        <path d="M20 3l2 6 5 2-5 2-2 6-2-6-5-2 5-2Z" fill="#ffe080"/>
+        <path d="M9 10l-1 11m23-11 1 11M11 27l9 5 9-5" fill="none" stroke="#09242c" stroke-width="2.6" stroke-dasharray=".1 5.2" stroke-linecap="round"/>
+      </svg> LC-Talli
+    </div>
+    <a class="back" href="../" id="back">← Peliin</a>
+  </header>
+  <main>
+    <section id="player" aria-label="Videosoitin">
+      <div class="screen">
+        <video playsinline controls preload="none" aria-labelledby="topic"></video>
+        <button id="replay" hidden>↻ Katso uudelleen</button>
+      </div>
+      <p id="error" role="alert" hidden>Video ei latautunut. <button id="retry">Yritä uudelleen</button></p>
+      <div class="now" aria-live="polite">
+        <span id="number"></span>
+        <h2 id="topic"></h2>
+      </div>
+      <nav aria-label="Vaihda videota">
+        <a id="prev"><b>← Edellinen</b><span></span></a>
+        <a id="next"><b>Seuraava →</b><span></span></a>
+      </nav>
+      <a class="jump" href="#contents">Kaikki aiheet ↓</a>
+    </section>
+    <section id="contents" aria-labelledby="title">
+      <div class="intro"><h1 id="title">Video-ohjeet</h1><span>9 osaa · 3 min 20 s</span></div>
+      <ol></ol>
+      <noscript>Ota JavaScript käyttöön, jotta voit valita videon.</noscript>
+    </section>
+  </main>
+</body>
+</html>
