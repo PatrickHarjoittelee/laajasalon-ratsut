@@ -28,6 +28,8 @@ nav{background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(5vw,1
 nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;padding:14px 0}
 nav a:hover{color:var(--pink)}a:focus-visible,summary:focus-visible{outline:3px solid var(--pink);outline-offset:3px}
 @media(min-width:900px){nav{position:sticky;top:0;z-index:2}}
+.tra{display:grid;gap:28px clamp(24px,6vw,90px);align-items:center;justify-items:center}video{display:block;width:100%;max-width:340px;height:auto;aspect-ratio:9/16;border-radius:14px;background:#2a1216}
+@media(min-width:760px){.tra{grid-template-columns:minmax(0,1fr) 340px}}
 .tarina{background:var(--barn);color:#fff}
 .koh{display:grid;gap:18px clamp(24px,5vw,72px);margin-top:clamp(40px,6vw,80px);align-items:center}
 .koh img{border-radius:10px}.koh h3{margin:0;font-size:34px;color:#ffd6e4}.koh p{font-size:18px}
@@ -53,9 +55,15 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <a class="btn" href="../">Avaa peli</a></div>
 <img src="kuvat/ranta.jpg" alt="Kolme ratsastajaa peräkkäin rantaniityllä auringonlaskun aikaan">
 </div></header>
-<nav aria-label="Sisältö"><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
+<nav aria-label="Sisältö"><a href="#traileri">Traileri</a><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
 
 <main>
+<section class="band" id="traileri"><div class="in tra">
+<div><h2>Katso traileri</h2>
+<p>Puolessatoista minuutissa näet pelipäivän aamupalasta rantalenkkiin: tallikaverit, läksyt, kauppakeskuksen, Korkeasaaren apinat ja maastokisan.</p>
+<p>Videossa on musiikkia ja ääniä. Kesto 1 min 34 s.</p></div>
+<video controls playsinline preload="none" width="720" height="1280" poster="kuvat/traileri.jpg" src="traileri.mp4" aria-label="Laajasalon Ratsut -pelin traileri">Selaimesi ei näytä videota. <a href="traileri.mp4">Lataa traileri</a></video>
+</div></section>
 <section class="band tarina" id="tarina"><div class="in">
 <h2>Kolmen kaveruksen lauantai</h2>
 <p>Tuulinen Hylje, Utelias Kettu ja Reipas Orava ovat koulukavereita. Pelissä he tuntevat toisensa näillä nimillä, ja jokaisella on oma hevonen.</p>
