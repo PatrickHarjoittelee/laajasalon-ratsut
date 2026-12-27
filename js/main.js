@@ -2519,6 +2519,7 @@ function openSettings() {
       { label: `🌳 Kuvan tarkkuus: ${S.detail ? detail().title.toLowerCase() : `automaattinen (${detail().title.toLowerCase()})`}`, note: 'Puut, pensaat, ruoho ja näkyvyys', run: openDetailMenu },
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
+      { label: '📖 Palvelukuvaus', note: 'Tarina, pelin sisältö, tietosuoja ja tekniikka · avautuu uuteen välilehteen', run: () => { save(); window.open('./pk/', '_blank', 'noopener'); } },
       ...(S.home ? [
         { label: '🏠 Siirrä koti tähän', note: 'Siirtää kodin ja kotitallin nykyisen sijaintisi lähelle', run: () => setHomeHere() },
         { label: '📍 Vaihda kotiosoite', run: () => addressMenu(openSettings) },
