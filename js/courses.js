@@ -315,7 +315,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
   }
 
   function buildTrail(def) {
-    const plan = planTrail(def.points, (x,n,r)=>world.onLand(x,n) && world.walkable(x,n,r), def.speedCap ?? 10);
+    const plan = planTrail(def.points, (x,n,r)=>world.onLand(x,n) && world.walkable(x,n,r), def.targetPace ?? 10);
     if(!plan) { console.warn('[rata] Pururata ei ole kokonaan vapaa:',def.name); return null; }
     const p=plan.route[plan.route.length>>1];
     const c=newCourse({...def,kind:'xc',emoji:'🌲',color:def.color??'#578c4e',trail:true}, {cx:p.x,cn:p.n,found:true});

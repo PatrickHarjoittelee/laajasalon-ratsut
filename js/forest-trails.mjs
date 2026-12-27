@@ -11,6 +11,17 @@ export function openGolf(x,n) {
   return x>590&&x<825&&n>-125&&n<55&&pip(x,n,golf.outer)&&!golf.holes.some(p=>pip(x,n,p));
 }
 
+// Local game approximation: preserve the surveyed terrain elsewhere and blend
+// the central rocky rise into the mapped wooded island, not the fairways.
+export const GOLF_ROCK=golf.rock;
+export const onGolfRock=(x,n)=>pip(x,n,GOLF_ROCK.poly);
+export function golfRockHeight(x,n,base,centreHeight){
+  const [cx,cn]=GOLF_ROCK.centre,[rx,rn]=GOLF_ROCK.radius;
+  const r=((x-cx)/rx)**2+((n-cn)/rn)**2;
+  if(r>=1||!pip(x,n,golf.holes[0]))return base;
+  return base+Math.max(0,GOLF_ROCK.top-centreHeight)*(1-r)**2;
+}
+
 // The source indices refer to data/laajasalo.json and the shared region base
 // (same eastern road indices). Check geometry before applying any surface override.
 export function markTrailRoads(roads){

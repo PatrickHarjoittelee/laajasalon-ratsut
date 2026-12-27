@@ -1,6 +1,6 @@
 // A timed trail follows the actual mapped route, not a fictional oval.
 // Sample at 1 m without cutting the bends; keep a few metres beyond the finish.
-export function planTrail(points, walkable, speedCap = 10) {
+export function planTrail(points, walkable, targetPace = 10) {
   const edges = [], all = [];
   let length = 0;
   for (let i=1;i<points.length;i++){
@@ -41,5 +41,5 @@ export function planTrail(points, walkable, speedCap = 10) {
     items.push({...candidates[0],type:'gate',idx:k,kind:null});
   }
   const s=frame(0);
-  return {route:all,items,finish,start:{x:s.x,n:s.n,h:Math.atan2(s.dx,-s.dn)},length:finish.at,speedCap};
+  return {route:all,items,finish,start:{x:s.x,n:s.n,h:Math.atan2(s.dx,-s.dn)},length:finish.at,targetPace};
 }

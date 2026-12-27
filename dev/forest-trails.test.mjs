@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { gameWorld } from '../tools/peli-maailma.mjs';
-import { FOREST_TRAILS, markTrailRoads } from '../js/forest-trails.mjs';
+import { FOREST_TRAILS, markTrailRoads, openGolf, onGolfRock, GOLF_ROCK, golfRockHeight } from '../js/forest-trails.mjs';
 import { pip } from '../js/geo.js';
 import { district } from '../js/regions.mjs';
 import { raceQuest, recordQuestRace, normalizeQuests } from '../js/quests.mjs';
@@ -34,11 +34,11 @@ test('both mapped trail routes build in the regional gameplay world and pay rewa
     for(const p of [...c.items,c.finish])for(const s of [-1,1])assert.ok(world.walkable(p.x-s*p.dn*p.halfWidth,p.n+s*p.dx*p.halfWidth,.2));
     assert.ok(races.start(c)); now+=3000;
     result=null;
-    for(const p of c.route){now+=1000/c.speedCap;races.update(0,p);if(result)break;}
+    for(const p of c.route){now+=1000/c.targetPace;races.update(0,p);if(result)break;}
     assert.ok(result,c.name+' never finished: '+JSON.stringify(c.state));
     assert.equal(result.faults,0,c.name);assert.equal(result.passed,15);
     const q=raceQuest(c.id),saved=normalizeQuests();
-    for(const t of TRAITS) assert.ok(raceTarget(q,c,t)>c.length/Math.min(gaitSpeeds(t)[2],c.speedCap));
+    for(const t of TRAITS) assert.ok(raceTarget(q,c,t)>c.length/Math.min(gaitSpeeds(t)[2],c.targetPace));
     assert.ok(recordQuestRace(saved,c.id,result.total,raceTarget(q,c,TRAITS[4])).reward>0);
     assert.equal(normalizeQuests(saved).best[c.id],result.total);
     assert.equal(c.group.visible,false);
@@ -66,4 +66,32 @@ test('locally dominant conifer forests populate legal dry land without blocking 
     assert.ok(conifers.filter(p=>p[2]===dominant).length>conifers.length*.68);
     for(const [x,n] of conifers){assert.equal(district(x,n)?.id,id);assert.ok(free(x,n,0));}
   }
+});
+
+test('Aittasaari has spruce around the golf course and in both wooded islands, with dry clear fairways and a central rock rise',()=>{
+  const trail=FOREST_TRAILS.find(t=>t.id==='aittasaari'),part=pack('south');
+  const planting={trailForestRegion:'south',trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
+  const c=races.list.find(r=>r.id===trail.id),clearings=c.route.filter((_,i)=>!(i%3)).map(p=>[p.x,p.n,3.2]);
+  const plants=planFlora(planting,part.city,{free,clearings});
+  const trees=plants.filter(([x,n,k])=>k<4&&x>530&&x<920&&n>-280&&n<60);
+  for(const w of trail.forest.slice(1)){
+    const local=trees.filter(([x,n])=>pip(x,n,w.poly)&&!openGolf(x,n)&&!onGolfRock(x,n));
+    console.log('golf woods', local.length, 'spruce',local.filter(t=>t[2]===SPRUCE).length);
+    assert.ok(local.length>=8);
+    assert.ok(local.filter(t=>t[2]===SPRUCE).length/local.length>.65);
+  }
+  // Check four sides independently, excluding the existing northern forest.
+  for(const [name,side] of [['west',(x,n)=>x<620&&n<0],['south',(x,n)=>n<-130],['east',(x,n)=>x>825&&n<40],['north',(x,n)=>n>15&&x<825]]){
+    const spruces=trees.filter(([x,n,k])=>side(x,n)&&k===SPRUCE&&!openGolf(x,n));
+    console.log(name,spruces.length);
+    assert.ok(spruces.length>20,name+' '+spruces.length);
+  }
+  assert.equal(trees.filter(([x,n,k])=>k===SPRUCE&&openGolf(x,n)).length,0);
+  assert.equal(trees.filter(([x,n,k])=>k===SPRUCE&&onGolfRock(x,n)).length,0);
+  const height=world.heightAt(...GOLF_ROCK.centre), surrounding=world.heightAt(716,-23);
+  console.log('central rock',height,'surrounding',surrounding,'rise',height-surrounding);
+  assert.ok(height-surrounding>=8&&height-surrounding<=12);
+  assert.equal(golfRockHeight(716,-23,2,4),2);
+  assert.ok(world.walkable(...GOLF_ROCK.centre,.2));
+  for(const h of trail.golf.layout)assert.ok(world.onLand(...h.green)&&world.walkable(...h.green,.25));
 });

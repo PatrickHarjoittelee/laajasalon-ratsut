@@ -543,7 +543,7 @@ function startRace(c) {
   mountUp();
   Object.assign(player, { ...c.start, v: 0, y: 0, vy: 0 });
   cameraJump = true;
-  if (c.kind === 'xc') { gaitSel = c.trail ? 2 : 3; refreshSpeedButton(); }
+  if (c.kind === 'xc') { gaitSel = 3; refreshSpeedButton(); }
   gallopCharge = 0;
   camOffYaw = 0;
   jumpReq = -1e9;
@@ -2845,7 +2845,7 @@ function updatePlayer(dt) {
   let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
   let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -stickSteer(touch.x, touch.y);
   if (foot) return updateOnFoot(dt, fwd, steer);
-  const racing = !!courses?.racing, trailRace = racing && courses.active?.trail, gait = racing ? (trailRace ? 2 : 3) : gaitSel;
+  const racing = !!courses?.racing, trailRace = racing && courses.active?.trail, gait = racing && !trailRace ? 3 : gaitSel;
   if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
   if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
   const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kisassa vain rotu ratkaisee vauhdin
@@ -2854,7 +2854,7 @@ function updatePlayer(dt) {
   gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
   const [walk, trot, canter, top] = gaitSpeeds(traits());                    // rodun huippunopeus määrää askellajit
   const base = player.swim ? trot : [walk, trot, canter, canter + (top - canter) * gallopCharge][gait];   // uinti = täysi ravi
-  const target = fwd > 0 ? fwd * Math.min(base, trailRace ? courses.active.speedCap : Infinity) * tired : fwd * 2.5;
+  const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
   const turnAngle = turning.step(steer * rideTurn(player.v), dt, DAMPING.ride);

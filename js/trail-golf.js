@@ -8,6 +8,7 @@ export function paintTrailGolf(poly) {
   if(!g)return;
   poly(g.outer,'#83ba63');
   for(const p of g.holes)poly(p,'#6aa561');
+  poly(g.rock.poly,'#96938b');
   for(const hole of g.layout || []){
     const tee=hole.tee,green=hole.green;
     if(!tee||!green)continue;

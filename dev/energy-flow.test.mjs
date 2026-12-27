@@ -41,7 +41,7 @@ function harness(S) {
     ${flow}
     ${mount}
     return {player,keys,gameAudio,messages,traffic:saariTraffic,trams,updatePlayer,trafficStep,mountFromGround,
-      setSwim:v=>swim=v,setGait:v=>gaitSel=v,foot:()=>foot,
+      setSwim:v=>swim=v,setGait:v=>gaitSel=v,setRace:c=>{courses.active=c;courses.racing=!!c;},foot:()=>foot,
       ground(speed){foot={figure,x:player.x,n:player.n,h:player.h,v:speed,calling:false}}};
   `)(S,energyAfterMovement,createContacts,impactSpeed,carLanding,chargeFine,applyVehicleImpact,slideStep,traitsOf,gaitSpeeds,gaitAt,foodAfter,stickSteer,walkTurn,rideTurn,turnDamper,DAMPING);
 }
@@ -91,4 +91,22 @@ test('loaded legacy collision lock can be removed and mount from ground at zero 
   assert.ok(app.messages.includes('Selkään!'));
   assert.ok(main.indexOf('retireRecovery(S)')>main.indexOf('Object.assign(S, JSON.parse(localStorage'));
   assert.doesNotMatch(main,/S\.recovery|isExhausted|refuseRide|exhausted/);
+});
+
+test('both pururata races allow full gallop and adjust gait without reducing the breed top speed',()=>{
+  for(const id of ['laajasalo-pururata','aittasaari']){
+    const app=harness(state(40));
+    // The same mounted frame loop that drives the actual speed indicator.
+    app.setRace({id,trail:true,targetPace:8.5});
+    app.setGait(3);
+    for(let i=0;i<200;i++)app.updatePlayer(.05);
+    assert.ok(app.player.v*3.6>49.9,id+' '+app.player.v*3.6);
+    app.setGait(2);
+    for(let i=0;i<160;i++)app.updatePlayer(.05);
+    assert.ok(Math.abs(app.player.v*3.6-36)<.01,id+' canter');
+    app.setGait(3);
+    for(let i=0;i<200;i++)app.updatePlayer(.05);
+    assert.ok(app.player.v*3.6>49.9,id+' resumed gallop');
+  }
+  assert.match(main,/if \(c.kind === 'xc'\) \{ gaitSel = 3;/);
 });

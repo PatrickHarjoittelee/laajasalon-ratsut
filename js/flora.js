@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip, area } from './geo.js';
-import { TRAIL_WOODS, openGolf } from './forest-trails.mjs';
+import { TRAIL_WOODS, openGolf, onGolfRock } from './forest-trails.mjs';
 import { district } from './regions.mjs';
 import { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER, VARIANTS, mulberry32, leafAtlas, treeModel, bushModel, flowerModel } from './tree-models.js';
 export { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER };
@@ -74,16 +74,18 @@ export function planFlora(data, city, { free, clearings = [] }) {
     const occupied=new Set();
     const cellKey=(x,n)=>Math.round(x/4)+':'+Math.round(n/4);
     for(const [x,n,kind] of all)if(kind<4)occupied.add(cellKey(x,n));
+    const wetlands=(data.green||[]).filter(g=>g.kind==='wetland');
     for(const w of localWoods){
       const x0=Math.floor(w.minX/7)*7,n0=Math.floor(w.minN/7)*7;
       for(let x=x0;x<=w.maxX;x+=7)for(let n=n0;n<=w.maxN;n+=7){
         const px=x+trailRandom()*5,pn=n+trailRandom()*5,seed=trailRandom(),size=.9+trailRandom()*.5;
-        if(!pip(px,pn,w.poly)||woodAt(px,pn)!==w)continue;
+        if(!pip(px,pn,w.poly)||woodAt(px,pn)!==w||openGolf(px,pn)||onGolfRock(px,pn))continue;
+        if(wetlands.some(g=>pip(px,pn,g.pts)))continue;
         if(data.trailForestRegion!=='all' && district(px,pn)?.id!==data.trailForestRegion)continue;
         if(occupied.has(cellKey(px,pn)))continue;
         const species=seed<.86?(w.dominant==='pine'?PINE:SPRUCE):seed<.95?(w.dominant==='pine'?SPRUCE:PINE):BIRCH;
         add(px,pn,species,size,1.8);
-        if(seed<.19 && woodAt(px+2.6,pn-1.6)===w) add(px+2.6,pn-1.6,BUSH,.75,1);
+        if(seed<.19 && woodAt(px+2.6,pn-1.6)===w && !openGolf(px+2.6,pn-1.6) && !onGolfRock(px+2.6,pn-1.6) && !wetlands.some(g=>pip(px+2.6,pn-1.6,g.pts))) add(px+2.6,pn-1.6,BUSH,.75,1);
       }
     }
   }
