@@ -5,15 +5,18 @@ import { defaultAddress } from '../js/server-address.mjs';
 import { PRESETS, ADJ, ANI } from '../js/sync.js';
 
 const root = new URL('../', import.meta.url), page = readFileSync(new URL('pk/index.html', root), 'utf8');
-const refs = [...page.matchAll(/(?:src|href)="([^"#]+)"|url\((?!#)([^)]+)\)/g)].map((m) => m[1] || m[2]);
+const refs = [...page.matchAll(/(?:src|href|poster)="([^"#]+)"|url\((?!#)([^)]+)\)/g)].map((m) => m[1] || m[2]);
 const local = refs.filter((r) => !/^https:/.test(r));
 for (const r of local) {
   const file = new URL(r, new URL('pk/', root));
   assert.ok(existsSync(file), 'puuttuu: ' + r);
-  if (/\.(jpg|woff2)$/.test(r)) assert.ok(statSync(file).size > 1000, 'tyhjä: ' + r);
+  if (/\.(jpg|woff2|mp4)$/.test(r)) assert.ok(statSync(file).size > 1000, 'tyhjä: ' + r);
 }
 assert.ok(local.includes('../'), 'paluu peliin');
 assert.ok(!/(?:src=|url\()"?https:/.test(page), 'sivu ei lataa mitään ulkopuolelta');
+
+assert.match(page, /<video controls playsinline preload="none"/);              // ei lataudu ennen kuin katsoja painaa toistoa
+assert.ok(statSync(new URL('pk/traileri.mp4', root)).size < 25e6, 'traileri on liian raskas puhelimelle');
 
 const ids = [...page.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
 assert.equal(new Set(ids).size, ids.length);
