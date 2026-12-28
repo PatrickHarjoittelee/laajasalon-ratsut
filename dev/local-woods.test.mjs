@@ -45,7 +45,10 @@ test('photo-guided woodlands include dense conifers, shoreline birches and a spa
     ['Yliskylä',w=>w.name.startsWith('Yliskyl'),[PINE],500,.63],
     ['Vartiosaari',w=>w.name.startsWith('Vartiosa'),[PINE,SPRUCE],4000,.86],
     ['Tammisalo',w=>w.name==='Tammisalo',[BIRCH,LEAF],200,.83],
-    ['Herttoniemen kartanonpuisto',w=>w.name==='Herttoniemen kartanonpuisto',[BIRCH,LEAF],30,.80]
+    ['Herttoniemen kartanonpuisto',w=>w.name==='Herttoniemen kartanonpuisto',[BIRCH,LEAF],30,.80],
+    ['Puuskaniemi',w=>w.name.startsWith('Puuskaniemi')||w.name.startsWith('Puuskaniemen'),[PINE],500,.75],
+    ['Perä-Jollas',w=>w.name.startsWith('Perä-Joll'),[PINE],500,.75],
+    ['Santahamina',w=>w.name==='Santahamina',[PINE],3000,.75]
   ]){
     const areas=LOCAL_WOODS.filter(filter),trees=all.filter(([x,n])=>areas.some(w=>pip(x,n,w.poly)));
     const expected=trees.filter(t=>species.includes(t[2]));
