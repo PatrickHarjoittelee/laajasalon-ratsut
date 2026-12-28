@@ -273,3 +273,17 @@ reunoilla ja metsäsaarekkeissa on kuusikkoa ja keskellä pelillinen kallionousu
 Pururatakisoissa kiitolaukka on käytettävissä rodun huippunopeudella;
 tavoiteajat säilyvät ennallaan. Vauhdin voi myös pudottaa mutkassa.
 Karttalinjaukset: © OpenStreetMap contributors (ODbL).
+
+### Paikalliset metsäalueet
+Pelin puustoa on täydennetty Tullisaaren ja Stansvikin mäntyvaltaisissa metsissä,
+Kaitalahden ja hopeakaivosten havumetsissä, Pyysaaren harvassa männikössä sekä
+Jollaksentien rantakoivikossa, Jollaksen itäisessä kuusi-mäntymetsässä ja
+Yliskylän/Tiiliruukinlahden mäntyvaltaisissa sekametsissä, Vartiosaaren
+havumetsissä, Tammisalon ja Herttoniemen kartanonpuiston lehtimetsissä sekä
+Perä-Jollaksen, Puuskaniemen ja Santahaminan männiköissä.
+Vartiosaaren luoteisrinteen kuusikko ja mäntyvaltainen muu saari ovat
+maisemallinen sovellus kaupungin maisemaselvityksestä (Helsinki 2022).
+https://www.hel.fi/static/public/hela/Kaupunkiymparistolautakunta/Suomi/Paatos/2022/Kymp_2022-12-13_Kylk_39_Pk/C3F8A720-D01A-CE41-97EB-84811CD00000/Liite.pdf#page=36
+Paikat ja puulajit ovat pelillisiä arvioita paikallistiedon ja kartan perusteella.
+Kaupungin rekisteripuut säilyvät. Aineiston rakennukset, tiet, vesialueet,
+kosteikot, avoimet kentät ja rakennustyömaat jätetään vapaiksi.
