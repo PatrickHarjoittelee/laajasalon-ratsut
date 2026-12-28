@@ -71,7 +71,7 @@ test('paid and free care are blocked even if menu callbacks predate the next hou
   assert.equal(app.pay(0),false);assert.equal(app.pay(3),false);
   app.snackItems()[1].run();assert.equal(s.stats.water,20);
   app.stableMenu({type:'homestable',name:'Koti'});assert.equal(app.menu(),undefined);
-  const a=beginHomework(s.homework,'math',drawHomework);for(let i=0;i<20;i++)answerHomework(s.homework,'math',s.homework.day,i,a.questions[i].correct,s.coins);
+  const id=dailySubjects(s.homework)[0],a=beginHomework(s.homework,id,drawHomework);for(let i=0;i<20;i++)answerHomework(s.homework,id,s.homework.day,i,a.questions[i].correct,s.coins);
   assert.equal(app.homeworkGuard(),true);app.stableMenu({type:'homestable',name:'Koti'});
   const cached=app.menu().items.find(i=>i.label==='Juota').run;
   s.homework.due=2;cached();assert.equal(s.stats.water,20);

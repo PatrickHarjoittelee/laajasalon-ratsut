@@ -273,3 +273,12 @@ reunoilla ja metsäsaarekkeissa on kuusikkoa ja keskellä pelillinen kallionousu
 Pururatakisoissa kiitolaukka on käytettävissä rodun huippunopeudella;
 tavoiteajat säilyvät ennallaan. Vauhdin voi myös pudottaa mutkassa.
 Karttalinjaukset: © OpenStreetMap contributors (ODbL).
+
+### Paikalliset metsäalueet
+Pelin puustoa on täydennetty Tullisaaren ja Stansvikin mäntyvaltaisissa metsissä,
+Kaitalahden ja hopeakaivosten havumetsissä, Pyysaaren harvassa männikössä sekä
+Jollaksentien rantakoivikossa, Jollaksen itäisessä kuusi-mäntymetsässä ja
+Yliskylän/Tiiliruukinlahden mäntyvaltaisissa sekametsissä.
+Paikat ja puulajit ovat pelillisiä arvioita paikallistiedon ja kartan perusteella.
+Kaupungin rekisteripuut säilyvät. Aineiston rakennukset, tiet, vesialueet,
+kosteikot, avoimet kentät ja rakennustyömaat jätetään vapaiksi.

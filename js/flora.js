@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { pip, area } from './geo.js';
 import { TRAIL_WOODS, openGolf, onGolfRock } from './forest-trails.mjs';
 import { district } from './regions.mjs';
+import { LOCAL_WOODS } from './local-woods.mjs';
 import { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER, VARIANTS, mulberry32, leafAtlas, treeModel, bushModel, flowerModel } from './tree-models.js';
 export { SPRUCE, PINE, BIRCH, LEAF, BUSH, FLOWER };
 
@@ -12,12 +13,30 @@ const TILE = 60;                                         // m, ruudun sivu
 const STEP = 12;                                         // m, matka jonka jälkeen piirrettävät valitaan uudelleen
 const SIZE = [0.42, 0.6, 0.78, 0.95, 1.12, 1.3];         // puurekisterin kokoluokat rungon paksuuden mukaan
 
+// New local forest rules never paint over the map or change the ground mask.
+const bounds = poly => {
+  const xs=poly.map(p=>p[0]),ns=poly.map(p=>p[1]);
+  return {minX:Math.min(...xs),maxX:Math.max(...xs),minN:Math.min(...ns),maxN:Math.max(...ns)};
+};
+const localArea = LOCAL_WOODS.map(w=>({...w,...bounds(w.poly),local:true}));
+const allWoods = [...TRAIL_WOODS,...localArea];
+const protectedGreen = new Set(['wetland','meadow','grassland','grass','pitch','playground','beach','allotments','farmland','construction','industrial','retail','commercial','garden','residential','cemetery','brownfield']);
+const contains=(w,x,n)=>x>=w.minX&&x<=w.maxX&&n>=w.minN&&n<=w.maxN&&pip(x,n,w.poly);
+const overlaps=(a,b)=>a.minX<=b.maxX&&a.maxX>=b.minX&&a.minN<=b.maxN&&a.maxN>=b.minN;
+export function localTreeSpecies(kind,seed){
+  if(kind==='sparsePine')return PINE;
+  if(kind==='birch')return seed<.84?BIRCH:seed<.93?PINE:LEAF;
+  if(kind==='mixed')return seed<.48?SPRUCE:seed<.93?PINE:BIRCH;
+  if(kind==='pineMix')return seed<.72?PINE:seed<.95?SPRUCE:BIRCH;
+  return seed<.86?(kind==='pine'?PINE:SPRUCE):seed<.95?(kind==='pine'?SPRUCE:PINE):BIRCH;
+}
+
 // ---- Mitä kasvaa missäkin (ei piirtämistä, testattava) ----
-export function planFlora(data, city, { free, clearings = [] }) {
+export function planFlora(data, city, { free, localFree = () => true, clearings = [] }) {
   const rnd = mulberry32(12345);
   const plants = [];                                     // [x, n, laji, koko]
-  const localWoods = data.trailForestRegion ? TRAIL_WOODS : [];
-  const woodAt=(x,n)=>localWoods.find(w=>x>=w.minX&&x<=w.maxX&&n>=w.minN&&n<=w.maxN&&pip(x,n,w.poly));
+  const localWoods = data.trailForestRegion ? allWoods : [];
+  const woodAt=(x,n)=>localWoods.find(w=>contains(w,x,n));
   const blockedBy = new Map();                           // raivatut paikat ruuduittain
   for (const c of clearings) {
     for (let i = Math.floor((c[0] - c[2]) / TILE); i <= Math.floor((c[0] + c[2]) / TILE); i++) for (let j = Math.floor((c[1] - c[2]) / TILE); j <= Math.floor((c[1] + c[2]) / TILE); j++) {
@@ -66,8 +85,17 @@ export function planFlora(data, city, { free, clearings = [] }) {
     else if (g.kind === 'meadow' || g.kind === 'grassland') scatter(g.pts, 700, (x, n) => add(x, n, BUSH, 0.6 + rnd() * 0.5, 1));
   }
   if(localWoods.length){
-    // Retain registered trees and planting beds; replace only procedural trees.
-    const all=plants.slice(0,mappedCount), generated=plants.slice(mappedCount).filter(p=>!woodAt(p[0],p[1])&&!openGolf(p[0],p[1]));
+    // Use full shared map exclusions on every streamed district, including
+    // polygons whose first node happens to belong to an adjacent district.
+    const exclusions=(data.sharedGreen||data.green||[]).filter(g=>protectedGreen.has(g.kind)).map(g=>({poly:g.pts,...bounds(g.pts)}));
+    const exclusionsByWood=new Map(localArea.map(w=>[w,exclusions.filter(g=>overlaps(g,w))]));
+    const isProtected=(w,x,n)=>(exclusionsByWood.get(w)||[]).some(g=>contains(g,x,n));
+    // Retain registered trees/planting beds and existing plants on protected
+    // open areas; replace only the procedural woodland inside the correction.
+    const all=plants.slice(0,mappedCount), generated=plants.slice(mappedCount).filter(([x,n])=>{
+      const w=woodAt(x,n);
+      return (!w || (w.local&&isProtected(w,x,n)))&&!openGolf(x,n);
+    });
     plants.length=0; plants.push(...all,...generated);
     // Keep seeded positions consistent between initially loaded and streamed districts.
     const trailRandom=mulberry32(180207);
@@ -76,16 +104,19 @@ export function planFlora(data, city, { free, clearings = [] }) {
     for(const [x,n,kind] of all)if(kind<4)occupied.add(cellKey(x,n));
     const wetlands=(data.green||[]).filter(g=>g.kind==='wetland');
     for(const w of localWoods){
-      const x0=Math.floor(w.minX/7)*7,n0=Math.floor(w.minN/7)*7;
-      for(let x=x0;x<=w.maxX;x+=7)for(let n=n0;n<=w.maxN;n+=7){
-        const px=x+trailRandom()*5,pn=n+trailRandom()*5,seed=trailRandom(),size=.9+trailRandom()*.5;
+      const step=w.spacing||7, jitter=step-2;
+      const x0=Math.floor(w.minX/step)*step,n0=Math.floor(w.minN/step)*step;
+      for(let x=x0;x<=w.maxX;x+=step)for(let n=n0;n<=w.maxN;n+=step){
+        const px=x+trailRandom()*jitter,pn=n+trailRandom()*jitter,seed=trailRandom(),size=.9+trailRandom()*.5;
         if(!pip(px,pn,w.poly)||woodAt(px,pn)!==w||openGolf(px,pn)||onGolfRock(px,pn))continue;
-        if(wetlands.some(g=>pip(px,pn,g.pts)))continue;
+        if(wetlands.some(g=>pip(px,pn,g.pts))||isProtected(w,px,pn)|| (w.local&&!localFree(px,pn)))continue;
         if(data.trailForestRegion!=='all' && district(px,pn)?.id!==data.trailForestRegion)continue;
         if(occupied.has(cellKey(px,pn)))continue;
-        const species=seed<.86?(w.dominant==='pine'?PINE:SPRUCE):seed<.95?(w.dominant==='pine'?SPRUCE:PINE):BIRCH;
+        const species=localTreeSpecies(w.dominant,seed);
+        const before=plants.length;
         add(px,pn,species,size,1.8);
-        if(seed<.19 && woodAt(px+2.6,pn-1.6)===w && !openGolf(px+2.6,pn-1.6) && !onGolfRock(px+2.6,pn-1.6) && !wetlands.some(g=>pip(px+2.6,pn-1.6,g.pts))) add(px+2.6,pn-1.6,BUSH,.75,1);
+        if(w.local&&plants.length>before)occupied.add(cellKey(px,pn));
+        if(w.dominant!=='sparsePine' && (!w.local||localFree(px+2.6,pn-1.6)) && seed<.19 && !isProtected(w,px+2.6,pn-1.6) && woodAt(px+2.6,pn-1.6)===w && !openGolf(px+2.6,pn-1.6) && !onGolfRock(px+2.6,pn-1.6) && !wetlands.some(g=>pip(px+2.6,pn-1.6,g.pts))) add(px+2.6,pn-1.6,BUSH,.75,1);
       }
     }
   }
@@ -155,7 +186,7 @@ function leafMaterial(uniforms, bush) {
 }
 
 export function createFlora(scene, data, city, ground, { clearings = [], detail }) {
-  const plants = planFlora(data, city, { free: ground.free, clearings });
+  const plants = planFlora(data, city, { free: ground.free, localFree: ground.localFree, clearings });
   const rnd = mulberry32(4711);
   const tiles = new Map();
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), lean = new THREE.Quaternion(), side = new THREE.Vector3(1, 0, 0), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();

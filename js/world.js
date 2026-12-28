@@ -819,6 +819,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // ---- Kasvien paikat (flora.js, grass.js) ----
   const onRoad = (x, n) => hoofGround.heightAt(x, n) > -Infinity;
   const flora = {
+    localFree: (x,n) => walkable(x,n,.25),
     heightAt: (x, n) => heightAt(x, n) + 0.05,
     // Vapaa maa: ei talossa, vedessä, tallialueella eikä tiellä (room = väli tien reunaan)
     free: (x, n, room = 0) => {

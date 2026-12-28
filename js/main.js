@@ -812,7 +812,7 @@ function installArea(part){
   finishArea(part,group,splitIntoTiles(group));
 }
 function finishArea(part,group,chunks){
-  const planting={trailForestRegion:part.id,trees:part.trees,green:part.green.map(i=>data.green[i]),wood:part.wood.map(i=>data.wood[i])};
+  const planting={trailForestRegion:part.id,trees:part.trees,green:part.green.map(i=>data.green[i]),sharedGreen:data.green,wood:part.wood.map(i=>data.wood[i])};
   const plants=createFlora(group,planting,part.city,world.flora,{clearings:clearingsForPlants(),detail:detail()});
   layers.push({plants,chunks});
   scene.add(group);
