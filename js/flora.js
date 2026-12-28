@@ -28,6 +28,7 @@ export function localTreeSpecies(kind,seed){
   if(kind==='birch')return seed<.84?BIRCH:seed<.93?PINE:LEAF;
   if(kind==='mixed')return seed<.48?SPRUCE:seed<.93?PINE:BIRCH;
   if(kind==='pineMix')return seed<.72?PINE:seed<.95?SPRUCE:BIRCH;
+  if(kind==='deciduous')return seed<.48?BIRCH:seed<.94?LEAF:PINE;
   return seed<.86?(kind==='pine'?PINE:SPRUCE):seed<.95?(kind==='pine'?SPRUCE:PINE):BIRCH;
 }
 
@@ -108,9 +109,9 @@ export function planFlora(data, city, { free, localFree = () => true, clearings 
       const x0=Math.floor(w.minX/step)*step,n0=Math.floor(w.minN/step)*step;
       for(let x=x0;x<=w.maxX;x+=step)for(let n=n0;n<=w.maxN;n+=step){
         const px=x+trailRandom()*jitter,pn=n+trailRandom()*jitter,seed=trailRandom(),size=.9+trailRandom()*.5;
+        if(data.trailForestRegion!=='all' && district(px,pn)?.id!==data.trailForestRegion)continue;
         if(!pip(px,pn,w.poly)||woodAt(px,pn)!==w||openGolf(px,pn)||onGolfRock(px,pn))continue;
         if(wetlands.some(g=>pip(px,pn,g.pts))||isProtected(w,px,pn)|| (w.local&&!localFree(px,pn)))continue;
-        if(data.trailForestRegion!=='all' && district(px,pn)?.id!==data.trailForestRegion)continue;
         if(occupied.has(cellKey(px,pn)))continue;
         const species=localTreeSpecies(w.dominant,seed);
         const before=plants.length;

@@ -12,7 +12,7 @@ if(real){const {createCanvas}=createRequire(import.meta.url)('@napi-rs/canvas');
 const {world,data}=await gameWorld();
 const protectedKinds=new Set(['wetland','meadow','grassland','grass','pitch','playground','beach','allotments','farmland','construction','industrial','retail','commercial','garden','residential','cemetery','brownfield']);
 const openAreas=data.green.filter(g=>protectedKinds.has(g.kind)).map(g=>{const xs=g.pts.map(p=>p[0]),ns=g.pts.map(p=>p[1]);return {...g,minX:Math.min(...xs),maxX:Math.max(...xs),minN:Math.min(...ns),maxN:Math.max(...ns)};});
-const {planFlora,localTreeSpecies,PINE,SPRUCE,BIRCH}=await import('../js/flora.js');
+const {planFlora,localTreeSpecies,PINE,SPRUCE,BIRCH,LEAF}=await import('../js/flora.js');
 const free=real?world.flora.free:(x,n,r=0)=>world.onLand(x,n)&&world.walkable(x,n,Math.max(.2,r))&&
   [[x,n],[x+r,n],[x-r,n],[x,n+r],[x,n-r]].every(([px,pn])=>!Number.isFinite(world.roadHeightAt(px,pn)));
 const pack=id=>JSON.parse(gunzipSync(readFileSync('data/regions/'+id+'.json.gz')));
@@ -42,7 +42,10 @@ test('photo-guided woodlands include dense conifers, shoreline birches and a spa
     ['Jollaksentien koivikko',w=>w.dominant==='birch',[BIRCH],20,.72],
     ['Jollaksen itämetsä',w=>w.name==='Jollaksen itäinen rantametsä',[PINE,SPRUCE],100,.85],
     ['Pyysaari',w=>w.name==='Pyysaari',[PINE],3,1],
-    ['Yliskylä',w=>w.dominant==='pineMix',[PINE],500,.63]
+    ['Yliskylä',w=>w.name.startsWith('Yliskyl'),[PINE],500,.63],
+    ['Vartiosaari',w=>w.name.startsWith('Vartiosa'),[PINE,SPRUCE],4000,.86],
+    ['Tammisalo',w=>w.name==='Tammisalo',[BIRCH,LEAF],200,.83],
+    ['Herttoniemen kartanonpuisto',w=>w.name==='Herttoniemen kartanonpuisto',[BIRCH,LEAF],30,.80]
   ]){
     const areas=LOCAL_WOODS.filter(filter),trees=all.filter(([x,n])=>areas.some(w=>pip(x,n,w.poly)));
     const expected=trees.filter(t=>species.includes(t[2]));
