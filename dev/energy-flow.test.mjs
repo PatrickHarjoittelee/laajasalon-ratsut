@@ -37,6 +37,7 @@ function harness(S) {
     const messages=[],toast=t=>messages.push(t),save=()=>{},refreshHud=()=>{};
     const showMountButton=()=>{},showMountMenu=()=>{},refreshSpeedButton=()=>{},homeDoor=()=>null,horseAway=()=>0;
     const MOUNT_REACH=4;
+    const level=()=>10,speedReach=()=>1,energyThrift=()=>1,turnBoost=()=>1,addMetres=()=>null,showLevelUp=()=>{},today=()=>'',gearOf=()=>({});
     const updateWaitingHorse=()=>{},standUp=()=>{};
     ${flow}
     ${mount}

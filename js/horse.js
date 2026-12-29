@@ -233,7 +233,7 @@ function riderUpper(R, riderLook, colors, rider) {
 }
 
 // Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
-export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5', scale = 1 } = {}) {
+export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5', scale = 1, handColor = null, whip = null } = {}) {
   const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   const group = new THREE.Group(), body = new THREE.Group();
   group.name = 'Ratsastaja jalan';
@@ -283,9 +283,10 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
     const sign = i ? 1 : -1, g = new THREE.Group(), P = parts();
     if (short) P.E(.066, .17, .068, skin, sign * .007, -.38 - ELBOW, .015, nb);
     else garment(P, .066, .17, .068, shirt, sign * .007, -.38 - ELBOW, .015, shirtPattern, nb);
-    P.E(.06, .06, .06, skin, sign * .012, -.55 - ELBOW, .035, nb);
+    P.E(.06, .06, .06, handColor || skin, sign * .012, -.55 - ELBOW, .035, nb);
     g.name = 'Kyynärvarsi'; g.add(P.mesh()); g.position.set(sign * .028, ELBOW, .015); arm.add(g); return g;
   });
+  if (whip) { whip.position.set(.016, -.3, .04); whip.rotation.set(.75, 0, .12); whip.scale.setScalar(1.45); forearms[1].add(whip); }
   arms.forEach(arm=>{arm.name='Kävelijän käsivarsi';});
   let sit = 0, act = 0, time = 0, elbow = 0;
   return {
@@ -296,6 +297,7 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
     // pose: null, 'sit', 'eat' tai 'cook'; seatY = istuimen korkeus lattiasta
     animate(speed, dt, leading = false, pose = null, seatY = .6) {
       const seated = pose === 'sit' || pose === 'eat', ease = Math.min(1, dt * 9);
+      if (whip) whip.visible = !pose;
       time += dt; sit += ((seated ? 1 : 0) - sit) * ease; act += ((pose === 'eat' || pose === 'cook' ? 1 : 0) - act) * ease;
       if (sit < .001) sit = 0;
       if (act < .001) act = 0;

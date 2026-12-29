@@ -6,6 +6,7 @@ import data from '../assets/lumi.mjs';
 import { parts, riderAccessories, createWalker as walkingRig, BREEDS, decodeLook, DEFAULT_LOOK } from './horse.js';
 import { riderColors } from './rider.mjs';
 import { garmentAccent } from './rider-patterns.mjs';
+import { dressForGear, coatSurface, coatDetails, whipMesh, legGear, GLOVE } from './experience-gear.mjs';
 import { shortSleeve, helmetHasDetail, helmetPaint, fitRiderApparel } from './rider-apparel.mjs';
 
 export const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -21,6 +22,7 @@ function unpack(source) {
     palette:source.palette.map(hex => new T.Color('#'+hex)) };
 }
 const horse = fitSaddle(unpack(data.horse)), rider = unpack(data.rider);
+export const horseLegGear=(kind,sx,bone,lw)=>legGear(kind,horse.points,sx,bone,1+(lw-.18)*3.1,material);
 let blanketedHorse;
 const white = new T.Color('#fff6de');
 const clamp = x => Math.max(0, Math.min(1,x));
@@ -121,8 +123,18 @@ export function horseSurface(B,L,coat,mane,saddle,tacked,gear={}) {
       c.multiplyScalar(.94+.05*Math.cos(z*45)*Math.cos(y*65));
       if (Math.abs(z-.33)<.027 || Math.abs(z+.43)<.02) c.multiplyScalar(.73);
     } else if (m===8 || m===9) c.lerp(base,.22);
+    if (gear.ears==='navy' && m===1 && y>2.13 && z>.95) c.set(y>2.27?'#d9b45a':'#28396b');
     if (!tacked && ((m===10 && (z<.55 || y<1.91 || (y>2.04 && z>1.08))) || m===16 || m===0 || (m===5 && z>.9))) return false;
   },true);
+}
+
+// Torson etupinta korkeudella y: napit ja vetoketju istuvat kiinni takissa.
+function torsoFront(y) {
+  let near=0,z=.12;
+  for (const v of rider.points) if (v.mat===2 && v.part===1 && Math.abs(v.x)<.05 && v.z>0) {
+    const w=1/(.0004+(v.y-y)**2+.2*v.x*v.x); near+=w; z+=(v.z-z)*w/near;
+  }
+  return z;
 }
 
 function clothes(c,color,pattern,x,y,z) {
@@ -135,6 +147,8 @@ export function riderModel(options,walking=false) {
   const look={body:'girl',hairStyle:'straight',hairLength:'short',...options.riderLook};
   const colors={...riderColors(look),...options.riderColor};
   if (!options.riderLook && options.rider) colors.shirt=options.rider;
+  const gear=options.gear||{};
+  dressForGear(look,colors,gear);
   const boy=look.body==='boy', sw=boy?1.12:1, skin=new T.Color(colors.skin);
   const group=new T.Group(); group.name='Ratsastaja';
   const geometryFor = lower => geometry(rider,({x,y,z,mat:m,part},p,c)=>{
@@ -142,11 +156,12 @@ export function riderModel(options,walking=false) {
     if (m===3) c.copy(skin);
     if (m===11) c.set(colors.eyeColor);
     if (m===13) { c.set(colors.helmet); helmetPaint(look.helmet,{x,y,z},p,c); }
-    if (m===6) c.set(part===3?colors.boots:'#30232a');
+    if (m===6) c.set(part===3?colors.boots:gear.gloves==='white'?GLOVE:'#30232a');
     if (m===1 || m===5) clothes(c,colors.pants,look.pantsPattern,x,y,z);
     if (m===2) {
       clothes(c,colors.shirt,look.shirtPattern,x,y,z);
       if(part===2 && shortSleeve(look.shirtStyle)) c.lerp(skin,clamp((2.09-y)/.035));
+      if(part===1) coatSurface(gear.outer,{x,y,z},p,c);
     }
     if (m===8 || m===7) c.set(colors.hairColor).multiplyScalar(m===7?.64:1);
     if (m===14 && look.faceDetail==='smile') { p.y+=Math.abs(x)*.19; p.x*=1.24; }
@@ -158,6 +173,13 @@ export function riderModel(options,walking=false) {
   if(shortSleeve(look.shirtStyle)||helmetHasDetail(look.helmet)) {
     const gear=parts(); fitRiderApparel(gear,look,colors,sw);
     const detail=gear.mesh(); detail.name='Varusteiden yksityiskohdat'; group.add(detail);
+  }
+  if(gear.outer&&gear.outer!=='none') {
+    const coat=parts(); coatDetails(coat,gear.outer,torsoFront,sw);
+    const detail=coat.mesh(); detail.name='Päällysvaate'; group.add(detail);
+  }
+  if(gear.whip==='black'&&!walking) {
+    const whip=whipMesh(material);whip.position.set(.137*sw,1.93,.27);whip.rotation.set(.95,0,.3);group.add(whip);
   }
   const accessories=parts();
   riderAccessories(accessories,look,colors,skin);
@@ -197,5 +219,6 @@ export function riderModel(options,walking=false) {
 }
 export function createWalker(options={}) {
   const breed=BREEDS[decodeLook(options.look ?? DEFAULT_LOOK).breed];
-  return walkingRig({...options,torsoModel:riderModel(options,true),scale:breed.riderK/WALKING_TORSO_FIT});
+  return walkingRig({...options,torsoModel:riderModel(options,true),handColor:options.gear?.gloves==='white'?GLOVE:null,
+    whip:options.gear?.whip==='black'?whipMesh(material):null,scale:breed.riderK/WALKING_TORSO_FIT});
 }

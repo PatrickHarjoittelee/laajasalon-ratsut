@@ -62,6 +62,9 @@
   #hud .name { font-weight: 700; display: flex; justify-content: space-between; margin-bottom: 6px; }
   #hud .coins { color: var(--gold); }
   #homeworkHud { width:100%;margin-top:5px;border:1px solid #fff3;border-radius:7px;background:#ffffff12;color:#f5f6e8;font-size:12px;padding:5px 3px;cursor:pointer; }
+  #levelHud { width:100%;margin-top:5px;border:1px solid #fff3;border-radius:7px;background:#ffffff12;color:#f5f6e8;font:inherit;font-size:12px;padding:5px 7px;cursor:pointer;text-align:center; }
+  #levelHud b { display:block;height:4px;margin-top:4px;border-radius:3px;background:#ffffff22;overflow:hidden; } #levelHud i { display:block;height:100%;background:var(--gold);transition:width .4s; }
+  #levelHud.new { background:#8a6416;border-color:#ffd987; }
   #homeworkHud.due {background:#9e4c28;color:white;border-color:#ffc78a;}
   .homework-question h3 {line-height:1.35;font-size:1.13rem;margin:14px 0;}
   .homework-question .correct {color:#ade7aa;} .homework-question .wrong {color:#ffca9b;}
@@ -244,6 +247,7 @@
   <div class="stat" data-k="clean">Puhtaus<b><i style="background:#8fd6c2"></i></b></div>
   <div class="stat" data-k="energy">Energia<b><i style="background:#b7d65a"></i></b></div>
   <div class="stat" data-k="mood">Mieliala<b><i style="background:#e87fb0"></i></b></div>
+  <button type="button" id="levelHud" hidden><span></span><b><i></i></b></button>
   <button type="button" id="homeworkHud" hidden>📚 Läksyt</button>
 </div>
 <div id="friendsHud" class="panel"></div>

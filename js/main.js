@@ -13,7 +13,7 @@ import { createParkedCars } from './parked-cars.js';
 import { mallInteraction } from './saari-mall.js';
 import { schoolInteraction } from './school.js';
 import { SUBJECTS, drawHomework } from './homework-questions.mjs';
-import { dailySubjects, normalizeHomework, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from './homework-state.mjs';
+import { dailySubjects, normalizeHomework, homeworkClock, advanceHomework, homeworkLocked, homeworkProgress, beginHomework, answerHomework } from './homework-state.mjs';
 import { saariLabelSize } from './poi-label.mjs';
 import { createFlora } from './flora.js';
 import { createGrass } from './grass.js';
@@ -47,6 +47,8 @@ import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
+import { UNLOCKS, XP, DAILY_CAP, normalizeXp, addXp, addMetres, levelProgress, levelOf, titleOf, ownGear, speedReach, energyThrift, turnBoost } from './experience.mjs';
+import { gearSignal, readGearSignal } from './gear-signal.mjs';
 import { stickSteer, walkTurn, rideTurn, turnDamper, DAMPING } from './steering.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
@@ -101,6 +103,8 @@ S.quests = normalizeQuests(S.quests);
 S.raceQueue = normalizeQueue(S.raceQueue);
 S.homework = normalizeHomework(S.homework);
 Object.assign(S,normalizeEquipment(S.tack,S.pets));
+S.xp = normalizeXp(S.xp, S);
+S.gear = ownGear(S.gear, levelOf(S.xp));
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
 if (!S.best || typeof S.best !== 'object') S.best = {};
 S.steeringSide = normalizeSteeringSide(S.steeringSide);
@@ -251,6 +255,7 @@ function refreshHud() {
   else $('#hGait').textContent = Math.abs(player.v) < 0.4 ? (player.swim ? 'Kelluu' : 'Seisoo') : player.swim ? 'Ui' : `${GAIT_NAME[gaitAt(player.v, traits())]} · ${Math.round(Math.abs(player.v) * 3.6)} km/h`;
   $('#hName').textContent = S.name;
   $('#hCoins').textContent = Math.floor(S.coins);
+  refreshLevel();
   for (const k in statEls) {
     const v = clamp(S.stats[k], 0, 100);
     statEls[k].querySelector('i').style.width = v + '%';
@@ -259,7 +264,59 @@ function refreshHud() {
 }
 const traits = () => traitsOf(decodeLook(S.look).breed);          // oman hevosen rodun ominaisuudet
 const feed = (pct) => addStat('food', mealPercent(pct, traits()));
-const addStat = (k, v) => { S.stats[k] = clamp(S.stats[k] + v, 0, 100); };
+const addStat = (k, v) => {
+  if (v > 0 && S.stats[k] < 90 && ['food', 'water', 'clean'].includes(k)) gainXp(XP.care, 'care');   // hoito kartuttaa, kun sille on tarve
+  S.stats[k] = clamp(S.stats[k] + v, 0, 100);
+};
+
+// ---------- Kokemus ----------
+const level = () => levelOf(S.xp);
+const gearOf = () => ownGear(S.gear, level());
+const today = () => homeworkClock().day;
+function gainXp(amount, kind = null) { showLevelUp(addXp(S.xp, amount, today(), kind)); }
+function showLevelUp(res) {
+  if (!res?.level) return;
+  S.newGear = true; save(); refreshRaceTargets(); refreshLevel();
+  const text = `⭐ Taso ${res.level}: ${titleOf(res.level)}! Sait: ${res.unlocked.map((u) => u.label.toLowerCase()).join(' ja ')}. Ota käyttöön ⭐-napista.`;
+  setTimeout(() => toast(text), 2600);                   // vasta palkinnon oman ilmoituksen jälkeen
+}
+function refreshLevel() {
+  const el = $('#levelHud'), p = levelProgress(S.xp);
+  el.hidden = !started;
+  el.classList.toggle('new', !!S.newGear);
+  el.querySelector('span').textContent = `⭐ Taso ${p.level}${S.newGear ? ' · uutta!' : ''}`;
+  el.querySelector('i').style.width = Math.round(p.share * 100) + '%';
+}
+function levelMenu() {
+  S.newGear = false; save(); refreshLevel();
+  let side = false;
+  const node = document.createElement('div'); node.className = 'rider-panel';
+  const cv = document.createElement('canvas'); cv.className = 'hprev'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Ratsastaja ja hevonen varusteissaan');
+  const turn = document.createElement('div'); turn.className = 'chips';
+  const flip = document.createElement('button'); flip.type = 'button'; flip.textContent = '🔍 Lähikuva / koko hevonen'; flip.onclick = () => { side = !side; draw(); }; turn.append(flip);
+  const draw = () => renderPreview(cv, S.coat, S.look, S.rider, side ? 'gear' : 'whole');
+  const info = document.createElement('details'), how = document.createElement('p'); how.className = 'note';
+  info.innerHTML = '<summary>Mistä kokemusta saa ja mitä se tekee?</summary>'; info.append(how);
+  node.append(cv, turn, info);
+  draw();
+  openMenu(() => {
+    const p = levelProgress(S.xp), mine = gearOf(), left = (k) => Math.max(0, DAILY_CAP[k] - (S.xp.day === today() ? S.xp.used[k] || 0 : 0));
+    how.innerHTML = `<b>Kokemusta saa:</b> läksyt ${XP.answer}/oikea vastaus ja ${XP.subject}/aine · tehtävä ${XP.quest} · uusi paikka ${XP.place} · kultakenkä ${XP.shoe} · läpäisty kisa ${XP.race} · oma ennätys ${XP.record} · hoito ${XP.care} · 100 m ratsastusta ${XP.ride} · kaverin tapaaminen ${XP.friend}.<br>Tänään vielä saatavilla: kisoista ${left('race')}, hoidosta ${left('care')}, ratsastuksesta ${left('ride')} ja kavereista ${left('friend')}. Muilla ei ole päivärajaa.<br><b>Taito:</b> kiitolaukka ${Math.round(speedReach(p.level) * 100)} % rodun huipusta, energiaa kuluu ${Math.round((1 - energyThrift(p.level)) * 100)} % vähemmän, kääntyy ${Math.round((turnBoost(p.level) - 1) * 100)} % herkemmin.`;
+    return {
+      title: `⭐ Taso ${p.level} · ${titleOf(p.level)}`,
+      sub: p.next ? `${p.total} kokemusta · seuraavaan tasoon ${p.next - p.total}` : `${p.total} kokemusta · korkein taso saavutettu!`,
+      node,
+      items: [...UNLOCKS.map((u) => {
+        const open = p.level >= u.level, on = mine[u.slot] === u.value;
+        return { label: `${open ? u.icon : '🔒'} ${u.label}${on ? ' ✓' : ''}`, note: !open ? `Avautuu tasolla ${u.level}` : on ? 'Käytössä · riisu napauttamalla' : 'Ota käyttöön', disabled: !open,
+          run: () => { S.gear = { ...mine, [u.slot]: on ? 'none' : u.value }; if (started) rebuildHorse(); save(); side = ['outer', 'gloves', 'whip'].includes(u.slot); draw(); } };
+      }), { label: '← Pelivalikko', run: openMainMenu }],
+    };
+  });
+}
+function refreshRaceTargets() {
+  for (const c of courses?.list || []) c.target = raceTarget(raceQuest(c.id), c, traits(), speedReach(level()));
+}
 function pay(cost) {
   if (!homeworkGuard()) return false;
   if (S.coins < cost) { toast('Ei tarpeeksi kolikoita 🪙'); return false; }
@@ -516,7 +573,7 @@ function placePois() {
   // Esteradat ja maastoradat
   courses = createCourses(scene, world, data, { makeLabel, makeFlag, toast, onFinish: courseFinished, extraDefs: lc ? lc.courseDefs : [] });
   for (const c of courses.list) {
-    c.target = raceTarget(raceQuest(c.id), c, traits());
+    c.target = raceTarget(raceQuest(c.id), c, traits(), speedReach(level()));
     const p = addPoi('course', c.name, c.start.x, c.start.n, c.gate, { emoji: c.emoji, color: c.color, r: 11, h: c.start.h, key: 'course|' + c.id });
     p.course = c;
   }
@@ -597,6 +654,8 @@ function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
+  if (result.passed && !practice) gainXp(XP.race, 'race');
+  if (result.record) gainXp(XP.record, 'race');
   save(); refreshHud();
   const lines = document.createElement('div');
   const cause = c.kind === 'show' ? `Pudotuksia: ${faults}` : `Kolautuksia: ${hits} · ohitettuja: ${faults}`;
@@ -759,6 +818,7 @@ function doQuestInteraction(action) {
   const result = pickup ? pickUpQuestItem(S.quests, q.id) : deliverQuestItem(S.quests, q.id, true);
   if (!result) return;
   S.coins += result.reward;
+  if (questStage(S.quests, q.id) === 'done') gainXp(XP.quest);
   save(); refreshHud();
   toast(result.reward ? (pickup ? `Löysit: ${q.item}` : `Toimitettu: ${q.item}`) + ` · +${result.reward} 🪙` :
     `Löysit: ${q.item}. Vie esine paikkaan ${questSpots.get(q.id).recipient.name}.`);
@@ -1169,6 +1229,7 @@ const nextOutfitPart = outfitSender(), nextHomePart = homeSender();
 let partTurn = 0, seatTurn = 0;
 // Asu ja koti vuorotellen. Koti lähtee vain luvalla; kielto lähettää tyhjän, jolloin koti poistuu kavereilta.
 function detailSignal(onFoot) {
+  if (Math.random() < .2) return gearSignal(level(), gearOf(), onFoot);   // taso ja kokemusvarusteet
   if (typeof S.shareHome === 'boolean' && ++partTurn % 2) return homeSignal(nextHomePart(S.shareHome ? S.home : null), onFoot);
   return outfitSignal(nextOutfitPart(S.rider, S.tack, S.pets), onFoot);
 }
@@ -1228,7 +1289,9 @@ function applyRemote(list) {
     live.add(f.code);
     let r = remote.get(f.code), outfit = outfits.get(f.code);
     if (!outfit) outfits.set(f.code, outfit = { read: outfitReceiver(), look: null });
-    const homePart = readHomeSignal(f.v), part = homePart || readOutfitSignal(f.v), fresh = part && !homePart && outfit.read(part);
+    const homePart = readHomeSignal(f.v), gearPart = readGearSignal(f.v), part = homePart || gearPart || readOutfitSignal(f.v);
+    const fresh = part && !homePart && !gearPart && outfit.read(part);
+    if (gearPart && gearPart.code !== outfit.gear?.code) { outfit.gear = gearPart; if (r && outfit.look) dressRemote(r, f, outfit.look); }
     if (homePart) readFriendHome(f, homePart);
     if (fresh) { outfit.look = fresh; if (r) dressRemote(r, f, fresh); }
     if (!r) {
@@ -1254,7 +1317,7 @@ function applyRemote(list) {
   for (const [c, r] of remote) if (!live.has(c)) { dropRemote(c, r); }
 }
 const remoteStyle = (f, outfit) => ({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.coat : '#8b5a2b', look: f.look,
-  ...(outfit ? { riderLook: outfit.rider, tack: outfit.tack } : { rider: '#2f9d9d' }) });
+  gear: outfits.get(f.code)?.gear?.gear, ...(outfit ? { riderLook: outfit.rider, tack: outfit.tack } : { rider: '#2f9d9d' }) });
 // Kaverin asu selvisi tai vaihtui: uusi hevonen ja kävelijä vanhojen tilalle samaan paikkaan.
 function dressRemote(r, f, outfit) {
   const old = r.horse, style = remoteStyle(f, outfit);
@@ -1330,7 +1393,7 @@ function updateRemote(dt) {
     if (r.bubble) { if (now > r.bubbleUntil) { scene.remove(r.bubble); r.bubble = null; } else r.bubble.position.set(r.x, gh(r.x, r.n) + 7.2, -r.n); }
     // Tapaamisbonus: lähelle ratsastaneet kaverit (30 min välein)
     if (Math.hypot(r.x - player.x, r.n - player.n) < 12 && now - (S.meet[r.code] || 0) > 1800000) {
-      S.meet[r.code] = now; S.coins += 5; addStat('mood', 10); save();
+      S.meet[r.code] = now; S.coins += 5; addStat('mood', 10); gainXp(XP.friend, 'friend'); save();
       toast(`Tapasit kaverin: ${r.name}! +5 🪙`);
     }
   }
@@ -1489,6 +1552,7 @@ async function addByCode(code) {
   } catch (e) { toast(String(e.message || e)); }
 }
 
+const friendLevel = (f) => { const l = outfits.get(f.code)?.gear?.level; return l ? `⭐ Taso ${l} ${titleOf(l)} · ` : ''; };
 function friendsMenu() {
   if (!syncEnabled()) return connectMenu();
   netTick();
@@ -1499,7 +1563,7 @@ function friendsMenu() {
       const on = f.age < 45000;
       items.push({
         label: `${on ? '🟢' : '⚪'} ${f.name}`,
-        note: on ? (f.x == null ? 'Sijainti ei jaossa' : `${Math.round(Math.hypot(f.x - player.x, f.n - player.n))} m päässä`) : `Viimeksi nähty ${Math.max(1, Math.round(f.age / 60000))} min sitten`,
+        note: friendLevel(f) + (on ? (f.x == null ? 'Sijainti ei jaossa' : `${Math.round(Math.hypot(f.x - player.x, f.n - player.n))} m päässä`) : `Viimeksi nähty ${Math.max(1, Math.round(f.age / 60000))} min sitten`),
         run: () => friendMenu(f),
       });
     }
@@ -1754,12 +1818,14 @@ function homeworkQuiz(id,feedback=null){
       [...q.choices.map((choice,i)=>({label:choice,run:()=>{
         const result=answerHomework(S.homework,id,day,index,i,S.coins);
         if(!result)return homeworkMenu();
-        S.coins=result.coins;save();refreshHud();homeworkTickAt=-1;tickHomework();
+        S.coins=result.coins;
+        gainXp((result.correct?XP.answer:0)+(result.done?XP.subject:0));save();refreshHud();homeworkTickAt=-1;tickHomework();
         homeworkQuiz(id,result);
       }})),{label:'← Keskeytä ja jatka myöhemmin',run:homeworkMenu}]};
   },{homework:true});
 }
 $('#homeworkHud').addEventListener('click',homeworkMenu);
+$('#levelHud').addEventListener('click',levelMenu);
 
 function mallContext(){
   if(!world)return null;
@@ -1915,7 +1981,7 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
   }
   if (prev.horse) { prev.sc.remove(prev.horse.group); prev.horse.dispose(); }
   const tackPreview = !!previewOptions?.tack;
-  prev.horse = createHorse({ coat, look, withRider: !tackPreview && !!riderLook, riderLook,
+  prev.horse = createHorse({ coat, look, withRider: !tackPreview && !!riderLook, riderLook, gear: gearOf(),
     ...(tackPreview ? {tack: previewOptions.tack} : {}) });
   prev.horse.group.rotation.y = previewOptions?.angle || 0;
   if (tackPreview) {
@@ -1934,6 +2000,8 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
     }
     prev.cam.position.copy(center).addScaledVector(out,distance);
     prev.cam.lookAt(center);
+  } else if (inspect === 'whole') {
+    prev.cam.position.set(5.1, 2.3, 4.9); prev.cam.lookAt(0, 1.35, .15);
   } else if (riderLook) {
     const focus = prev.horse.riderFocus;
     const hairPreview = ['hairColor', 'hairLength', 'hairStyle'].includes(inspect);
@@ -2568,6 +2636,7 @@ function openMainMenu() {
           closeMenu();horse.play('Pystyyn');
         } },
       ] : []),
+      { label: `⭐ Kokemus · taso ${level()} ${titleOf(level())}`, note: 'Avatut varusteet ja miten pisteitä saa', run: levelMenu },
       { label: '👤 Oma ratsastaja', run: () => riderMenu() },
       { label: '🐴 Hevosen varusteet', run: () => tackMenu() },
       { label: '🐾 Omat lemmikit', note: S.pets.active ? petDisplayName(S.pets.active) : 'Lemmikkikauppa kauppakeskuksessa', run: petMenu },
@@ -2628,17 +2697,17 @@ function rebuildHorse() {
   const { breed } = decodeLook(S.look);
   if (racedBreed !== null && racedBreed !== breed && courses?.active) courses.cancel('Kisa keskeytettiin, koska hevosen rotu vaihtui');
   racedBreed = breed;
-  for (const c of courses?.list || []) c.target = raceTarget(raceQuest(c.id), c, traits());
+  refreshRaceTargets();
   if (horse) {
     scene.remove(horse.group);
     horse.dispose();
   }
-  horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider, tack: S.tack });
+  horse = createHorse({ coat: S.coat, look: S.look, riderLook: S.rider, tack: S.tack, gear: gearOf() });
   scene.add(horse.group);
   applyQuestCharm();
   if (foot) {   // ulkonäkö vaihtui jalan ollessa
     scene.remove(foot.figure.group); foot.figure.dispose();
-    foot.figure = createWalker({ riderLook: S.rider, look: S.look });
+    foot.figure = createWalker({ riderLook: S.rider, look: S.look, gear: gearOf() });
     scene.add(foot.figure.group);
     horse.setRider(false);
   }
@@ -2705,7 +2774,7 @@ function dismount() {
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
     .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => onFootFree(p.x, p.n, 0.35) && ![homestead, ...friendSteads()].some((s) => s?.inHouse(p.x, p.n, 0.3)) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot) return toast('Tässä on liian ahdasta');
-  foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0, fast: gaitSel !== 0 };
+  foot = { figure: createWalker({ riderLook: S.rider, look: S.look, gear: gearOf() }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0, fast: gaitSel !== 0 };
   scene.add(foot.figure.group);
   horse.setRider(false);
   Object.assign(player, spot || world.findFree(player.x,player.n,3,.35) || {}, { v: 0, sink: 0 });
@@ -2799,7 +2868,7 @@ function wearStats(dt, sp, swimming=false, airborne=false) {
   const s = S.stats;
   const WEAR = 1 / 3;   // ruoan, veden ja energian kuluminen kolme kertaa hitaammaksi
   s.food = foodAfter(s.food, dt, foot ? 0 : sp * dt, traits(), swimming ? 'trot' : gaitAt(sp, traits())); s.water -= dt * (0.13 + sp * 0.008) * WEAR; s.clean -= dt * (0.04 + sp * 0.004);
-  s.energy = energyAfterMovement(s.energy,dt,sp,{racing:!!courses?.racing,swimming,airborne,traits:traits()});
+  s.energy = energyAfterMovement(s.energy,dt,sp,{racing:!!courses?.racing,swimming,airborne,traits:traits(),thrift:energyThrift(level())});
   s.mood -= dt * (0.04 + (Math.min(s.food, s.water, s.clean) < 20 ? 0.12 : 0)) - (sp > 2 ? dt * 0.03 : 0);
   for (const k in s) s[k] = clamp(s[k], 0, 100);
 }
@@ -2879,11 +2948,11 @@ function updatePlayer(dt) {
   player.swim = player.y < 0.3 && world.deepWater(player.x, player.n, stepLimit(player));
   gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
   const [walk, trot, canter, top] = gaitSpeeds(traits());                    // rodun huippunopeus määrää askellajit
-  const base = player.swim ? trot : [walk, trot, canter, canter + (top - canter) * gallopCharge][gait];   // uinti = täysi ravi
+  const base = player.swim ? trot : [walk, trot, canter, canter + (top * speedReach(level()) - canter) * gallopCharge][gait];   // uinti = täysi ravi
   const target = fwd > 0 ? fwd * base * tired : fwd * 2.5;
   player.v += (target - player.v) * Math.min(1, dt * (Math.abs(target) > Math.abs(player.v) ? 1.6 : 3));
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
-  const turnAngle = turning.step(steer * rideTurn(player.v), dt, DAMPING.ride);
+  const turnAngle = turning.step(steer * rideTurn(player.v) * turnBoost(level()), dt, DAMPING.ride);
   player.h += turnAngle;
 
   // Hyppy: Väli / Hyppy-nappi. Korkeus kasvaa vauhdin mukana.
@@ -2915,7 +2984,8 @@ function updatePlayer(dt) {
   const step = slideStep(free, player.x, player.n, nx - player.x, nn - player.n);
   if (step) {
     zooVisit?.moved(from, step, zooSwimming);
-    player.dist += Math.hypot(step.x - player.x, step.n - player.n);
+    const metres = Math.hypot(step.x - player.x, step.n - player.n);
+    player.dist += metres; showLevelUp(addMetres(S.xp, metres, today()));
     player.x = step.x; player.n = step.n; player.v *= 1 - (1 - step.along) * Math.min(1, dt * 3);
   } else player.v *= 0.3;
 
@@ -2991,7 +3061,7 @@ function updatePois(dt) {
     }
     if (p.group.userData.gem) p.group.userData.gem.rotation.y += 0.02;
     if (!due && (p.type === 'kiosk' || p.type === 'landmark') && d < p.r * 1.3 && !S.found.includes(p.key)) {
-      S.found.push(p.key); S.coins += 8; save();
+      S.found.push(p.key); S.coins += 8; gainXp(XP.place); save();
       toast(`${p.emoji} Löysit paikan: ${p.name} +8 🪙 (${S.found.length}/${discoverTotal()})`);
     }
     if (d < p.r && d < best) { best = d; nearest = p; }
@@ -3025,7 +3095,7 @@ function updatePois(dt) {
     if (!s.group.visible) continue;
     s.group.rotation.y += 0.03;
     if (!due && Math.hypot(s.x - player.x, s.n - player.n) < 3) {
-      s.group.visible = false; S.shoes.push(s.id); S.coins += 5; addStat('mood', 6);
+      s.group.visible = false; S.shoes.push(s.id); S.coins += 5; addStat('mood', 6); gainXp(XP.shoe);
       toast(`Kultainen hevosenkenkä! +5 🪙 (${S.shoes.length}/${shoes.length})`); save();
     }
   }
