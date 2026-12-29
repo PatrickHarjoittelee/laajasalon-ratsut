@@ -8,10 +8,10 @@ const turns = (pts) => pts.slice(1, -1).map((p, i) => { const a = pts[i], b = pt
 const road = (pts, kind = 'road', w = 6.5) => ({ pts, kind, w });
 
 test('mutka pyöristyy myös risteyksessä ja kahden tien saumassa', () => {
-  const [a, b, c] = smoothRoads([road([[0, 0], [40, 0]]), road([[40, 0], [60, 30]]), road([[40, 0], [40, -30]])]);
+  const [a, b, c] = smoothRoads([road([[0, 0], [40, 0]]), road([[40, 0], [60, 30]]), road([[40, 0], [30, 30]])]);
   assert.deepEqual(a.pts.at(-1), b.pts[0]);                              // sauma pysyy kiinni
   assert.ok(Math.max(...turns([...a.pts, ...b.pts.slice(1)])) < 0.3);
-  assert.deepEqual(c.pts, [[40, 0], [40, -30]]);
+  assert.deepEqual(c.pts, [[40, 0], [30, 30]]);
   const through = smoothRoads([road([[0, 0], [30, 0], [50, 25]]), road([[30, 0], [30, -40]])])[0];
   assert.ok(through.pts.length > 5); assert.ok(dist([30, 0], through.pts) <= 1.001);
 });

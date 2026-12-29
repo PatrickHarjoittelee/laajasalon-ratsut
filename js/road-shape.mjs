@@ -159,7 +159,7 @@ function bendArc(a, b, c, reach) {
   const trim = Math.min(la * 0.48, lc * 0.48, 2 * reach / Math.sin(turn / 2));
   if (trim < 0.3) return null;
   const p = [b[0] - u[0] * trim, b[1] - u[1] * trim], q = [b[0] + v[0] * trim, b[1] + v[1] * trim];
-  const steps = 2 * Math.max(2, Math.min(8, Math.ceil(turn / 0.16)));
+  const steps = 2 * Math.max(1, Math.min(6, Math.ceil(turn / 0.3)));
   return Array.from({ length: steps + 1 }, (_, k) => { const t = k / steps, s = 1 - t; return [s * s * p[0] + 2 * s * t * b[0] + t * t * q[0], s * s * p[1] + 2 * s * t * b[1] + t * t * q[1]]; });
 }
 export const bendReach = (w) => Math.min(1, w * 0.35);
@@ -185,6 +185,12 @@ export function smoothRoads(roads, { fixed = () => false, valid = () => true } =
   });
 }
 
+// Tihennetyt välipisteet pois suorilta (2 cm tarkkuus)
+function straighten(pts) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length - 1; i++) { const a = out.at(-1), b = pts[i], c = pts[i + 1]; if (Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 0.02 * gap(a, c)) out.push(b); }
+  return [...out, pts.at(-1)];
+}
 // Kävelytien osuus ajoradan alla jää pois: laatat eivät pilkistä ajoradan läpi. margin = kuinka syvälle reunan alle tie jatkuu.
 export function hideUnderRoads(roads, margin = 0.9) {
   const cell = 24, grid = new Map();
@@ -202,7 +208,7 @@ export function hideUnderRoads(roads, margin = 0.9) {
     const pts = densify(path.pts, 1.5), out = []; let run = [], cut = false;
     for (const p of pts) if (under(...p)) { cut = true; if (run.length) { run.push(p); if (run.length > 1) out.push(run); } run = []; run.last = p; } else { if (!run.length && run.last) run.push(run.last); run.push(p); }
     if (run.length > 1) out.push(run);
-    return cut ? out.map((r) => ({ ...path, pts: [...r] })) : [path];
+    return cut ? out.map((r) => ({ ...path, pts: straighten(r) })) : [path];
   };
 }
 
@@ -231,7 +237,7 @@ export function edgeAt(pts, i, before, after) {
   return { nx: -n, nn: x, k: Math.min(1.5, 1 / Math.max(0.1, x * u[0] + n * u[1])) };
 }
 
-// Risteyksen täyttö: viuhka solmusta ulospäin, reuna kaartuu haaralta toiselle. → [{ kind, center, rim: [[x, n]…], w }]
+// Risteyksen täyttö: viuhka kulmasta ulospäin, reuna kaartuu haaralta toiselle. → [{ kind, center, rim: [[x, n]…], w }]
 const CORNER = { path: 1.8, minor: 3.5, road: 5, main: 6 };
 export function junctionFillets(roads, skip = () => false) {
   const nodes = new Map(), out = [];
@@ -256,8 +262,10 @@ export function junctionFillets(roads, skip = () => false) {
       if (L < 0.35) return;
       const corner = [p[0] + a.dir[0] * ta - a.dir[1] * a.hw, p[1] + a.dir[1] * ta + a.dir[0] * a.hw];
       const s = [corner[0] + a.dir[0] * L, corner[1] + a.dir[1] * L], e = [corner[0] + b.dir[0] * L, corner[1] + b.dir[1] * L], rim = [];
-      for (let k = 0; k <= 8; k++) { const t = k / 8, q = 1 - t; rim.push([q * q * s[0] + 2 * q * t * corner[0] + t * t * e[0], q * q * s[1] + 2 * q * t * corner[1] + t * t * e[1]]); }
-      out.push({ road: small.road, center: p, rim });
+      const steps = small.road.kind === 'path' ? 4 : 8;
+      for (let k = 0; k <= steps; k++) { const t = k / steps, q = 1 - t; rim.push([q * q * s[0] + 2 * q * t * corner[0] + t * t * e[0], q * q * s[1] + 2 * q * t * corner[1] + t * t * e[1]]); }
+      const back = unit(corner, p), deep = Math.min(1, gap(corner, p));      // alkaa vähän tien reunan alta
+      out.push({ road: small.road, center: [corner[0] + back[0] * deep, corner[1] + back[1] * deep], rim });
     });
   }
   return out;

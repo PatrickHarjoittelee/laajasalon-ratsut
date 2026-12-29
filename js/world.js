@@ -136,9 +136,9 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null, skirts = 
 
 // Tienpäiden puolikaaret ja risteysten kaarevat kulmat: viuhkat, jotka seuraavat maastoa. Jäävät teiden alle ja täyttävät vain kolot.
 function fanMesh(fans, color, y, layer, gh, surface) {
-  const pos = [], uv = [], idx = [], RINGS = 3;
+  const pos = [], uv = [], idx = [];
   for (const { center: [cx, cn], rim, span } of fans) {
-    const base = pos.length / 3, put = (x, n) => { pos.push(x, gh(x, n) + 0.04, -n); uv.push(0.5 + (x - cx) / span * 0.3, n / TILE_LENGTH[surface.kind]); };
+    const RINGS = Math.max(1, Math.ceil(span / 7)), base = pos.length / 3, put = (x, n) => { pos.push(x, gh(x, n) + 0.04, -n); uv.push(0.5 + (x - cx) / span * 0.3, n / TILE_LENGTH[surface.kind]); };
     put(cx, cn);
     for (let r = 1; r <= RINGS; r++) for (const [x, n] of rim) put(cx + (x - cx) * r / RINGS, cn + (n - cn) * r / RINGS);
     const m = rim.length, at = (r, i) => (r ? base + 1 + (r - 1) * m + i : base);
@@ -584,8 +584,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (!fans.has(k)) fans.set(k, { kind: road.kind, surface, list: [] });
     fans.get(k).list.push({ center, rim, span: Math.max(...rim.map(([x, n]) => Math.hypot(x - center[0], n - center[1]))) });
   };
-  for (const { line, p, dir } of roadEnds) addFan(line, p, Array.from({ length: 11 }, (_, i) => {
-    const a = Math.PI * (i / 10 - 0.5), c = Math.cos(a) * line.w / 2, d = Math.sin(a) * line.w / 2;
+  for (const { line, p, dir } of roadEnds) addFan(line, p, Array.from({ length: 7 }, (_, i) => {
+    const a = Math.PI * (i / 6 - 0.5), c = Math.cos(a) * line.w / 2, d = Math.sin(a) * line.w / 2;
     return [p[0] + dir[0] * c - dir[1] * d, p[1] + dir[1] * c + dir[0] * d];
   }));
   for (const { road, center, rim } of junctionFillets(data.roads, (r) => decks.has(r))) {
