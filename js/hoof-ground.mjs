@@ -16,7 +16,8 @@ export function ridingSupport(world, x, n, limit = Infinity) {
   // The rider model already had fifty millimetres of clearance on terrain.
   // On raised roadway meshes use their actual top, not that underlying terrain.
   // Oman kodin ja kotitallin lattiat ovat maan yläpuolella.
-  return Math.max(world.heightAt(x, n) + .05, world.roadHeightAt(x, n, limit) + .018, world.floorAt?.(x, n) ?? -Infinity);
+  // Rannalla seurataan näkyvää maanpintaa ja vedessä matalikon pohjaa.
+  return Math.max((world.groundAt ?? world.heightAt)(x, n) + .05, world.roadHeightAt(x, n, limit) + .018, world.floorAt?.(x, n) ?? -Infinity);
 }
 
 // Muistaa kulkijan korkeuden (gx, gn, gy), jotta sillan alta voi kulkea. Siirtymän jälkeen aloitetaan ylimmältä pinnalta.

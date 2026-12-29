@@ -22,14 +22,14 @@ export function golfRockHeight(x,n,base,centreHeight){
   return base+Math.max(0,GOLF_ROCK.top-centreHeight)*(1-r)**2;
 }
 
-// The source indices refer to data/laajasalo.json and the shared region base
-// (same eastern road indices). Check geometry before applying any surface override.
+// Pururadan pätkät tunnistetaan sijainnista, ei teiden järjestysnumeroista: viikoittainen karttapäivitys siirtää numeroita.
+const WOODEN_BRIDGE=[570.3,250.3];
 export function markTrailRoads(roads){
-  const indices=new Set(FOREST_TRAILS.flatMap(t=>t.roadIndices));
-  return roads.map((r,i)=>{
-    if(!indices.has(i)||r.kind!=='path')return r;
-    const trail=FOREST_TRAILS.find(t=>t.roadIndices.includes(i));
-    const onTrail=p=>trail.points.some(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<.3);
-    return onTrail(r.pts[0])&&onTrail(r.pts.at(-1))?{...r,surface:trail.id==='aittasaari'&&i===1474?'wood':'woodchips',forestTrail:true}:r;
+  const near=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1])<.3;
+  return roads.map(r=>{
+    if(r.kind!=='path')return r;
+    const trail=FOREST_TRAILS.find(t=>r.pts.every(p=>t.points.some(q=>near(p,q))));
+    if(!trail)return r;
+    return {...r,surface:r.pts.length===2&&r.pts.some(p=>near(p,WOODEN_BRIDGE))?'wood':'woodchips',forestTrail:true};
   });
 }

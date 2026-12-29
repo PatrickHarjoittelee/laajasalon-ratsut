@@ -42,9 +42,10 @@ jobs:
       - name: Tallenna haettu data repoon (puhelimet lataavat sen staattisena)
         if: github.event_name != 'push' || contains(github.event.head_commit.message, '[fetch]')
         run: |
+          node tools/regions.mjs   # aluepaketit samasta datasta, muuten tarkistus pysähtyy eroon
           if [ -f data/laajasalo.json ] && [ -n "$(git status --porcelain data)" ]; then
             git config user.name "github-actions"; git config user.email "actions@users.noreply.github.com"
-            git add data/laajasalo.json data/vihrea.json data/rakennettu.json && git commit -m "Karttadata päivitetty" && git push origin HEAD:main
+            git add data/laajasalo.json data/vihrea.json data/rakennettu.json data/regions && git commit -m "Karttadata päivitetty" && git push origin HEAD:main
           fi
         continue-on-error: true
       - name: Versionumero (esim. 26Jou22.44)

@@ -28,8 +28,8 @@ function harness(S) {
     let menuBuild=null,zooVisit=null,saariTraffic={actors:[]},trams={vehicles:[]},dogWalkers=null;
     const courses={racing:false,active:null,collide(){},update(){},hud(){return ''},cancel(){this.active=null}};
     let gaitSel=0,jumpReq=-1e9,leadRope=null,camOffYaw=0;
-    const world={inWater:()=>swim,rideable:()=>true,rideableTerrain:()=>true,walkable:()=>true,mallAt:()=>null,hoofSurface:()=> 'grass',isSea:()=>swim};
-    const SWIM_SPEED=7.5,stepLimit=()=>0,trackedGroundPose=()=>({y:2}),sinkStep=()=>0,swimY=y=>y;
+    const world={inWater:()=>swim,deepWater:()=>swim,wadeDepth:()=>0,wadeable:()=>false,rideable:()=>true,rideableTerrain:()=>true,walkable:()=>true,mallAt:()=>null,hoofSurface:()=> 'grass',isSea:()=>swim};
+    const SWIM_SPEED=7.5,SWIM_DEPTH=.56,WATER_Y=-.25,createSplashes=()=>({group:{},hit(){},update(){}}),hoofSplashes=()=>0,ridingSupport=()=>0,stepLimit=()=>0,trackedGroundPose=()=>({y:2}),sinkStep=()=>0,swimY=y=>y;
     const gameAudio={impacts:[],sample(){},impact(kind){this.impacts.push(kind)}};
     const hoofContacts=()=>({}),seaDistance=()=>0,makeWake=()=>({mesh:{},update(){}});
     const scene={add(){},remove(){}},element={hidden:false,textContent:''},$=()=>element;

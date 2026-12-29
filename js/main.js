@@ -50,7 +50,9 @@ import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-sig
 import { stickSteer, walkTurn, rideTurn, turnDamper, DAMPING } from './steering.mjs';
 import { guardPress } from './press-guard.mjs';
 import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarget, traitRows } from './breed-traits.mjs';
-import { SWIM_SPEED, swimY, sinkStep, makeWake } from './swimming.mjs';
+import { SWIM_SPEED, WATER_Y, swimY, sinkStep, makeWake } from './swimming.mjs';
+import { createSplashes, hoofSplashes } from './splash.js';
+import { SWIM_DEPTH } from './shallows.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
 import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscreen.mjs';
 import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
@@ -1318,9 +1320,10 @@ function updateRemote(dt) {
     if (r.foot) updateRemoteFoot(r, dt);
     else {
       toWorld(r.horse.group, r.x, r.n, r.h);
-      r.sink = sinkStep(r.sink, world.inWater(r.x, r.n), dt);
-      r.horse.group.position.y = swimY(r.horse.group.position.y, r.horse.bodyCenter, r.sink);
-      r.horse.animate(r.v, dt);
+      const ground = trackedGroundPose(world, r, r.horse.group.scale.x);
+      r.sink = sinkStep(r.sink, world.deepWater(r.x, r.n, stepLimit(r)), dt);
+      r.horse.group.position.y = swimY(ground.y, r.horse.bodyCenter, r.sink);
+      r.mask = wadeSplash(r.horse, r.mask, r.horse.animate(r.v, dt, 0, 0, r.sink > .3 ? null : ground.at), r, r.sink);
     }
     if (r.pet) updateRemotePet(r, dt);
     r.label.position.set(r.x, gh(r.x, r.n) + (r.foot ? 3.2 : 4.6), -r.n);
@@ -1403,10 +1406,10 @@ function updateRemotePet(r, dt) {
   }
   m.setCarried(false); g.scale.setScalar(1);
   const at = r.foot.at, limit = stepLimit(at);
-  r.petAt = followPet(r.petAt, at, dt, (x, n) => world.walkable(x, n, .18) && !world.inWater(x, n, limit));
+  r.petAt = followPet(r.petAt, at, dt, (x, n) => (world.walkable(x, n, .18) && !world.inWater(x, n, limit)) || world.wadeable(x, n, .18, limit));
   g.visible = !!r.petAt;
   if (!r.petAt) return;
-  g.position.set(r.petAt.x, ridingSupport(world, r.petAt.x, r.petAt.n, limit), -r.petAt.n); g.rotation.set(0, r.petAt.h, 0);
+  g.position.set(r.petAt.x, petLevel(r.petAt, limit), -r.petAt.n); g.rotation.set(0, r.petAt.h, 0);
   m.update(dt, r.petAt.v);
   if (!r.leash) { r.leash = createReins({ color: '#a64b37', half: .012, tall: .012, sag: 2 }); r.leash.mesh.frustumCulled = false; scene.add(r.leash.mesh); }
   r.leash.mesh.visible = true;
@@ -1438,6 +1441,7 @@ function updateRemoteFoot(r, dt) {
   remoteStool(r, seat, floor);
   figure.group.position.set(r.x, floor, -r.n);
   figure.group.rotation.y = r.h;
+  walkSplash(r.foot, r.x, r.n, r.h, r.v, dt);
   figure.animate(r.v, dt, leading, seat ? (seat.eat ? 'eat' : 'sit') : null, seat?.y);
   r.horse.group.visible = !!h;
   if (!h) return;
@@ -1453,7 +1457,7 @@ function updateRemoteFoot(r, dt) {
   const ground = trackedGroundPose(world, h, r.horse.group.scale.x);
   r.horse.group.position.set(h.x, ground.y, -h.n);
   r.horse.group.rotation.y = h.h;
-  r.horse.animate(h.v, dt, 0, 0, ground.at);
+  h.mask = wadeSplash(r.horse, h.mask, r.horse.animate(h.v, dt, 0, 0, ground.at), h);
 }
 
 const ARROWS = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
@@ -2399,10 +2403,10 @@ function updateCompanion(dt){
       m.update(dt,false);g.visible=fitCarriedPet(m,horse?.petCarrier?.());
     }else{
       m.setCarried(false);g.scale.setScalar(1);
-      const open=(x,n)=>world.walkable(x,n,.18)&&!world.inWater(x,n,stepLimit(player));
+      const open=(x,n)=>(world.walkable(x,n,.18)&&!world.inWater(x,n,stepLimit(player)))||world.wadeable(x,n,.18,stepLimit(player));
       petWalker=followPet(petWalker,player,dt,open);
       if(petWalker){
-        g.position.set(petWalker.x,ridingSupport(world,petWalker.x,petWalker.n,stepLimit(player)),-petWalker.n);g.rotation.set(0,petWalker.h,0);m.update(dt,petWalker.v);
+        g.position.set(petWalker.x,petLevel(petWalker,stepLimit(player)),-petWalker.n);g.rotation.set(0,petWalker.h,0);m.update(dt,petWalker.v);
         if(!petRope){petRope=createReins({color:'#a64b37',half:.012,tall:.012,sag:2});petRope.mesh.name='Lemmikin hihna';petRope.mesh.frustumCulled=false;scene.add(petRope.mesh);}
         petRope.mesh.visible=true;g.updateWorldMatrix(true,true);m.leashAnchor.getWorldPosition(petRing);
         const hand=foot.figure.petHand?.(petHand)||foot.figure.leadHand(petHand);petRope.update(0,hand,petRing);
@@ -2699,7 +2703,7 @@ function dismount() {
   // Alas vasemmalta; ahtaassa paikassa oikealta tai hevosen takaa
   const s = Math.sin(player.h), c = Math.cos(player.h);
   const spot = [[c, s, 1.3], [-c, -s, 1.3], [-s, c, 2.4], [s, -c, 2.4]]
-    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => world.walkable(p.x, p.n, 0.35) && ![homestead, ...friendSteads()].some((s) => s?.inHouse(p.x, p.n, 0.3)) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
+    .map(([dx, dn, d]) => ({ x: player.x + dx * d, n: player.n + dn * d })).find((p) => onFootFree(p.x, p.n, 0.35) && ![homestead, ...friendSteads()].some((s) => s?.inHouse(p.x, p.n, 0.3)) && (!zooVisit || zooVisit.allows(player, p.x, p.n, S)));
   if (!spot) return toast('Tässä on liian ahdasta');
   foot = { figure: createWalker({ riderLook: S.rider, look: S.look }), x: player.x, n: player.n, h: player.h, v: 0, calling: false, t: 0, fast: gaitSel !== 0 };
   scene.add(foot.figure.group);
@@ -2736,7 +2740,7 @@ function updateWaitingHorse(dt) {
   else if (foot.leading) {
     const s = leadStep(foot, player, Math.abs(player.v), dt);
     foot.h = s.h; foot.v = s.v;
-    const step = slideStep((x, n) => world.walkable(x, n, BODY_R), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
+    const step = slideStep((x, n) => world.walkable(x, n, BODY_R) || world.wadeable(x, n, BODY_R, stepLimit(foot)), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
     if (step) { foot.x = step.x; foot.n = step.n; } else foot.v *= 0.3;
     if (d > LEAD_BREAK) setLeading(false, 'Hevonen jäi jumiin ja köysi irtosi. Kutsu se luoksesi.');
   } else if (foot.calling && d > 2.6) {
@@ -2745,7 +2749,7 @@ function updateWaitingHorse(dt) {
     turn = Math.atan2(Math.sin(turn), Math.cos(turn));
     foot.h += clamp(turn, -3 * dt, 3 * dt);
     foot.v += (Math.min(SWIM_SPEED, d * 1.2) * Math.max(0.15, Math.cos(turn)) - foot.v) * Math.min(1, dt * 3);
-    const step = slideStep((x, n) => world.walkable(x, n, BODY_R), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
+    const step = slideStep((x, n) => world.walkable(x, n, BODY_R) || world.wadeable(x, n, BODY_R, stepLimit(foot)), foot.x, foot.n, Math.sin(foot.h) * foot.v * dt, -Math.cos(foot.h) * foot.v * dt);
     if (step) { foot.x = step.x; foot.n = step.n; } else foot.v *= 0.3;
     if (d > 70 || foot.t > 12) {
       const near = world.findFree(player.x + 2.5, player.n + 1, 30, BODY_R + 0.1);
@@ -2757,7 +2761,7 @@ function updateWaitingHorse(dt) {
   if (!menuBuild && !big.open && (foot.leading || foot.calling)) trafficStep(ground.y,impactSpeed(foot,oldX,oldN,dt),oldX,oldN);
   horse.group.position.set(foot.x, ground.y, -foot.n);
   horse.group.rotation.y = foot.h;
-  horse.animate(foot.v, dt, 0, 0, ground.at);
+  foot.mask = wadeSplash(horse, foot.mask, horse.animate(foot.v, dt, 0, 0, ground.at), foot);
 }
 
 const turning = turnDamper();
@@ -2765,7 +2769,8 @@ function updateOnFoot(dt, fwd, steer) {
   if (foot.seat && (fwd || performance.now() - jumpReq < 220)) { standUp(); jumpReq = -1e9; }
   const still = !!foot.seat || foot.cooking;            // istuu tai kokkaa
   if (still) { fwd = steer = 0; jumpReq = -1e9; turning.reset(); }
-  const target = fwd > 0 ? fwd * (foot.fast ? 4.4 : 1.8) : fwd * 1.3;
+  const depth = world.wadeDepth(player.x, player.n, stepLimit(player));
+  const target = (fwd > 0 ? fwd * (foot.fast ? 4.4 : 1.8) : fwd * 1.3) * (1 - .45 * clamp(depth / SWIM_DEPTH, 0, 1));   // vesi hidastaa kahlaajaa
   player.v += (target - player.v) * Math.min(1, dt * 8);
   if (Math.abs(player.v) < 0.05 && !target) player.v = 0;
   player.h += turning.step(steer * walkTurn(player.v), dt, DAMPING.walk);
@@ -2774,10 +2779,10 @@ function updateOnFoot(dt, fwd, steer) {
     player.vy -= 18 * dt; player.y += player.vy * dt;
     if (player.y <= 0) { player.y = 0; player.vy = 0; }
   }
-  const from = { x: player.x, n: player.n };
-  const step = still ? null : slideStep((x, n) => world.walkable(x, n, 0.35) && !(foot.leading && (world.mallAt(x,n)||world.schoolAt?.(x,n))) && (!zooVisit || zooVisit.allows(from, x, n, S)),
+  const from = { x: player.x, n: player.n }, fromSea = !!zooVisit && depth > 0 && world.isSea(player.x, player.n);
+  const step = still ? null : slideStep((x, n) => onFootFree(x, n, 0.35) && !(foot.leading && (world.mallAt(x,n)||world.schoolAt?.(x,n))) && (!zooVisit || zooVisit.allows(from, x, n, S, fromSea)),
     player.x, player.n, Math.sin(player.h) * player.v * dt, -Math.cos(player.h) * player.v * dt);
-  if (step) { zooVisit?.moved(from, step); player.x = step.x; player.n = step.n; } else player.v *= 0.3;
+  if (step) { zooVisit?.moved(from, step, fromSea); player.x = step.x; player.n = step.n; } else player.v *= 0.3;
   const g = foot.figure.group;
   g.position.set(player.x, trackedGroundPose(world, player, 1).y + player.y, -player.n);
   g.rotation.y = player.h;
@@ -2786,7 +2791,8 @@ function updateOnFoot(dt, fwd, steer) {
   if (foot.leading) leadRope.update(0, foot.figure.leadHand(ropeHand), horse.leadRing(ropeRing));
   showMountButton();
   wearStats(dt, Math.abs(foot.v));
-  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), 0, { count: 0, landing: false }, () => 'grass', false);
+  const stepped = player.y <= 0 && walkSplash(foot, player.x, player.n, player.h, player.v, dt);
+  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), Math.abs(player.v) * .5, { count: stepped ? 1 : 0, landing: false }, () => 'water', stepped);
 }
 
 function wearStats(dt, sp, swimming=false, airborne=false) {
@@ -2836,7 +2842,27 @@ function trafficStep(ground,speed,prevX,prevN) {
 
 let gallopCharge = 0;
 let liftedHooves = 0;
-let wake = null;
+let wake = null, wasSwimming = false;
+const splashes = createSplashes();
+scene.add(splashes.group);
+// Kahlaaminen: jalankulkijan reitti, lemmikin uintikorkeus sekä roiskeet kavioista ja askelista
+const onFootFree = (x, n, r) => world.walkable(x, n, r) || world.wadeable(x, n, r, foot ? stepLimit(player) : undefined);
+const petLevel = (p, limit) => { const y = ridingSupport(world, p.x, p.n, limit); return world.inWater(p.x, p.n, limit) ? Math.max(y, WATER_Y - .26) : y; };
+const splashNear = (x, n) => Math.hypot(x - player.x, n - player.n) < 90;
+function wadeSplash(horseModel, before = 0, mask, at, sink = 0) {
+  if (sink < .3 && splashNear(at.x, at.n)) hoofSplashes(splashes, horseModel, before, mask, at, (x, n) => world.wadeDepth(x, n, stepLimit(at)));
+  return mask;
+}
+function walkSplash(state, x, n, h, v, dt) {
+  const depth = splashNear(x, n) ? world.wadeDepth(x, n, stepLimit(state.at || player)) : 0, speed = Math.abs(v);
+  if (depth < .03 || speed < .3) { state.stride = 0; return false; }
+  state.stride = (state.stride || 0) + speed * dt;
+  if (state.stride < .35 + speed * .12) return false;
+  state.stride = 0; state.left = !state.left;
+  const side = state.left ? -.11 : .11;
+  splashes.hit(x + Math.cos(h) * side + Math.sin(h) * .15, n + Math.sin(h) * side - Math.cos(h) * .15, h, v, .06 + speed * .045);
+  return true;
+}
 const BODY_R = 0.9;   // hevosen tarvitsema väli seinään (m)
 function updatePlayer(dt) {
   const wasAirborne = !roofRide && (player.y > 0 || player.vy > 0);
@@ -2850,7 +2876,7 @@ function updatePlayer(dt) {
   if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
   const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kisassa vain rotu ratkaisee vauhdin
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
-  player.swim = player.y < 0.3 && world.inWater(player.x, player.n, stepLimit(player));
+  player.swim = player.y < 0.3 && world.deepWater(player.x, player.n, stepLimit(player));
   gallopCharge = gait === 3 && fwd > 0 && !player.swim ? Math.min(1, gallopCharge + dt / 2.6) : Math.max(0, gallopCharge - dt * 0.8);
   const [walk, trot, canter, top] = gaitSpeeds(traits());                    // rodun huippunopeus määrää askellajit
   const base = player.swim ? trot : [walk, trot, canter, canter + (top - canter) * gallopCharge][gait];   // uinti = täysi ravi
@@ -2882,7 +2908,7 @@ function updatePlayer(dt) {
   if (cr?.hop) { player.v *= 0.45; gallopCharge *= 0.3; player.vy = Math.max(player.vy, cr.hop); }   // kolautus hidastaa, mutta hevonen kömpii yli
   // Seinän vieressä hevonen liukuu seinää pitkin eikä jumitu
   const from = { x: player.x, n: player.n };
-  const zooSwimming = !!zooVisit && player.swim && world.isSea(player.x, player.n);
+  const zooSwimming = !!zooVisit && world.inWater(player.x, player.n, stepLimit(player)) && world.isSea(player.x, player.n);
   const free = (x, n) => world.rideable(x, n, BODY_R, { y: player.y, speed: Math.abs(player.v), from: [player.x, player.n] })
     && (!zooVisit || zooVisit.allows(from, x, n, S, zooSwimming));
   if (!world.rideableTerrain(player.x, player.n, BODY_R)) { const f = world.findFree(player.x, player.n, 60, BODY_R + 0.1); if (f) { nx = player.x = f.x; nn = player.n = f.n; } }
@@ -2907,11 +2933,17 @@ function updatePlayer(dt) {
   if (!wake) { wake = makeWake(); scene.add(wake.mesh); }
   wake.update(player.x, player.n, player.h, player.sink, sp, dt);
   horse.group.rotation.y = player.h;
+  const plunged = player.swim && !wasSwimming && sp > 3;
+  if (plunged) { splashes.hit(player.x + Math.sin(player.h) * .8, player.n - Math.cos(player.h) * .8, player.h, player.v, 1); splashes.hit(player.x, player.n, player.h, player.v, .8); }
+  wasSwimming = player.swim;
   const footMask = horse.animate(player.v, dt, !roofRide && player.y > 0.04 ? 1 : 0, player.vy, roofRide || player.sink > 0.3 ? null : contactGround.at);
   const moving = !!fwd && sp > .4 && Math.hypot(player.x - previousX, player.n - previousN) > dt * .20;
   const contact = player.swim ? { count: 0, landing: false } : hoofContacts(liftedHooves, footMask, wasAirborne, !roofRide && (player.y > 0 || player.vy > 0), moving);
+  const wading = world.wadeDepth(player.x, player.n, stepLimit(player)) > .03;
+  if (contact.landing && wading) for (const i of [0, 1, 2, 3]) { const [side, ahead] = horse.hoofSpot(i); splashes.hit(player.x + Math.cos(player.h) * side + Math.sin(player.h) * ahead, player.n + Math.sin(player.h) * side - Math.cos(player.h) * ahead, player.h, player.v, .9); }
+  else if (moving && !wasAirborne && player.y <= 0) wadeSplash(horse, liftedHooves, footMask, player, player.sink);
   liftedHooves = moving ? footMask : 0;
-  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => world.hoofSurface(player.x, player.n), moving && !player.swim);
+  gameAudio.sample(dt, () => seaDistance(player.x, player.n, world.isSea), sp, contact, () => wading ? 'water' : world.hoofSurface(player.x, player.n), moving && !player.swim);
   if (courses) {
     courses.update(dt, player);
     const hud = courses.hud(player), el = $('#courseHud');
@@ -3302,6 +3334,7 @@ function loop(now) {
     if (!updatePois.warned && Math.min(S.stats.food,S.stats.water,S.stats.clean,S.stats.mood) < 15) { updatePois.warned = true; toast(`${S.name} tarvitsee hoitoa — käy tallilla`); setTimeout(() => { updatePois.warned = false; }, 60000); }
   }
   world?.updateWater(now / 1000, lightDir, waterDaylight);
+  splashes.update(dt, waterDaylight);
   world?.namedBridges?.setDaylight(waterDaylight); trams?.setDaylight(waterDaylight);
 
   if (flora) {

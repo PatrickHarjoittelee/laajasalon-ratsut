@@ -66,6 +66,7 @@ export function createHorse(options={}) {
   }
   updateTack();
   const ankles=ids.map(id=>rig[id+'2']);
+  const hoofPoint=new T.Vector3();
   const legs=ids.map((id,i)=>{
     const joints=[0,1,2].map(k=>rig[id+k]),at=joints.map(b=>rest[bones.indexOf(b)]);
     return {joints,at,upper:-at[1].y,lower:-at[2].y,knee:i<2?1:-1,slip:[0,0,0],goal:[0,0,0]};
@@ -200,6 +201,8 @@ export function createHorse(options={}) {
     },
     get action(){return current;},
     leadRing(out){rig.Head.updateWorldMatrix(true,false);return rig.Head.localToWorld(out.set(0,-.264,.4));},
+    // Kavion paikka askeleen kohdalla: sivulle ja eteen hevosen keskeltä (m)
+    hoofSpot(i){ankles[i].updateWorldMatrix(true,false);const p=group.worldToLocal(hoofPoint.setFromMatrixPosition(ankles[i].matrixWorld));return [p.x*B.scale,p.z*B.scale];},
     get bodyCenter(){return B.scale*height*(rig.Body.position.y-.1);},
     riderFocus:B.scale*height*1.68+B.riderK*.685,
     dispose(){mesh.skeleton.dispose();group.traverse(o=>o.geometry?.dispose());reins?.mesh.material.dispose();carrier?.dispose();},

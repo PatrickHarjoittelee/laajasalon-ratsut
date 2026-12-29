@@ -48,11 +48,12 @@ test('both mapped trail routes build in the regional gameplay world and pay rewa
 });
 test('bark overrides are aligned with original map roads and do not alter unrelated roads',()=>{
   const marked=markTrailRoads(data.roads);
-  const selected=new Set(FOREST_TRAILS.flatMap(t=>t.roadIndices));
-  for(let i=0;i<marked.length;i++){
-    if(selected.has(i)){assert.ok(marked[i].forestTrail,'road '+i);assert.ok(['woodchips','wood'].includes(marked[i].surface));}
-    else assert.equal(marked[i],data.roads[i]);
-  }
+  const selected=marked.filter((r,i)=>r!==data.roads[i]);
+  assert.equal(selected.length,3);
+  for(const r of selected){assert.ok(r.forestTrail);assert.equal(r.kind,'path');}
+  assert.deepEqual(selected.map(r=>[r.surface,r.pts.length]).sort((a,b)=>a[1]-b[1]),[['wood',2],['woodchips',114],['woodchips',150]]);
+  // Karttapäivitys saa muuttaa teiden järjestystä
+  assert.equal(markTrailRoads([...data.roads].reverse()).filter(r=>r.forestTrail).length,3);
 });
 test('locally dominant conifer forests populate legal dry land without blocking the trail, for streamed regions too',()=>{
   for(const trail of FOREST_TRAILS){

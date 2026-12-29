@@ -62,7 +62,7 @@ export function makeWater({ width, height, isWater, minX, maxN, metersPerPixel, 
   }]);
   uniforms.shoreMap.value = mask;
   const material = new THREE.ShaderMaterial({
-    uniforms, fog: true,
+    uniforms, fog: true, transparent: true, depthWrite: false,   // roiskeet eivät leikkaudu vedenpintaan
     defines: lite ? { WATER_LITE: 1 } : {},
     vertexShader: `
       varying vec3 waterWorld;
@@ -112,14 +112,21 @@ export function makeWater({ width, height, isWater, minX, maxN, metersPerPixel, 
         tint = mix(tint, vec3(0.20, 0.34, 0.44), 0.30 * grazing * grazing);
         vec3 color = mix(nightColor * (0.87 + edge * 0.28), tint, daylight);
         color += vec3(ripples * fade * (0.20 + 0.80 * daylight) + sheen * daylight);
-        gl_FragColor = vec4(max(color, vec3(0.0)), 1.0);
+        // Rantavaahto huuhtoo edestakaisin, ja matalassa pohja näkyy läpi
+        float wash = 0.054 + 0.003 * sin(elapsed * 0.9 + dot(p, vec2(0.11, 0.17))) + 0.002 * sin(dot(p, vec2(1.9, -1.3)) + elapsed);
+        float foam = 1.0 - smoothstep(0.002, 0.009, abs(depth - wash));
+        color = mix(color, vec3(0.86, 0.93, 0.94) * mix(0.30, 1.0, daylight), 0.42 * foam);
+        float clear = mix(0.46, 1.0, smoothstep(0.06, 0.29, depth));
+        // Rantapenkereen raosta näkyy multaa, ei taivasta
+        if (depth <= 0.0) { color = vec3(0.20, 0.16, 0.09) * mix(0.25, 1.0, daylight); clear = 1.0; }
+        gl_FragColor = vec4(max(color, vec3(0.0)), max(clear, foam * 0.75));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
       }`,
   });
   return {
-    material, mask,
+    material, mask, pixels,
     update(timeSeconds, lightDir, day = 1) {
       uniforms.elapsed.value = timeSeconds;
       if (lightDir) uniforms.sunlight.value.copy(lightDir);
