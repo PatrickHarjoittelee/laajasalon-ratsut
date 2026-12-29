@@ -44,3 +44,14 @@ test('oikea kartta: keskilinja siirtyy enintään metrin ja luvut ovat ehjiä', 
   smooth.forEach((r, i) => { for (const p of r.pts) assert.ok(dist(p, roads[i].pts) <= 1.01, `tie ${i}`); });
   for (const { rim } of junctionFillets(roads)) assert.ok(rim.flat().every(Number.isFinite));
 });
+test('suojatie tulee kadun ylitykseen, ei kadun viereen eikä katuun päättyvälle polulle', async () => {
+  const { crosswalks } = await import('../js/road-shape.mjs');
+  const street = [road([[-50, 0], [50, 0]])], path = (...pts) => road(pts, 'path', 2.4);
+  assert.equal(crosswalks(street, [path([5, -20], [5, 20])]).length, 1);
+  assert.equal(crosswalks(street, [path([5, -20], [5, 0]), path([5, 0], [5, 20])]).length, 1);   // ylitys kahdesta polusta
+  assert.equal(crosswalks(street, [path([5, -20], [5, 0])]).length, 0);
+  assert.equal(crosswalks(street, [path([-40, 5], [40, 5])]).length, 0);
+  assert.equal(crosswalks(street, [path([5, -20], [5, 20]), path([8, -20], [8, 20])]).length, 1);
+  const [z] = crosswalks(street, [path([-10, -10], [10, 10])]);           // vino ylitys: raidat kadun suuntaan
+  assert.deepEqual(z.along, [1, 0]); assert.ok(Math.abs(Math.abs(z.step[1]) - 1) < 1e-9);
+});

@@ -270,3 +270,42 @@ export function junctionFillets(roads, skip = () => false) {
   }
   return out;
 }
+
+// Suojatiet: kohdat, joissa kävelytie jatkuu kadun yli molemmille puolille. roads ja paths pyöristettyinä.
+// → [{ x, n, along: kadun suunta, step: siirtymä raidalta toiselle (1 m kadun poikki), w }]
+export function crosswalks(roads, paths) {
+  const cell = 30, grid = new Map(), out = [];
+  for (const r of roads) for (let i = 1; i < r.pts.length; i++) {
+    const a = r.pts[i - 1], b = r.pts[i];
+    for (let x = Math.floor((Math.min(a[0], b[0]) - 1) / cell); x <= Math.floor((Math.max(a[0], b[0]) + 1) / cell); x++)
+      for (let n = Math.floor((Math.min(a[1], b[1]) - 1) / cell); n <= Math.floor((Math.max(a[1], b[1]) + 1) / cell); n++) { const k = x + ':' + n; if (!grid.has(k)) grid.set(k, []); grid.get(k).push({ a, b, r }); }
+  }
+  const visit = (p, q) => {
+    const seen = new Set();
+    for (let x = Math.floor(Math.min(p[0], q[0]) / cell); x <= Math.floor(Math.max(p[0], q[0]) / cell); x++) for (let n = Math.floor(Math.min(p[1], q[1]) / cell); n <= Math.floor(Math.max(p[1], q[1]) / cell); n++) for (const s of grid.get(x + ':' + n) || []) {
+      if (seen.has(s)) continue;
+      seen.add(s);
+      const u = unit(s.a, s.b), d = unit(p, q), sin = u[0] * d[1] - u[1] * d[0];
+      if (Math.abs(sin) < 0.55) continue;                // lähes kadun suuntainen kulku ei ole ylitys
+      const wx = s.a[0] - p[0], wn = s.a[1] - p[1], t = (wx * u[1] - wn * u[0]) / (d[0] * u[1] - d[1] * u[0]), at = [p[0] + d[0] * t, p[1] + d[1] * t];
+      const along = (at[0] - s.a[0]) * u[0] + (at[1] - s.a[1]) * u[1];
+      if (t < 0 || t > gap(p, q) || along < 0 || along > gap(s.a, s.b)) continue;
+      if (out.some((o) => Math.hypot(o.x - at[0], o.n - at[1]) < 4.5)) continue;   // rinnakkaiset kulkutiet: yksi suojatie
+      out.push({ x: at[0], n: at[1], along: u, step: [d[0] / sin, d[1] / sin], w: s.r.w });
+    }
+  };
+  // Kulkutien pitää jatkua kadun reunan yli molempiin suuntiin, joten mitataan 6 metrin jänne ylityksen ympäriltä.
+  const chains = paths.map((p) => p.pts), joined = linkEnds(paths).map(({ a, aStart, b, bStart }) => {
+    const x = aStart ? a.pts.slice(0, 8).reverse() : a.pts.slice(-8), y = bStart ? b.pts.slice(0, 8) : b.pts.slice(-8).reverse();
+    return [...x, ...y.slice(1)];
+  });
+  for (const pts of [...chains, ...joined]) {
+    const at = [0]; for (let i = 1; i < pts.length; i++) at.push(at[i - 1] + gap(pts[i - 1], pts[i]));
+    const total = at.at(-1);
+    for (let i = 1; i < pts.length; i++) if (at[i] > 2.5 && at[i - 1] < total - 2.5) {
+      const from = Math.max(0, (2.5 - at[i - 1]) / (at[i] - at[i - 1] || 1)), to = Math.min(1, (total - 2.5 - at[i - 1]) / (at[i] - at[i - 1] || 1)), mix = (t) => [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+      if (to > from) visit(mix(from), mix(to));
+    }
+  }
+  return out;
+}

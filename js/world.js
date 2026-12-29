@@ -15,7 +15,7 @@ import { makeShallows, SWIM_DEPTH } from './shallows.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, OLD_WORLD, pip, area } from './geo.js';
-import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, smoothRoads, joinLines, edgeAt, junctionFillets, hideUnderRoads } from './road-shape.mjs';
+import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, smoothRoads, joinLines, edgeAt, junctionFillets, hideUnderRoads, crosswalks } from './road-shape.mjs';
 import { lampRoadIndex } from './street-lamps.mjs';
 import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
 import { GRID, SURFACES, decodeLegacyGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
@@ -526,9 +526,14 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const layer = road.kind === 'path' ? grids.foot : grids.drive;
     return splitBySurface(road, (x, n) => usable(surfaceAt(layer, x, n)));
   };
-  const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, crossing, road.w + 1) : [road]);
   const dryRoad = (x, n) => !insideReserve(x, n) && !isWaterPx(x, n);
   const rounded = smoothRoads(data.roads, { fixed: (r) => decks.has(r), valid: dryRoad }).map((r) => (decks.has(r) ? { ...r, deck: decks.get(r) } : r));
+  // Suojatiet asfalttikaduille. Kaistaviivat katkeavat niiden kohdalla.
+  const zebras = data.demo ? [] : crosswalks(rounded.filter((r) => /^(road|main)$/.test(r.kind) && !r.deck), rounded.filter((r) => r.kind === 'path' && !r.deck && !r.forestTrail))
+    .filter(({ x, n }) => dryRoad(x, n) && !inForest(x, n) && (!grids || (usable(surfaceAt(grids.drive, x, n)) || 'asphalt') === 'asphalt'));
+  const zebraNear = nearIndex(zebras.map(({ x, n }) => [x, n]));
+  const noLines = (x, n, reach) => crossing(x, n, reach) || zebraNear(x, n, 4);
+  const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, noLines, road.w + 1) : [road]);
   const hide = hideUnderRoads(rounded.filter((r) => r.kind !== 'path' && !r.deck));
   const { lines: pieces, ends: roadEnds } = joinLines(rounded.flatMap((r) => (r.kind === 'path' && !r.deck ? hide(r) : [r])).flatMap(roadPieces).flatMap(surfaced).flatMap(lined));
   for (const road of pieces) {
@@ -598,6 +603,21 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (!m) continue;
     m.name = `Risteys: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
     hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer - 0.4, m.position.y);
+  }
+
+  if (zebras.length) {
+    const pos = [], idx = [], put = (x, n) => pos.push(x, Math.max(hoofGround.heightAt(x, n), heightAt(x, n) + 0.12) + 0.012, -n);
+    for (const { x, n, along: [ax, an], step: [sx, sn], w } of zebras) {
+      const half = w / 2 - 0.45, count = Math.floor((2 * half + 0.5) / 1), first = -(count - 1) / 2;
+      for (let i = 0; i < count; i++) {
+        const base = pos.length / 3, s = first + i;
+        for (const l of [-1.5, 0, 1.5]) for (const e of [-0.25, 0.25]) put(x + sx * (s + e) + ax * l, n + sn * (s + e) + an * l);
+        for (const k of [0, 2]) idx.push(base + k, base + k + 2, base + k + 1, base + k + 1, base + k + 2, base + k + 3);
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const m = new THREE.Mesh(g, lam('#e4e6e4', 11)); m.name = 'Suojatiet'; m.receiveShadow = true; m.userData.tiles = 'near'; m.userData.count = zebras.length; scene.add(m);
   }
 
   if (skirts.length) {
