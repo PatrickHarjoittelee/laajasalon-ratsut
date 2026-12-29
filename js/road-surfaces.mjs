@@ -21,7 +21,7 @@ export const HOOF_SOUND = Object.freeze({ asphalt: 'asphalt', red: 'asphalt', pa
 // Kuviointi: teillä ja kaduilla kaistaviivat (ei pihateillä eikä risteyksissä), kävelytien asfaltti vaaleampi ja sileämpi kuin ajoradan
 export const roadStyle = (kind, surface) => (surface === 'asphalt' && kind === 'main' ? 'lane' : surface === 'asphalt' && kind === 'road' ? 'street' : surface === 'asphalt' && kind === 'path' ? 'walk' : surface);
 
-export const TILE_LENGTH = Object.freeze({ asphalt: 9, lane: 12, street: 9, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
+export const TILE_LENGTH = Object.freeze({ asphalt: 9, joint: 9, lane: 12, street: 9, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -35,7 +35,7 @@ const rand = (x, y, seed = 0) => {
 
 export function roadTile(surface, width, height) {
   const bytes = new Uint8ClampedArray(width * height * 4);
-  const base = { asphalt: [112, 115, 116], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [145, 137, 122], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
+  const base = { asphalt: [112, 115, 116], joint: [108, 112, 114], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [210, 192, 156], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
   if (!base) throw new RangeError('Unknown road surface');
   for (let j = 0; j < height; j++) {
     const v = (j + 0.5) / height;
@@ -67,8 +67,8 @@ export function roadTile(surface, width, height) {
         if (Math.abs(u - 0.5) < (surface === 'lane' ? 0.011 : 0.013) && v > 0.3 && v < 0.62) val += 128;       // keskiviivan katko
         if (Math.abs(edge - 0.05) < 0.007) val += 105;                          // reunaviiva
       } else if (surface === 'walk' || surface === 'red') {
-        val = fine * 6 + coarse * 4 + (1 - smooth(0.02, 0.05, edge)) * 30;
-      } else if (surface === 'dust') {                    // kivituhka: tasainen ja vaalea, reuna sekoittuu ruohoon
+        val = fine * 6 + coarse * 4 + (1 - smooth(0.02, 0.05, edge)) * 9;
+      } else if (surface === 'dust' || surface === 'gravel') { // kivituhka ja sora: tasainen ja vaalea ilman ajouria, reuna sekoittuu ruohoon
         val = fine * 8 + coarse * 5 + Math.sin(v * 4 * Math.PI + u * 7) * 3 - (1 - smooth(0.0, 0.1 + wobble, edge)) * 34;
         warmth = (1 - smooth(0.0, 0.1 + wobble, edge)) * 14;
       } else if (surface === 'sand') {
@@ -76,30 +76,18 @@ export function roadTile(surface, width, height) {
       } else if (surface === 'bark') {
         const chip = rand(Math.floor(i / 4 + j / 7), Math.floor(j / 3), 19);
         val = (chip - 0.5) * 62 + fine * 12;
+      } else if (surface === 'joint') {                   // risteys: ei vaaleita reunoja, jotta pätkien saumat eivät näy
+        val = fine * 8 + coarse * 3;
       } else if (surface === 'asphalt') {
         const worn = Math.sin(v * 4 * Math.PI + u * 9) * 2;
         val = fine * 8 + coarse * 3 + worn + (1 - smooth(0, 0.055, edge)) * 20;
       } else {
         const track = Math.max(1 - smooth(0.055, 0.137, Math.abs(u - 0.28 + wobble)), 1 - smooth(0.055, 0.137, Math.abs(u - 0.72 + wobble * 0.7)));
         const shoulder = 1 - smooth(0.005, 0.12 + wobble, edge);
-        // Epäsäännöllinen, varjostettu murske: ei neliskulmaisia kohinablokkeja.
-        let aggregate = 0;
-        if (surface === 'gravel') {
-          const gx = u * 35, gy = v * 83, ix = Math.floor(gx), iy = Math.floor(gy);
-          let best = Infinity, tone = 0, rx = 0, ry = 0;
-          for (let oy = -1; oy <= 1; oy++) for (let ox = -1; ox <= 1; ox++) {
-            const cx = ix + ox, cy = iy + oy, wy = ((cy % 83) + 83) % 83;
-            const tx = gx - cx - (0.17 + rand(cx, wy, 911) * 0.66), ty = gy - cy - (0.17 + rand(cx, wy, 731) * 0.66);
-            const d = Math.hypot(tx * (0.85 + rand(cx, wy, 97) * 0.5), ty);
-            if (d < best) { best = d; tone = rand(cx, wy, 67); rx = tx; ry = ty; }
-          }
-          const mask = 1 - smooth(0.29, 0.49, best);
-          aggregate = mask * (9 + tone * 33 - (rx + ry) * 28) - (1 - mask) * 9;
-        }
         const stone = rand(Math.floor(i / 4), Math.floor(j / 5), 71);
-        const pebble = surface === 'gravel' ? aggregate : stone > 0.81 ? 14 : stone < 0.14 ? -18 : 0;
-        val = (surface === 'gravel' ? 14 : 9) * fine + (7 - track * 4) * coarse + pebble * (1 - track * 0.5);
-        val += track * 18 - shoulder * 15 + Math.sin(v * 2 * Math.PI * 3 + u * 22) * (surface === 'gravel' ? 1.5 : 4);
+        const pebble = stone > 0.81 ? 14 : stone < 0.14 ? -18 : 0;
+        val = 9 * fine + (7 - track * 4) * coarse + pebble * (1 - track * 0.5);
+        val += track * 18 - shoulder * 15 + Math.sin(v * 2 * Math.PI * 3 + u * 22) * 4;
         warmth = shoulder * 8;
       }
       const k = (j * width + i) * 4;

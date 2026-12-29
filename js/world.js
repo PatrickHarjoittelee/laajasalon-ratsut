@@ -15,7 +15,7 @@ import { makeShallows, SWIM_DEPTH } from './shallows.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, OLD_WORLD, pip, area } from './geo.js';
-import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, sharedRoadNodes, roundRoadBends } from './road-shape.mjs';
+import { bridgeDecks, deckAt, junctions, nearIndex, splitAtJunctions, smoothRoads, joinLines, edgeAt, junctionFillets, hideUnderRoads, crosswalks } from './road-shape.mjs';
 import { lampRoadIndex } from './street-lamps.mjs';
 import { roadSurface, roadStyle, roadTile, TILE_LENGTH, HOOF_SOUND } from './road-surfaces.mjs';
 import { GRID, SURFACES, decodeLegacyGrid, surfaceAt, splitBySurface, matchHouses, houseStyle, wallCells } from './built.mjs';
@@ -81,7 +81,7 @@ function fillMesh(polys, color, y, layer) {
 // skirts: siltojen reunapalkit kerätään tähän
 function ribbonMesh(lines, color, y, layer, gh = null, surface = null, skirts = null) {
   const pos = [], idx = [], uv = surface ? [] : null;
-  for (let { pts, w, deck } of lines) {
+  for (let { pts, w, deck, before, after } of lines) {
     if (pts.length < 2) continue;
     if (gh) { // tihennetään, jotta tie seuraa maastoa
       const dense = [pts[0]];
@@ -92,18 +92,16 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null, skirts = 
       pts = dense;
     }
     const base = pos.length / 3;
-    const hw = w / 2;
     let distance = 0, last = null;
     for (let i = 0; i < pts.length; i++) {
       const p = pts[i];
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      let dx = b[0] - a[0], dn = b[1] - a[1];
-      const len = Math.hypot(dx, dn) || 1;
-      dx /= len; dn /= len;
-      const nx = -dn, nn = dx;
+      const { nx, nn, k: miter } = edgeAt(pts, i, before, after), hw = w / 2 * miter;
       // Reunat seuraavat maastoa erikseen: tie ei jää vaakasuoraksi rinteessä ilmaan tai maan alle, ja hevonen kulkee tien pinnalla
       const x1 = p[0] + nx * hw, n1 = p[1] + nn * hw, x2 = p[0] - nx * hw, n2 = p[1] - nn * hw;
-      const g1 = gh ? gh(x1, n1) : 0, g2 = gh ? gh(x2, n2) : 0, dy = deck ? deckAt(deck, p[0], p[1]) : -Infinity;
+      let g1 = gh ? gh(x1, n1) : 0, g2 = gh ? gh(x2, n2) : 0;
+      // Leveän tien keskikohta voi olla kummulla: nostetaan tietä, jotta nurmi ei puske läpi
+      if (gh && w > 4) { const up = Math.min(0.3, Math.max(0, ...[0.25, 0.5, 0.75].map((t) => gh(x1 + (x2 - x1) * t, n1 + (n2 - n1) * t) - g1 - (g2 - g1) * t))); g1 += up; g2 += up; }
+      const dy = deck ? deckAt(deck, p[0], p[1]) : -Infinity;
       const y1 = gh ? Math.max(g1, dy) + 0.04 : 0, y2 = gh ? Math.max(g2, dy) + 0.04 : 0;
       const side = skirts && dy > Math.min(g1, g2) + 0.3 ? [[x1, y1, -n1], [x2, y2, -n2]] : null;
       if (side && last) for (const s of [0, 1]) {
@@ -132,6 +130,27 @@ function ribbonMesh(lines, color, y, layer, gh = null, surface = null, skirts = 
   g.setIndex(idx);
   if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   const mesh = new THREE.Mesh(g, lam(color, layer, surface ? { map: surface.map } : {}));
+  mesh.position.y = y;
+  return mesh;
+}
+
+// Tienpäiden puolikaaret ja risteysten kaarevat kulmat: viuhkat, jotka seuraavat maastoa. Jäävät teiden alle ja täyttävät vain kolot.
+function fanMesh(fans, color, y, layer, gh, surface) {
+  const pos = [], uv = [], idx = [];
+  for (const { center: [cx, cn], rim, span } of fans) {
+    const RINGS = Math.max(1, Math.ceil(span / 7)), base = pos.length / 3, put = (x, n) => { pos.push(x, gh(x, n) + 0.04, -n); uv.push(0.5 + (x - cx) / span * 0.3, n / TILE_LENGTH[surface.kind]); };
+    put(cx, cn);
+    for (let r = 1; r <= RINGS; r++) for (const [x, n] of rim) put(cx + (x - cx) * r / RINGS, cn + (n - cn) * r / RINGS);
+    const m = rim.length, at = (r, i) => (r ? base + 1 + (r - 1) * m + i : base);
+    for (let r = 0; r < RINGS; r++) for (let i = 1; i < m; i++) {
+      if (r) idx.push(at(r, i - 1), at(r + 1, i - 1), at(r, i), at(r, i), at(r + 1, i - 1), at(r + 1, i)); else idx.push(base, at(1, i - 1), at(1, i));
+    }
+  }
+  if (!idx.length) return null;
+  const g = new THREE.BufferGeometry(), normals = new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const mesh = new THREE.Mesh(g, lam(color, layer, { map: surface.map }));
   mesh.position.y = y;
   return mesh;
 }
@@ -507,22 +526,26 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     const layer = road.kind === 'path' ? grids.foot : grids.drive;
     return splitBySurface(road, (x, n) => usable(surfaceAt(layer, x, n)));
   };
-  const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, crossing) : [road]);
-  const protectedNode = sharedRoadNodes(data.roads);
-  const roundedRoad = (r) => decks.has(r) ? { ...r, deck: decks.get(r) } : {
-    ...r, pts: roundRoadBends(r.pts, r.w, p => protectedNode(p) || crossing(p[0], p[1], 6),
-      (x, n) => !insideReserve(x, n) && !isWaterPx(x, n))
-  };
-  const pieces = data.roads.map(roundedRoad).flatMap(roadPieces).flatMap(surfaced).flatMap(lined);
+  const dryRoad = (x, n) => !insideReserve(x, n) && !isWaterPx(x, n);
+  const rounded = smoothRoads(data.roads, { fixed: (r) => decks.has(r), valid: dryRoad }).map((r) => (decks.has(r) ? { ...r, deck: decks.get(r) } : r));
+  // Suojatiet asfalttikaduille. Kaistaviivat katkeavat niiden kohdalla.
+  const zebras = data.demo ? [] : crosswalks(rounded.filter((r) => /^(road|main)$/.test(r.kind) && !r.deck), rounded.filter((r) => r.kind === 'path' && !r.deck && !r.forestTrail))
+    .filter(({ x, n }) => dryRoad(x, n) && !inForest(x, n) && (!grids || (usable(surfaceAt(grids.drive, x, n)) || 'asphalt') === 'asphalt'));
+  const zebraNear = nearIndex(zebras.map(({ x, n }) => [x, n]));
+  const noLines = (x, n, reach) => crossing(x, n, reach) || zebraNear(x, n, 4);
+  const lined = (road) => (/^(lane|street)$/.test(roadStyle(road.kind, roadSurface(road))) ? splitAtJunctions(road, noLines, road.w + 1) : [road]);
+  const hide = hideUnderRoads(rounded.filter((r) => r.kind !== 'path' && !r.deck));
+  const { lines: pieces, ends: roadEnds } = joinLines(rounded.flatMap((r) => (r.kind === 'path' && !r.deck ? hide(r) : [r])).flatMap(roadPieces).flatMap(surfaced).flatMap(lined));
   for (const road of pieces) {
     const surface = roadSurface(road);
     const key = road.kind + ':' + surface + (road.plain ? ':risteys' : '');
     if (!roadGroups.has(key)) roadGroups.set(key, { surface, kind: road.kind, plain: road.plain, lines: [] });
     roadGroups.get(key).lines.push(road);
   }
-  const saariAggregate = data.demo ? null : makeSaariAggregate();
-  for (const { surface, kind, plain, lines } of roadGroups.values()) {
-    const style = plain ? surface : roadStyle(kind, surface);
+  // Ajotiet ovat selvästi ylempänä kuin kävelytiet ja polut, joten kävelytie ei piirry ajoradan yli.
+  const ROAD_LEVEL = { path: [0.07, 5], minor: [0.1, 6], road: [0.11, 7], main: [0.12, 8] };
+  const roadTint = (surface, kind) => (surface === 'asphalt' && kind === 'road' ? '#eeeeef' : '#ffffff');
+  const tileMap = (style) => {
     if (!maps.has(style)) {
       const w = lite ? 128 : 256, h = w * 2;
       const texture = new THREE.DataTexture(roadTile(style, w, h), w, h);
@@ -535,9 +558,15 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       texture.needsUpdate = true;
       maps.set(style, texture);
     }
-    const [y, layer] = ({ minor: [0.08, 6], road: [0.09, 7], main: [0.1, 8], path: [0.12, 9] })[kind] || [0.08, 6];
-    const tint = surface === 'asphalt' ? ({ road: '#dedee0' })[kind] || '#ffffff' : '#ffffff';
-    const m = ribbonMesh(lines, tint, y, layer, heightAt, { kind: style, map: maps.get(style) }, skirts);
+    return maps.get(style);
+  };
+  const saariAggregate = data.demo ? null : makeSaariAggregate();
+  for (const { surface, kind, plain, lines } of roadGroups.values()) {
+    const style = plain ? 'joint' : roadStyle(kind, surface);
+    tileMap(style);
+    const [y, layer] = ROAD_LEVEL[kind] || ROAD_LEVEL.minor, up = plain ? 0.004 : 0;   // risteyksen pinta peittää viivojen päät
+    const tint = roadTint(surface, kind);
+    const m = ribbonMesh(lines, tint, y + up, layer + (plain ? 0.4 : 0), heightAt, { kind: style, map: maps.get(style) }, skirts);
     if (m) {
       m.name = `Tie: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
       hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer, m.position.y);
@@ -550,6 +579,45 @@ export function buildWorld(scene, data, { lite = false } = {}) {
         }
       }
     }
+  }
+
+  // Kulmien täytöt teiden alle
+  const fans = new Map();
+  const addFan = (road, center, rim) => {
+    if (!dryRoad(...center) || !rim.every(([x, n]) => dryRoad(x, n))) return;
+    const surface = roadSurface(road), k = road.kind + ':' + surface;
+    if (!fans.has(k)) fans.set(k, { kind: road.kind, surface, list: [] });
+    fans.get(k).list.push({ center, rim, span: Math.max(...rim.map(([x, n]) => Math.hypot(x - center[0], n - center[1]))) });
+  };
+  for (const { line, p, dir } of roadEnds) addFan(line, p, Array.from({ length: 7 }, (_, i) => {
+    const a = Math.PI * (i / 6 - 0.5), c = Math.cos(a) * line.w / 2, d = Math.sin(a) * line.w / 2;
+    return [p[0] + dir[0] * c - dir[1] * d, p[1] + dir[1] * c + dir[0] * d];
+  }));
+  for (const { road, center, rim } of junctionFillets(data.roads, (r) => decks.has(r))) {
+    if (road.kind === 'path' && inForest(...center)) addFan({ ...road, wild: true }, center, rim);
+    else addFan(grids ? { ...road, ...((s) => (s ? { surface: s, city: true } : {}))(usable(surfaceAt(road.kind === 'path' ? grids.foot : grids.drive, ...center))) } : road, center, rim);
+  }
+  for (const { kind, surface, list } of fans.values()) {
+    const [y, layer] = ROAD_LEVEL[kind] || ROAD_LEVEL.minor, style = kind === 'path' ? roadStyle(kind, surface) : surface === 'asphalt' ? 'joint' : surface;
+    const m = fanMesh(list, roadTint(surface, kind), y - 0.006, layer - 0.4, heightAt, { kind: style, map: tileMap(style) });
+    if (!m) continue;
+    m.name = `Risteys: ${kind} · ${surface}`; m.receiveShadow = true; m.userData.tiles = 'near'; scene.add(m);
+    hoofGround.addMesh(m.geometry.attributes.position.array, m.geometry.index.array, HOOF_SOUND[surface], layer - 0.4, m.position.y);
+  }
+
+  if (zebras.length) {
+    const pos = [], idx = [], put = (x, n) => pos.push(x, Math.max(hoofGround.heightAt(x, n), heightAt(x, n) + 0.12) + 0.012, -n);
+    for (const { x, n, along: [ax, an], step: [sx, sn], w } of zebras) {
+      const half = w / 2 - 0.45, count = Math.floor((2 * half + 0.5) / 1), first = -(count - 1) / 2;
+      for (let i = 0; i < count; i++) {
+        const base = pos.length / 3, s = first + i;
+        for (const l of [-1.5, 0, 1.5]) for (const e of [-0.25, 0.25]) put(x + sx * (s + e) + ax * l, n + sn * (s + e) + an * l);
+        for (const k of [0, 2]) idx.push(base + k, base + k + 2, base + k + 1, base + k + 1, base + k + 2, base + k + 3);
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+    const m = new THREE.Mesh(g, lam('#e4e6e4', 11)); m.name = 'Suojatiet'; m.receiveShadow = true; m.userData.tiles = 'near'; m.userData.count = zebras.length; scene.add(m);
   }
 
   if (skirts.length) {
@@ -813,10 +881,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.wood.forEach((w) => poly(w, '#5f9a5a'));
   data.water.forEach((w) => poly(w, '#3f86b0'));
   cx.lineCap = 'round'; cx.lineJoin = 'round';
-  for (const r of data.roads) {
+  // Ajotiet päällimmäisinä ja pari pikseliä paksumpina kuin kävelytiet, polut ja hiekkatiet
+  const ROAD_PX = { path: 1, minor: 2, road: 3.2, main: 4.4 }, ORDER = ['path', 'minor', 'road', 'main'];
+  for (const r of data.roads.slice().sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))) {
     cx.beginPath(); r.pts.forEach(([x, n], i) => (i ? cx.lineTo(X(x), Y(n)) : cx.moveTo(X(x), Y(n))));
     cx.strokeStyle = r.kind === 'path' ? '#d9c79c' : '#f4f1ea';
-    cx.lineWidth = Math.max(1, r.w / MINI_S * (r.kind === 'path' ? 1.2 : 1.1));
+    cx.lineWidth = ROAD_PX[r.kind] || 2;
     cx.stroke();
   }
   for (const b of namedBridges.bridges) {
