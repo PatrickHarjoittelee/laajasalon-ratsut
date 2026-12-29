@@ -124,7 +124,16 @@ test('dismounting preserves rider size for every breed and both body types', asy
     assert.ok(Math.abs(walking.y-mounted.y)<.004,`${B.name} ${body}: torso height changed from ${mounted.y} to ${walking.y}`);
     const standing=bounds(w.group);
     const height=standing.getSize(new Vector3()).y;
-    assert.ok(height>1.38*B.riderK && height<1.53*B.riderK,`${B.name} height ${height}`);
+    // Original standing height with this outfit was 1.43302 m at unit scale.
+    assert.ok(Math.abs(height-(1.43302*B.riderK+.10))<.002,`${B.name} height ${height}`);
+    const legs=h.group.getObjectByName('Rider').children.find(o=>o.isMesh);
+    const ankleDrop=(1.68-1.0462)*B.riderK+.10;
+    const hip=legs.localToWorld(new Vector3(0,1.68,0));
+    assert.ok(Math.abs(hip.y-bounds(legs).min.y-ankleDrop)<.001,'stirrups follow boots');
+    for(let i=0;i<60;i++){
+      w.animate(1.8,1/60);
+      assert.ok(bounds(w.group).min.y>=-.005,'no foot below ground during walking');
+    }
     assert.ok(Math.abs(standing.min.y)<.005,'feet stay at ground level');
     // Leading, rotation and translation use the new world-space hand position.
     for(let i=0;i<60;i++) w.animate(1.8,1/60,true);

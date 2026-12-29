@@ -233,6 +233,8 @@ function riderUpper(R, riderLook, colors, rider) {
 }
 
 // Ratsastaja jalan. Katsoo +z-suuntaan, jalkapohjat tasolla y = 0.
+// World metres per segment. Undo the rider scale before changing local joints.
+export const RIDER_LEG_EXTENSION = .10;
 export function createWalker({ torsoModel, riderLook = null, riderColor = null, rider = '#3b6ea5', scale = 1 } = {}) {
   const colors = riderLook ? { ...riderColors(riderLook), ...(riderColor || {}) } : null;
   const group = new THREE.Group(), body = new THREE.Group();
@@ -250,20 +252,22 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
     const g = new THREE.Group(), P = parts();
     build(P); g.add(P.mesh()); g.position.set(x, y - FEET, z); body.add(g); return g;
   };
-  const KNEE = .4;
-  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => { garment(P,.125,.28,.13,pants,0,-.2,0,pantsPattern,nb); }));
+  const extra = RIDER_LEG_EXTENSION / scale;
+  const thigh = .4 + extra / 2, calf = .41 + extra / 2;
+  body.position.y = extra;
+  const legs = [-1, 1].map((sign) => swing(sign * .115, 1.95, .05, (P) => { garment(P,.125,.28+extra/4,.13,pants,0,-thigh/2,0,pantsPattern,nb); }));
   const shins = legs.map((leg) => {
     const g = new THREE.Group(), P = parts();
-    P.E(.1, .3, .105, boot, 0, KNEE - .55, 0, nb);
-    g.add(P.mesh()); g.position.y = -KNEE; leg.add(g); return g;
+    P.E(.1, .3+extra/4, .105, boot, 0, -.15-extra/4, 0, nb);
+    g.add(P.mesh()); g.position.y = -thigh; leg.add(g); return g;
   });
   const feet = shins.map(shin => {
     const ankle = new THREE.Group(), P=parts();
     P.E(.087,.069,.159,boot,0,0,.06,nb);
     P.E(.087,.025,.159,sole,0,-.053,.06,nb);
-    ankle.add(P.mesh()); ankle.position.y=-.41; shin.add(ankle); return ankle;
+    ankle.add(P.mesh()); ankle.position.y=-calf; shin.add(ankle); return ankle;
   });
-  const walk=walkCycle({legs,shins,feet,body,scale});
+  const walk=walkCycle({legs,shins,feet,body,scale,thigh,calf});
   const arms = [-1, 1].map((sign) => swing(sign * (torsoModel ? .23 : .33) * sw, 2.52, .03, (P) => {
     if (torsoModel) garment(P,.094,.1,.095,shirt,0,-.015,0,shirtPattern,nb);
     if(short) {
@@ -300,6 +304,7 @@ export function createWalker({ torsoModel, riderLook = null, riderColor = null, 
       if (sit < .001) sit = 0;
       if (act < .001) act = 0;
       const {arm}=walk(speed,dt,sit);
+      body.position.y += extra;
       arms[0].rotation.x=leading ? .55+arm*.15 : arm;
       arms[1].rotation.x=-arm;
       const pace = Math.abs(speed) / scale, run = Math.min(1, Math.max(0, (pace - 2.6) / 2.8));
@@ -675,6 +680,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
   const handWork = new THREE.Vector3(), bitWork = new THREE.Vector3();
   if (withRider) {
     const rk = B.riderK / B.scale;
+    const extra = RIDER_LEG_EXTENSION / B.riderK;
     const base = new THREE.Group();
     base.scale.setScalar(rk);
     base.position.set(0, topY + 0.06 - 1.78 * rk, 0);
@@ -690,13 +696,13 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
       handPoints.push(hand.clone().add(new THREE.Vector3(0, -.014, .016)));
       R.E(0.06, 0.06, 0.06, skin, hand.x, hand.y, hand.z, nb);                   // käsi
       const hip = new THREE.Vector3(sign * 0.125, 2.0, 0.04);
-      const knee = new THREE.Vector3(sign * 0.36, 1.735, 0.35);
+      const knee = new THREE.Vector3(sign * 0.36, 1.735-extra/2, 0.35);
       limb(hip, knee, 0.13, 0.135, 0.065, pants, pantsPattern);
       const boot = colors?.boots ?? '#3a2a20';
       const sole = new THREE.Color(boot).multiplyScalar(.69);
-      R.E(.10, .30, .10, boot, sign * .40, 1.46, .30, { ...nb, rx: .12 }); // varsi
-      R.E(.087, .069, .159, boot, sign * .422, 1.20, .387, { ...nb, ry: sign * .07 }); // jalkaterä
-      R.E(.087, .025, .159, sole, sign * .422, 1.155, .387, { ...nb, ry: sign * .07 }); // pohja
+      R.E(.10, .30+extra/4, .10, boot, sign * .40, 1.46-extra*.75, .30, { ...nb, rx: .12 }); // varsi
+      R.E(.087, .069, .159, boot, sign * .422, 1.20-extra, .387, { ...nb, ry: sign * .07 }); // jalkaterä
+      R.E(.087, .025, .159, sole, sign * .422, 1.155-extra, .387, { ...nb, ry: sign * .07 }); // pohja
     }
     const r = new THREE.Group();
     r.name = 'Ratsastaja';
