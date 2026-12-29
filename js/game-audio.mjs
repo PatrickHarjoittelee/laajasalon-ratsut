@@ -151,7 +151,20 @@ export function createGameAudio(Audio = globalThis.AudioContext ?? globalThis.we
     }
     return strikes.get(id);
   }
+  // Loiskahdus: pehmeä kohinapurkaus, jonka sävy laskee. Vauhti tekee siitä kirkkaamman ja pidemmän.
+  function splash(t, power, bus) {
+    for (const [delay, from, to, length, level] of [[0, 1500 + power * 1500, 420, .16 + power * .16, .34], [.03, 4200, 2300, .10 + power * .22, .10]]) {
+      const source = ctx.createBufferSource(), filter = ctx.createBiquadFilter(), g = ctx.createGain(), start = t + delay;
+      source.buffer = noise; source.playbackRate.value = .85 + random() * .3;
+      filter.type = 'bandpass'; filter.Q.value = .7;
+      filter.frequency.setValueAtTime(from, start); filter.frequency.exponentialRampToValueAtTime(to, start + length);
+      g.gain.setValueAtTime(0, start); g.gain.linearRampToValueAtTime(level * (.35 + power * .65), start + .012); g.gain.exponentialRampToValueAtTime(.001, start + length);
+      source.connect(filter).connect(g).connect(bus);
+      source.start(start, random() * 2); source.stop(start + length + .02);
+    }
+  }
   function hoof(t, count, landing, speed, surface) {
+    if (surface === 'water') { splash(t, landing ? 1 : clamp(.15 + speed / 15), fx); return; }
     // Nopeassa askelsarjassa ensimmäinen isku painottuu ja muut jäävät kevyemmiksi
     const accent = t - lastStrike < .11 ? .6 : 1, bus = landing ? fx : hoofBus;
     lastStrike = t;

@@ -11,6 +11,7 @@ import { saariMallPlan, mallPlan, buildMall } from './saari-mall.js';
 import { MALL_SITES } from './mall-sites.mjs';
 import { westParkFences } from './west-service-data.mjs';
 import { WATER_Y } from './swimming.mjs';
+import { makeShallows, SWIM_DEPTH } from './shallows.mjs';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, OLD_WORLD, pip, area } from './geo.js';
@@ -342,10 +343,14 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const water = makeWater({ width: tw, height: th, isWater: maskPixel, minX: W.minX, maxN: W.maxN, metersPerPixel: TS, lite });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), water.material);
   sea.name = 'Väreilevä vesi';
-  sea.renderOrder = 1;
+  sea.renderOrder = -1;                  // läpikuultavista ensimmäisenä: nimilaput, lasit ja roiskeet piirtyvät veden päälle
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = WATER_Y;
   scene.add(sea);
+  // Maaston kuvassa vesi on hiekkaa: muuten sininen vuotaisi rannan nurmelle, kun kuvaa pehmennetään
+  const beach = tx.getImageData(0, 0, tw, th), bp = beach.data;
+  for (let j = 0, k = 0; j < th; j++) for (let i = 0; i < tw; i++, k += 4) if (water.pixels[k / 2] || (bp[k + 2] > bp[k] + 15 && bp[k + 2] > bp[k + 1] - 8)) { bp[k] = 201; bp[k + 1] = 184; bp[k + 2] = 140; }
+  tx.putImageData(beach, 0, 0);
   const groundTex = new THREE.CanvasTexture(tcv);
   groundTex.colorSpace = THREE.SRGBColorSpace; groundTex.anisotropy = 4;
   groundTex.wrapS = groundTex.wrapT = THREE.ClampToEdgeWrapping;
@@ -364,7 +369,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const T = 12.5;
   const NX = Math.ceil((tw * TS) / T) + 1, NZ = Math.ceil((th * TS) / T) + 1;
   const TH = new Float32Array(NX * NZ);     // pelin maanpinta (>= 0.05)
-  const meshY = new Float32Array(NX * NZ);  // piirrettävä pinta (meri uppoaa)
+  const meshY = new Float32Array(NX * NZ);  // piirrettävä pinta
   for (let j = 0; j < NZ; j++) {
     for (let i = 0; i < NX; i++) {
       const x = W.minX + i * T, n = W.minN + j * T;
@@ -372,7 +377,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const g = E && !data.demo ? golfRockHeight(x,n,raw,rockBase) : raw;
       TH[j * NX + i] = g;
       if (!isWaterPx(x, n)) { meshY[j * NX + i] = g; continue; }
-      meshY[j * NX + i] = -0.6;
+      meshY[j * NX + i] = WATER_Y + 0.05;      // ranta laskeutuu vesirajaan, muttei jää veden alle; vedessä pinta on matalikon pohja
       // Kosteikon reuna laskeutuu veteen, muttei jää sen alle
       edge: for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
         const px = x + a * T / 2, pn = n + b * T / 2;
@@ -382,6 +387,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       }
     }
   }
+  const detail = makeDetailTexture();
   let terrainGeo = null;
   const sampleTerrain = (values, x, n) => {
     const fx = (x - W.minX) / T, fy = (n - W.minN) / T;
@@ -415,7 +421,6 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     tg.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     tg.setIndex(new THREE.BufferAttribute(idx, 1));
     tg.computeVertexNormals();
-    const detail = makeDetailTexture();
     const tmat = new THREE.MeshLambertMaterial({ map: groundTex });
     tmat.onBeforeCompile = (sh) => {
       sh.uniforms.detailMap = { value: detail };
@@ -744,6 +749,10 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     }
   }
 
+  // ---- Matalikko: pohja näkyy ja kantaa rantaviivasta uintisyvyyteen ----
+  const shallows = makeShallows({ width: tw, height: th, pixels: water.pixels, minX: W.minX, maxN: W.maxN, step: TS, groundAt: drawnHeightAt });
+  const seabed = shallows.build(detail);
+  scene.add(seabed);
   const namedBridges = buildNamedBridges(scene, {heightAt}, hoofGround, !data.demo);
   const marine = buildMarinas(scene, {heightAt, inSea:(x,n)=>isWaterPx(x,n)&&!onLand(x,n)}, hoofGround, data.demo ? null : data.marine);
   // Kaupungin aidat/kaiteet. Karttarekisterin puuttuvat korkeudet ovat pelillisiä arvioita.
@@ -761,6 +770,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const hillPonds = data.water.filter((w) => Math.max(...w.map(([x, n]) => heightAt(x, n))) > 2);
   const isPond = (x, n) => hillPonds.some((w) => pip(x, n, w));
   const inWater = (x, n, limit) => isWaterPx(x, n) && hoofGround.heightAt(x, n, limit) === -Infinity;
+  // Veden syvyys jalkojen alla (m); sillalla ja laiturilla 0
+  const wadeDepth = (x, n, limit) => hoofGround.heightAt(x, n, limit) > -Infinity ? 0 : Math.max(0, WATER_Y - shallows.heightAt(x, n));
+  const deepWater = (x, n, limit) => inWater(x, n, limit) && wadeDepth(x, n, limit) > SWIM_DEPTH;
   const open = (x, n, r) => {
     if (x < W.minX + 6 || x > W.maxX - 6 || n < W.minN + 6 || n > W.maxN - 6) return false;
     if (r >= .7 && publicPlans.some(plan=>plan.horseBlocked(x,n,r))) return false; // Saari is pedestrians only
@@ -769,6 +781,8 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   };
   // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
   function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && ((onLand(x, n) && !data.water.some((w) => pip(x, n, w))) || Number.isFinite(hoofGround.heightAt(x,n))); }
+  // Jalankulkija ja talutettu hevonen kahlaavat matalikolla
+  function wadeable(x, n, r = .35, limit) { return open(x, n, r) && !mapFences.blocked(x, n, r) && inWater(x, n, limit) && !isPond(x, n) && wadeDepth(x, n, limit) <= SWIM_DEPTH; }
   // Ratsu pääsee myös veteen
   function rideableTerrain(x,n,r = 1.2) { return open(x,n,r) && !isPond(x,n); }
   function rideable(x, n, r = 1.2, jump) { return rideableTerrain(x,n,r) && !mapFences.blocked(x,n,r,jump); }
@@ -820,11 +834,11 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const onRoad = (x, n) => hoofGround.heightAt(x, n) > -Infinity;
   const flora = {
     localFree: (x,n) => walkable(x,n,.25),
-    heightAt: (x, n) => heightAt(x, n) + 0.05,
+    heightAt: (x, n) => shallows.heightAt(x, n) + 0.05,
     // Vapaa maa: ei talossa, vedessä, tallialueella eikä tiellä (room = väli tien reunaan)
     free: (x, n, room = 0) => {
       const c = cellOf(x, n);
-      if (c < 0 || blocked[c] || !onLand(x, n) || isWaterPx(x, n) || inReserve(x, n) || onRoad(x, n)) return false;
+      if (c < 0 || blocked[c] || !onLand(x, n) || isWaterPx(x, n) || wadeDepth(x, n) > 0 || inReserve(x, n) || onRoad(x, n)) return false;
       return !(room > 0 && (onRoad(x + room, n) || onRoad(x - room, n) || onRoad(x, n + room) || onRoad(x, n - room)));
     },
     // Nurmen väri (0–255) tai null, jos kohdassa ei kasva ruohoa
@@ -832,11 +846,11 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const i = Math.floor(TX(x)), j = Math.floor(TY(n));
       if (i < 0 || j < 0 || i >= tw || j >= th) return null;
       const k = (j * tw + i) * 4, r = pix[k], g = pix[k + 1], b = pix[k + 2];
-      if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || floorAt(x, n) > -Infinity || colliders.hits(x, n, 0.2)) return null;
+      if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || wadeDepth(x, n) > 0 || floorAt(x, n) > -Infinity || colliders.hits(x, n, 0.2)) return null;
       return [r, g, b];
     },
   };
-  const result = { addDistrict, flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const result = { addDistrict, flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, deepWater, wadeDepth, wadeable, groundAt: shallows.heightAt, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
   if(!data.demo)buildTrailGolf(scene,result);
   // The shared collision footprint layer exists even for areas awaiting
   // district detail streaming. Every mall uses the same interior builder.

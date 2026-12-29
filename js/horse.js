@@ -730,6 +730,7 @@ export function createHorse({ coat = '#8b5a2b', look = DEFAULT_LOOK, mane, rider
     // Talutusköyden kiinnityskohta turvan alla maailman koordinaateissa
     leadRing(out) { head.updateWorldMatrix(true, false); return head.localToWorld(out.copy(bitPoints[0]).add(bitPoints[1]).multiplyScalar(.5)); },
     setRider(visible) { if (riderBase) { riderBase.visible = visible; reins.mesh.visible = visible; } },
+    hoofSpot: (i) => [legs[i].anchor.x * B.scale, legs[i].anchor.z * B.scale],   // kavion paikka sivulle ja eteen (m)
     get bodyCenter() { return B.scale * (bodyCY + body.position.y); },   // rungon keskikorkeus: uidessa vedenpinnan tasolla
     riderFocus: B.scale * (topY + 0.06) + 1.14 * B.riderK,
     animate(speed, dt, air = 0, vy = 0, localGroundAt = null) {
