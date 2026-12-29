@@ -21,7 +21,7 @@ export const HOOF_SOUND = Object.freeze({ asphalt: 'asphalt', red: 'asphalt', pa
 // Kuviointi: teillä ja kaduilla kaistaviivat (ei pihateillä eikä risteyksissä), kävelytien asfaltti vaaleampi ja sileämpi kuin ajoradan
 export const roadStyle = (kind, surface) => (surface === 'asphalt' && kind === 'main' ? 'lane' : surface === 'asphalt' && kind === 'road' ? 'street' : surface === 'asphalt' && kind === 'path' ? 'walk' : surface);
 
-export const TILE_LENGTH = Object.freeze({ asphalt: 9, lane: 12, street: 9, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
+export const TILE_LENGTH = Object.freeze({ asphalt: 9, joint: 9, lane: 12, street: 9, walk: 6, red: 6, gravel: 7, dust: 8, dirt: 7, sand: 6, bark: 5, pavers: 5.6, sett: 3.2, wood: 4 });
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -35,7 +35,7 @@ const rand = (x, y, seed = 0) => {
 
 export function roadTile(surface, width, height) {
   const bytes = new Uint8ClampedArray(width * height * 4);
-  const base = { asphalt: [112, 115, 116], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [145, 137, 122], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
+  const base = { asphalt: [112, 115, 116], joint: [108, 112, 114], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [145, 137, 122], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
   if (!base) throw new RangeError('Unknown road surface');
   for (let j = 0; j < height; j++) {
     const v = (j + 0.5) / height;
@@ -76,6 +76,8 @@ export function roadTile(surface, width, height) {
       } else if (surface === 'bark') {
         const chip = rand(Math.floor(i / 4 + j / 7), Math.floor(j / 3), 19);
         val = (chip - 0.5) * 62 + fine * 12;
+      } else if (surface === 'joint') {                   // risteys: ei vaaleita reunoja, jotta pätkien saumat eivät näy
+        val = fine * 8 + coarse * 3;
       } else if (surface === 'asphalt') {
         const worn = Math.sin(v * 4 * Math.PI + u * 9) * 2;
         val = fine * 8 + coarse * 3 + worn + (1 - smooth(0, 0.055, edge)) * 20;
