@@ -26,7 +26,7 @@ function harness(s){
   const init=new Function('S','world','schoolInteraction','document','SUBJECTS','dailySubjects','drawHomework','normalizeHomework','advanceHomework','homeworkLocked','homeworkProgress','beginHomework','answerHomework','kioskWaterOption','parkCareOptions','home',`
     let foot={x:1,n:1,h:0},player={x:1,n:1,h:0},started=true,loadingArea=false,menuBuild=null,big={open:false};
     let roofRide=null,cameraJump=false,camOffYaw=0;let saves=0;
-    const messages=[];
+    const messages=[],XP={answer:1,subject:10},levelMenu=()=>{};let xp=0;const gainXp=v=>xp+=v;
     const button={classList:{toggle(){}},addEventListener(){}},$=()=>button;
     const toast=t=>messages.push(t),save=()=>saves++,refreshHud=()=>{};
     const openMenu=(build,opts={})=>{menuBuild=build;homeworkView=!!opts.homework;};
@@ -43,7 +43,7 @@ function harness(s){
     ${payCode}
     ${careCode}
     return {get foot(){return foot},dismount(at){foot={x:player.x,n:player.n,h:0,seat:null};Object.assign(player,at);},player,schoolAction,homeworkMenu,homeworkGuard,pay,stableMenu,snackItems,guardCare,
-      travelToSchool,travelHomeToStudy,homeAction,menu:()=>menuBuild?.(),closeMenu,get saves(){return saves},messages};
+      travelToSchool,travelHomeToStudy,homeAction,menu:()=>menuBuild?.(),closeMenu,get xp(){return xp},get saves(){return saves},messages};
   `);
   return init(s,world,schoolInteraction,document,SUBJECTS,dailySubjects,drawHomework,normalizeHomework,advanceHomework,homeworkLocked,homeworkProgress,beginHomework,answerHomework,kioskWaterOption,parkCareOptions,home);
 }
@@ -56,11 +56,11 @@ test('actual school menu requires a desk, ties and unties at correct school, rec
   assert.ok(app.foot.seat?.school==='a');assert.ok(app.menu().items.slice(0,3).every(i=>!i.disabled));
   app.menu().items[0].run();const id=dailySubjects(s.homework)[0],a=s.homework.subjects[id];
   const first=app.menu().items[a.questions[0].correct].run;
-  first();first();assert.equal(a.index,1);assert.equal(s.coins,14);
+  first();first();assert.equal(a.index,1);assert.equal(s.coins,14);assert.equal(app.xp,1);
   // A stale clicked button safely exits to subject selection.
   app.homeworkMenu();app.menu().items[0].run();
   for(let i=1;i<20;i++)app.menu().items[a.questions[i].correct].run();
-  assert.equal(s.coins,52);assert.equal(homeworkProgress(s.homework),1);assert.equal(app.homeworkGuard(),true);
+  assert.equal(s.coins,52);assert.equal(app.xp,30);assert.equal(homeworkProgress(s.homework),1);assert.equal(app.homeworkGuard(),true);
   assert.equal(app.pay(3),true);assert.equal(s.coins,49);
   app.homeworkMenu();assert.equal(app.menu().items[0].disabled,true);
   app.menu().items.find(i=>i.label==='Nouse pulpetista').run();

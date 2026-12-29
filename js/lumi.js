@@ -2,11 +2,12 @@ import * as T from 'three';
 import data from '../assets/lumi.mjs';
 import { BREEDS, MANES, DEFAULT_LOOK, decodeLook } from './horse.js';
 import { gaitAt, traitsOf } from './breed-traits.mjs';
-import { material, bytes, proportions, horseSurface, riderModel } from './lumi-model.js';
+import { material, bytes, proportions, horseSurface, horseLegGear, riderModel } from './lumi-model.js';
 import { strideTable, strideAt, isStride, hoofAt, crossed, strideDrop, legAngles } from './horse-stride.mjs';
 import { createReins } from './horse-reins.mjs';
 import { riderColors } from './rider.mjs';
 import { createPetSaddlebag, normalizeTack } from './horse-tack.mjs';
+import { rosetteMesh } from './experience-gear.mjs';
 export * from './horse.js';
 export { createWalker } from './lumi-model.js';
 
@@ -39,23 +40,25 @@ export function createHorse(options={}) {
     (bones[parent] || model).add(bones[i]);bones[i].position.copy(point);
     return point;
   });
+  const gear={ears:options.gear?.ears};
   let tackLook=normalizeTack(options.tack), mounted=withRider;
   // Rider-free NPCs remain bare; only custom tack-equipped horses allocate a bag.
   const visibleBlanket=()=>!mounted?tackLook.blanket:'none';
   let appliedPad=tackLook.pad,appliedBlanket=visibleBlanket();
-  const mesh=new T.SkinnedMesh(horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{pad:appliedPad,blanket:appliedBlanket}),material);
+  const mesh=new T.SkinnedMesh(horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{...gear,pad:appliedPad,blanket:appliedBlanket}),material);
   mesh.name='Lumi • '+B.name;mesh.castShadow=true;
   model.add(mesh);
   group.updateMatrixWorld(true);
   mesh.bind(new T.Skeleton(bones));
   mesh.boundingSphere=new T.Sphere(new T.Vector3(0,1.42,0),2.65);
   const body=new T.Group();body.position.y=-1.36;rig.Body.add(body);
+  if(options.gear?.rosette==='gold') {const r=rosetteMesh(material);r.position.set(.142,.075,.20);rig.Head.add(r);}
   let carrier=null;
   function updateTack() {
     const blanket=visibleBlanket();
     if(tackLook.pad!==appliedPad||blanket!==appliedBlanket) {
       const old=mesh.geometry;
-      mesh.geometry=horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{pad:tackLook.pad,blanket});
+      mesh.geometry=horseSurface(B,L,coat,mane||MANES[L.mane],tack,withRider||!!options.tack,{...gear,pad:tackLook.pad,blanket});
       old.dispose();appliedPad=tackLook.pad;appliedBlanket=blanket;
     }
     if(tackLook.saddlebag&&!carrier) {carrier=createPetSaddlebag(tack);rig.Body.add(carrier.group);}
@@ -66,6 +69,10 @@ export function createHorse(options={}) {
   }
   updateTack();
   const ankles=ids.map(id=>rig[id+'2']);
+  if(['boots','wraps'].includes(options.gear?.legs)) for(const id of ids) {
+    const at=new T.Vector3().fromArray(data.bones.find(([name])=>name===id+'1'),2);
+    rig[id+'1'].add(horseLegGear(options.gear.legs,Math.sign(at.x),at,B.lw));
+  }
   const hoofPoint=new T.Vector3();
   const legs=ids.map((id,i)=>{
     const joints=[0,1,2].map(k=>rig[id+k]),at=joints.map(b=>rest[bones.indexOf(b)]);
