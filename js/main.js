@@ -67,7 +67,7 @@ import { heldHeight } from './shore-rally.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
 import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscreen.mjs';
 import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
-import { vehicleMode, VEHICLES, VEHICLE_SPEED_LABELS, VEHICLE_SPEED_ICONS } from './vehicle-mode.mjs';
+import { vehicleFromLook, vehicleLook, selectedLook, mountChoice, VEHICLES, VEHICLE_SPEED_LABELS, VEHICLE_SPEED_ICONS } from './vehicle-mode.mjs';
 import { createVehicleMount } from './vehicle-mount.js';
 import { makeZooVisit, buyZooTicket, ZOO_TICKET_PRICE } from './zoo-visit.mjs';
 
@@ -82,10 +82,11 @@ import { api, syncEnabled, liveServer, syncInterval, serverBuiltIn, connectServe
 const $ = (s) => document.querySelector(s);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const params = new URLSearchParams(location.search);
-// This query changes only the local mount model. No separate game or save.
-const rideVehicle = vehicleMode(location.search);
-const ownMount = options => rideVehicle ? createVehicleMount(rideVehicle, options) : createHorse(options);
-if (rideVehicle) document.documentElement.dataset.rideVehicle = rideVehicle;
+// One model factory is used everywhere; vehicles are encoded in the existing look field.
+const ownMount = options => {
+  const id = vehicleFromLook(options.look);
+  return id ? createVehicleMount(id, { ...options, look: DEFAULT_LOOK }) : createHorse(options);
+};
 
 // ---------- Paikallinen tallennus ja valinnainen pelitili ----------
 const SAVE_KEY = 'laajasalon-ratsut-v1';
@@ -126,6 +127,16 @@ Object.assign(S,normalizeEquipment(S.tack,S.pets));
 S.xp = normalizeXp(S.xp, S);
 S.gear = ownGear(S.gear, levelOf(S.xp));
 if (!Number.isInteger(S.look)) S.look = DEFAULT_LOOK;
+if (!vehicleFromLook(S.look)) S.horseLook = S.look;
+if (!Number.isInteger(S.horseLook) || vehicleFromLook(S.horseLook)) S.horseLook = DEFAULT_LOOK;
+S.look = selectedLook(S.look, S.horseLook, location.search);
+// Old direct links still work, but must not override later in-game selections on reload.
+if (params.has('ajoneuvo')) {
+  params.delete('ajoneuvo');
+  history.replaceState(history.state, '', location.pathname + (params.size ? '?' + params : '') + location.hash);
+}
+let rideVehicle = vehicleFromLook(S.look);
+if (rideVehicle) document.documentElement.dataset.rideVehicle = rideVehicle;
 if (!S.best || typeof S.best !== 'object') S.best = {};
 S.steeringSide = normalizeSteeringSide(S.steeringSide);
 if (!S.id) Object.assign(S, newIdentity());
@@ -287,7 +298,7 @@ function refreshHud() {
     statEls[k].classList.toggle('low', v < 20);
   }
 }
-const traits = () => traitsOf(decodeLook(S.look).breed);          // oman hevosen rodun ominaisuudet
+const traits = () => traitsOf(mountChoice(S.look, decodeLook(S.look).breed)); // valitun kulkupelin ominaisuudet
 const feed = (pct) => addStat('food', mealPercent(pct, traits()));
 const addStat = (k, v) => {
   if (v > 0 && S.stats[k] < 90 && ['food', 'water', 'clean'].includes(k)) gainXp(XP.care, 'care');   // hoito kartuttaa, kun sille on tarve
@@ -319,7 +330,7 @@ function levelMenu() {
   const cv = document.createElement('canvas'); cv.className = 'hprev'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Ratsastaja ja hevonen varusteissaan');
   const turn = document.createElement('div'); turn.className = 'chips';
   const flip = document.createElement('button'); flip.type = 'button'; flip.textContent = '🔍 Lähikuva / koko hevonen'; flip.onclick = () => { side = !side; draw(); }; turn.append(flip);
-  const draw = () => renderPreview(cv, S.coat, S.look, S.rider, side ? 'gear' : 'whole');
+  const draw = () => renderPreview(cv, S.coat, S.look, S.rider, side ? 'gear' : 'whole', {mountFactory:ownMount});
   const info = document.createElement('details'), how = document.createElement('p'); how.className = 'note';
   info.innerHTML = '<summary>Mistä kokemusta saa ja mitä se tekee?</summary>'; info.append(how);
   node.append(cv, turn, info);
@@ -354,9 +365,10 @@ let jumpReq = -1e9;
 // Nappien kuvakkeet: assets/ikonit.webp (tools/ikonit.mjs). Järjestys: 0–3 askellajit, 4 hyppy
 const ICON = { up: 5, down: 6, near: 7, lead: 8, release: 9, call: 10 };
 function setIcon(button, index, label) {
-  if (rideVehicle && ['tMount','mmUp','mmLead'].includes(button.id)) {
+  if (['tMount','mmUp','mmLead'].includes(button.id)) {
     const icon = button.querySelector('.ic');
-    if (icon) icon.dataset.rideIcon = ({5:'↑',6:'↓',7:VEHICLES[rideVehicle].icon,8:'⇄',9:'↔',10:'↶'})[index] || VEHICLES[rideVehicle].icon;
+    if (icon && rideVehicle) icon.dataset.rideIcon = ({5:'↑',6:'↓',7:VEHICLES[rideVehicle].icon,8:'⇄',9:'↔',10:'↶'})[index] || VEHICLES[rideVehicle].icon;
+    else if (icon) delete icon.dataset.rideIcon;
   }
   if (button.getAttribute('aria-label') === label) return;
   button.setAttribute('aria-label', label);
@@ -365,9 +377,8 @@ function setIcon(button, index, label) {
 let gaitSel = 1; // 0 kävely, 1 ravi, 2 laukka, 3 kiitolaukka
 function refreshSpeedButton() {
   const button = $('#tGallop'), state = syncSpeedButton(button, gaitSel, foot ? foot.fast : null);
-  if (!rideVehicle) return state;
   const icon = button.querySelector('.ic');
-  if (foot) { delete icon.dataset.rideIcon; return state; }
+  if (!rideVehicle || foot) { delete icon.dataset.rideIcon; return state; }
   const label = VEHICLE_SPEED_LABELS[gaitSel];
   icon.dataset.rideIcon = VEHICLE_SPEED_ICONS[gaitSel];
   button.setAttribute('aria-label', 'Vauhti: ' + label);
@@ -447,7 +458,6 @@ canvas.addEventListener('wheel', (e) => { zoomTo(camDist + e.deltaY * 0.01); e.p
 const touch = { x: 0, y: 0, gallop: false };
 const touchLayout = bindTouchLayout($('#touch'), touch, S.steeringSide);
 {
-  if (rideVehicle) { $('#tJump .ic').dataset.rideIcon='↗'; $('#tMount .ic').dataset.rideIcon='↓'; }
   $('#tGallop').addEventListener('pointerdown', () => cycleGait());
   $('#tJump').addEventListener('pointerdown', () => { jumpReq = performance.now(); });
   $('#tAct').addEventListener('pointerdown', () => interact());
@@ -1522,14 +1532,15 @@ function applyRemote(list) {
     if (homePart) readFriendHome(f, homePart);
     if (fresh) { outfit.look = fresh; if (r) dressRemote(r, f, fresh); }
     if (!r) {
-      const h = createHorse(remoteStyle(f, outfit.look));
+      const h = ownMount(remoteStyle(f, outfit.look));
       scene.add(h.group);
       const label = makeLabel('👤 ' + f.name); label.scale.set(7, 1.5, 1); scene.add(label);
-      r = { horse: h, label, x: f.x, n: f.n, h: f.h, v: 0, tx: f.x, tn: f.n, th: f.h, name: f.name, code: f.code };
+      r = { horse: h, look: f.look, coat: f.coat, label, x: f.x, n: f.n, h: f.h, v: 0, tx: f.x, tn: f.n, th: f.h, name: f.name, code: f.code };
       remote.set(f.code, r);
       petRemote(r, outfit.look?.pet);
       toast(`👤 ${f.name} on paikalla`);
     }
+    if (r.look !== f.look || r.coat !== f.coat) dressRemote(r, f, outfit.look);
     r.tx = f.x; r.tn = f.n; r.th = f.h; r.name = f.name; r.inv = f.inv;
     // Asupala jalan ei kerro hevosesta mitään uutta: talutus ja paikka pysyvät ennallaan.
     setRemoteFoot(r, part ? (part.onFoot ? { leading: !!r.foot?.leading, horse: null, seat: r.foot?.seat } : null) : readFootSignal(f.v, f.x, f.n), f);
@@ -1548,7 +1559,7 @@ const remoteStyle = (f, outfit) => ({ coat: /^#[0-9a-f]{6}$/i.test(f.coat) ? f.c
 // Kaverin asu selvisi tai vaihtui: uusi hevonen ja kävelijä vanhojen tilalle samaan paikkaan.
 function dressRemote(r, f, outfit) {
   const old = r.horse, style = remoteStyle(f, outfit);
-  r.horse = createHorse(style); petRemote(r, outfit.pet);
+  r.horse = ownMount(style); r.look = f.look; r.coat = f.coat; petRemote(r, outfit?.pet);
   r.horse.group.position.copy(old.group.position); r.horse.group.rotation.copy(old.group.rotation);
   scene.remove(old.group); old.dispose(); scene.add(r.horse.group);
   if (!r.foot) return;
@@ -2191,10 +2202,10 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
   prev.horse = (tackPreview ? createHorse : (previewOptions?.mountFactory || createHorse))({ coat, look, withRider: !tackPreview && !!riderLook, riderLook, gear: gearOf(),
     ...(tackPreview ? {tack: previewOptions.tack} : {}) });
   prev.horse.group.rotation.y = previewOptions?.angle || 0;
-  if (tackPreview) {
+  if (tackPreview || (prev.horse.vehicle && !riderLook)) {
     // Show tack unobstructed by the rider. Only the blanket inspection uses
     // the dismounted state; the real horse/equipment never changes.
-    prev.horse.setTack(previewOptions.tack, previewOptions.mounted);
+    if (tackPreview) prev.horse.setTack(previewOptions.tack, previewOptions.mounted);
     // Frame the whole actual model at any rotation, from ponies to tall horses.
     const box = new THREE.Box3().setFromObject(prev.horse.group,true), center = box.getCenter(new THREE.Vector3());
     const out = new THREE.Vector3(-4.65, 1, -1.8).normalize();
@@ -2239,21 +2250,27 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
   ctx.putImageData(img, 0, 0);
 }
 
-function drawTraits(table, t) {
-  table.replaceChildren(...traitRows(t).map((row) => {
+function drawTraits(table, t, vehicle = false) {
+  table.replaceChildren(...traitRows(t, vehicle).map((row) => {
     const tr = document.createElement('tr');
     tr.append(...row.map((text, i) => { const cell = document.createElement(i ? 'td' : 'th'); cell.textContent = text; return cell; }));
     return tr;
   }));
 }
 function horseEditor(withName) {
-  const st = { coat: S.coat, ...decodeLook(S.look) };
+  const st = { coat: S.coat, ...decodeLook(vehicleFromLook(S.look) ? S.horseLook : S.look), vehicle: vehicleFromLook(S.look) };
   const node = document.createElement('div');
   node.innerHTML = (withName ? `<input type="text" id="hn" maxlength="14" value="${esc(S.name)}">` : '') +
-    '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><table class="traits" aria-label="Rodun ominaisuudet"></table><div id="rows"></div>';
+    '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><table class="traits" aria-label="Kulkupelin ominaisuudet"></table><div id="rows"></div>';
   const cv = node.querySelector('canvas'), rows = node.querySelector('#rows'), info = node.querySelector('#binfo');
   const coatNames = ['Punaruskea', 'Ruskea', 'Tummanruskea', 'Musta', 'Vaaleanharmaa', 'Kullanruskea', 'Harmaa', 'Vaalea'];
-  const refresh = () => { info.textContent = rideVehicle ? `${VEHICLES[rideVehicle].label} · suorituskyky: ${BREEDS[st.breed].name}` : `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; drawTraits(node.querySelector('.traits'), traitsOf(st.breed)); renderPreview(cv, st.coat, encodeLook(st), null, '', {mountFactory:ownMount}); };
+  const look = () => vehicleLook(st.vehicle) ?? encodeLook(st);
+  const refresh = () => {
+    const item = st.vehicle ? VEHICLES[st.vehicle] : BREEDS[st.breed];
+    info.textContent = `${item.label || item.name}: ${item.info}`;
+    drawTraits(node.querySelector('.traits'), traitsOf(st.vehicle || st.breed), !!st.vehicle);
+    renderPreview(cv, st.coat, look(), null, '', {mountFactory:ownMount});
+  };
   const row = (title, opts, key, color) => {
     const h = document.createElement('div'); h.className = 'rlabel'; h.textContent = title;
     const box = document.createElement('div'); box.className = color ? 'swatches' : 'chips';
@@ -2279,11 +2296,12 @@ function horseEditor(withName) {
     rows.textContent = '';
     const breedRow = document.createElement('label');
     breedRow.className = 'rider-filter';
-    breedRow.append(rideVehicle ? 'Suorituskykyprofiili' : 'Rotu');
+    breedRow.append('Rotu / kulkupeli');
     const breed = document.createElement('select');
-    breed.setAttribute('aria-label', 'Rotu');
+    breed.setAttribute('aria-label', 'Rotu / kulkupeli');
     BREEDS.forEach((b, i) => breed.add(new Option(b.name, i)));
-    breed.value = st.breed;
+    Object.entries(VEHICLES).forEach(([id, v]) => breed.add(new Option(v.label, id)));
+    breed.value = st.vehicle || String(st.breed);
     breedRow.append(breed);
     const example = document.createElement('div');
     example.className = 'chips';
@@ -2293,11 +2311,12 @@ function horseEditor(withName) {
     applyExample.onclick = () => { Object.assign(st, BREEDS[st.breed].example); build(); rows.querySelector('.chips button')?.focus(); };
     example.append(applyExample);
     breed.onchange = () => {
-      st.breed = Number(breed.value);
-      applyExample.hidden = !BREEDS[st.breed].example;
-      refresh();
+      st.vehicle = Object.hasOwn(VEHICLES, breed.value) ? breed.value : null;
+      if (!st.vehicle) st.breed = Number(breed.value);
+      build();
+      rows.querySelector('select')?.focus();
     };
-    if (rideVehicle) { rows.append(breedRow); row('Väri', COATS, 'coat', true); refresh(); return; }
+    if (st.vehicle) { rows.append(breedRow); row('Väri', COATS, 'coat', true); refresh(); return; }
     rows.append(breedRow, example);
     row('Turkin väri', COATS, 'coat', true);
     row('Otsa', FACE_NAMES, 'face');
@@ -2305,21 +2324,27 @@ function horseEditor(withName) {
     row('Kuvio', BODY_NAMES, 'body');
     row('Väritys', PAT_NAMES, 'pat');
     row('Harjan ja hännän väri', MANES, 'mane', true);
+    const rnd = document.createElement('div'); rnd.className = 'chips'; rnd.style.cssText = 'margin-top:10px';
+    rnd.innerHTML = '<button type="button">🎲 Arvo uusi hevonen</button>';
+    rnd.firstChild.onclick = () => { Object.assign(st, decodeLook(randomLook()), { coat: COATS[Math.floor(Math.random() * COATS.length)] }); build(); };
+    rows.append(rnd);
     refresh();
   };
   build();
-  const rnd = document.createElement('div'); rnd.className = 'chips'; rnd.style.cssText = 'margin-top:10px';
-  rnd.innerHTML = '<button type="button">🎲 Arvo uusi hevonen</button>';
-  rnd.firstChild.onclick = () => { Object.assign(st, decodeLook(randomLook()), { coat: COATS[Math.floor(Math.random() * COATS.length)] }); build(); };
-  if (!rideVehicle) node.append(rnd);
-  return { node, st, get look() { return encodeLook(st); } };
+  return { node, st, get look() { return look(); } };
+}
+function saveMountEditor(ed) {
+  S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14);
+  S.coat = ed.st.coat;
+  S.horseLook = encodeLook(ed.st);
+  S.look = ed.look;
 }
 
 function horseMenu() {
   const ed = horseEditor(true);
   openMenu(() => ({
-    title: rideVehicle ? VEHICLES[rideVehicle].label : 'Oma hevonen', sub: rideVehicle ? 'Nimi, väri ja suorituskykyprofiili' : 'Nimi, rotu ja merkit', node: ed.node,
-    items: [{ label: 'Tallenna', run: () => { S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; rebuildHorse(); save(); refreshHud(); closeMenu(); } }],
+    title: 'Oma kulkupeli', sub: 'Nimi, rotu tai ajoneuvo ja värit', node: ed.node,
+    items: [{ label: 'Tallenna', run: () => { saveMountEditor(ed); rebuildHorse(); save(); refreshHud(); closeMenu(); } }],
   }));
 }
 
@@ -2839,7 +2864,7 @@ function openMainMenu() {
       ...(!S.home ? [
         { label: '🏠 Valitse pelikoti kartalta (H)', note: 'Valitse kuvitteellinen koti ja oma talli, älä oikeaa kotiasi', run: chooseHomeMap },
       ] : []),
-      { label: rideVehicle ? `${VEHICLES[rideVehicle].icon} Ajoneuvo: nimi, väri ja profiili` : '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
+      { label: `${rideVehicle ? VEHICLES[rideVehicle].icon : '🐴'} Oma kulkupeli: nimi, rotu ja väri`, run: () => horseMenu() },
       ...(!foot && !player.swim && !courses?.active && horse ? [
         { label: rideVehicle ? 'Nosta etupyörää' : '🐎 Nouse takajaloille', run: () => {
           if (player.y>0 || Math.abs(player.v)>=.4) return toast('Pysähdy ensin');
@@ -2895,8 +2920,8 @@ function aliasMenu() {
 function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
-    title: rideVehicle ? 'LC Ride' : 'LC - Talli', sub: (parentAccountEntry && liveServer ? 'Luo oma pelitili · valitse ensin hevonen, ratsastaja ja alias. Tämän jälkeen avataan Oma pelitili.':(rideVehicle ? `Laajasalon Ratsut · ${VEHICLES[rideVehicle].label}` : 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit'))+(S.pendingJoin?' · Kaverikutsu '+S.pendingJoin.code+' (suojaa uusi pelitilisi saadaksesi mahdollisen 500 € palkinnon).':''), node: ed.node, closable: false,
-    items: [...accountItems(), ...(S.pendingJoin?[{label:'Aloita ilman kaverikutsua',run:()=>{delete S.pendingJoin;save();startMenu(ed);}}]:[]), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: S.pendingJoin?'Aloita ja lähetä kaveripyyntö':rideVehicle?'Aloita ajo':'Aloita ratsastus', run: async () => { if(S.pendingJoin){S.pendingJoin.approved=true;S.share=false;save();} if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); if(parentAccountEntry){consumeAccountEntry();if(liveServer)accounts.open();} } }],
+    title: 'LC - Talli', sub: (parentAccountEntry && liveServer ? 'Luo oma pelitili · valitse ensin kulkupeli, ratsastaja ja alias. Tämän jälkeen avataan Oma pelitili.':'Laajasalon Ratsut · valitse kulkupelisi, väri ja merkit')+(S.pendingJoin?' · Kaverikutsu '+S.pendingJoin.code+' (suojaa uusi pelitilisi saadaksesi mahdollisen 500 € palkinnon).':''), node: ed.node, closable: false,
+    items: [...accountItems(), ...(S.pendingJoin?[{label:'Aloita ilman kaverikutsua',run:()=>{delete S.pendingJoin;save();startMenu(ed);}}]:[]), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: S.pendingJoin?'Aloita ja lähetä kaveripyyntö':'Aloita peli', run: async () => { if(S.pendingJoin){S.pendingJoin.approved=true;S.share=false;save();} if (ed.ap && !(await claimAlias(ed.ap.get()))) return; saveMountEditor(ed); S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); if(parentAccountEntry){consumeAccountEntry();if(liveServer)accounts.open();} } }],
   }));
 }
 
@@ -2904,9 +2929,15 @@ function startMenu(ed = horseEditor(true)) {
 let racedBreed = null;
 function rebuildHorse() {
   clearQuestCharm();
-  const { breed } = decodeLook(S.look);
-  if (racedBreed !== null && racedBreed !== breed && courses?.active) courses.cancel('Kisa keskeytettiin, koska hevosen rotu vaihtui');
-  racedBreed = breed;
+  const choice = mountChoice(S.look, decodeLook(S.look).breed);
+  if (racedBreed !== null && racedBreed !== choice && courses?.active) courses.cancel('Kisa keskeytettiin, koska kulkupeli vaihtui');
+  racedBreed = choice;
+  rideVehicle = vehicleFromLook(S.look);
+  if (rideVehicle) document.documentElement.dataset.rideVehicle = rideVehicle;
+  else delete document.documentElement.dataset.rideVehicle;
+  const jumpIcon = $('#tJump .ic');
+  if (rideVehicle) jumpIcon.dataset.rideIcon = '↗';
+  else delete jumpIcon.dataset.rideIcon;
   refreshRaceTargets();
   if (horse) {
     scene.remove(horse.group);
@@ -2921,6 +2952,10 @@ function rebuildHorse() {
     scene.add(foot.figure.group);
     horse.setRider(false);
   }
+  refreshSpeedButton();
+  showMountButton();
+  setIcon($('#mmUp'), ICON.up, 'Ylös');
+  setIcon($('#mmLead'), foot?.leading ? ICON.release : ICON.lead, foot?.leading ? 'Irrota' : 'Taluta');
 }
 
 // ---------- Jalan ----------
@@ -3602,7 +3637,6 @@ addEventListener('resize', () => { if (big.open) { bigResize(); drawBig(); } });
 function beginGame() {
   started = true;
   rebuildHorse();
-  if (rideVehicle) { refreshSpeedButton(); showMountButton(); }
   let sx, sn;
   if (S.home) { sx = S.home.sx; sn = S.home.sn; }
   else { const st = pois.find((p) => p.type === 'stable'); sx = st ? st.x : 0; sn = st ? st.n : 0; }

@@ -13,7 +13,14 @@ export const TRAITS = Object.freeze([
   T(42, 4, 2),                                           // Vuonohevonen: vankka
   T(56, 3, 3),                                           // Puoliverinen: tasapainoinen
 ]);
-export const traitsOf = (breed) => TRAITS[breed] || TRAITS[0];
+// Same abstract game units as horses, not real motor/battery specifications.
+// Speed vs range: scooter is economical, BMX balanced, e-bike fastest but thirstier.
+export const VEHICLE_TRAITS = Object.freeze({
+  scooter: T(45, 2, 1),
+  bmx: T(50, 3, 2),
+  ebike: T(60, 4, 3),
+});
+export const traitsOf = (breed) => (Object.hasOwn(VEHICLE_TRAITS, breed) ? VEHICLE_TRAITS[breed] : TRAITS[breed]) || TRAITS[0];
 export const topKmh = (t) => t.kmh;
 export const speedGrade = (t) => 1 + [38, 46, 52, 60].filter((limit) => t.kmh > limit).length;   // 1–5
 export const stomachKwh = (t) => t.stomach * 10;
@@ -46,10 +53,10 @@ export function raceTarget(quest, course, t, reach = 1) {
 }
 
 const scale = (n) => '●'.repeat(n) + '○'.repeat(5 - n);
-export const traitRows = (t) => [
+export const traitRows = (t, vehicle = false) => [
   ['Huippunopeus', scale(speedGrade(t)), `${topKmh(t)} km/h`],
-  ['Ruokavarasto', scale(t.stomach), `${stomachKwh(t)} kWh`],
+  [vehicle ? 'Akun kapasiteetti (peli)' : 'Ruokavarasto', scale(t.stomach), `${stomachKwh(t)} kWh`],
   ['Energian kulutus', scale(t.use), `${useWh(t).toLocaleString('fi-FI')} Wh/km`],
-  ['Matka ravissa', '', `noin ${Math.round(rangeKm(t, 'trot'))} km`],
-  ['Matka kiitolaukassa', '', `noin ${Math.round(rangeKm(t, 'gallop'))} km`],
+  [vehicle ? 'Matka normaalivauhdilla' : 'Matka ravissa', '', `noin ${Math.round(rangeKm(t, 'trot'))} km`],
+  [vehicle ? 'Matka Boost-tilassa' : 'Matka kiitolaukassa', '', `noin ${Math.round(rangeKm(t, 'gallop'))} km`],
 ];
