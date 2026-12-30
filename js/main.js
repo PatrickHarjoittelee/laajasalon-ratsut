@@ -2188,7 +2188,7 @@ function renderPreview(cv, coat, look, riderLook = null, inspect = '', previewOp
   }
   if (prev.horse) { prev.sc.remove(prev.horse.group); prev.horse.dispose(); }
   const tackPreview = !!previewOptions?.tack;
-  prev.horse = (tackPreview ? createHorse : ownMount)({ coat, look, withRider: !tackPreview && !!riderLook, riderLook, gear: gearOf(),
+  prev.horse = (tackPreview ? createHorse : (previewOptions?.mountFactory || createHorse))({ coat, look, withRider: !tackPreview && !!riderLook, riderLook, gear: gearOf(),
     ...(tackPreview ? {tack: previewOptions.tack} : {}) });
   prev.horse.group.rotation.y = previewOptions?.angle || 0;
   if (tackPreview) {
@@ -2253,7 +2253,7 @@ function horseEditor(withName) {
     '<canvas class="hprev"></canvas><p class="note" id="binfo"></p><table class="traits" aria-label="Rodun ominaisuudet"></table><div id="rows"></div>';
   const cv = node.querySelector('canvas'), rows = node.querySelector('#rows'), info = node.querySelector('#binfo');
   const coatNames = ['Punaruskea', 'Ruskea', 'Tummanruskea', 'Musta', 'Vaaleanharmaa', 'Kullanruskea', 'Harmaa', 'Vaalea'];
-  const refresh = () => { info.textContent = rideVehicle ? `${VEHICLES[rideVehicle].label} · suorituskyky: ${BREEDS[st.breed].name}` : `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; drawTraits(node.querySelector('.traits'), traitsOf(st.breed)); renderPreview(cv, st.coat, encodeLook(st)); };
+  const refresh = () => { info.textContent = rideVehicle ? `${VEHICLES[rideVehicle].label} · suorituskyky: ${BREEDS[st.breed].name}` : `${BREEDS[st.breed].name}: ${BREEDS[st.breed].info}`; drawTraits(node.querySelector('.traits'), traitsOf(st.breed)); renderPreview(cv, st.coat, encodeLook(st), null, '', {mountFactory:ownMount}); };
   const row = (title, opts, key, color) => {
     const h = document.createElement('div'); h.className = 'rlabel'; h.textContent = title;
     const box = document.createElement('div'); box.className = color ? 'swatches' : 'chips';
@@ -2330,7 +2330,7 @@ function replaceRider(look) {
   if (started) refreshHud();
 }
 
-function riderPanel({ shop = false, onboarding = null } = {}) {
+function riderPanel({ shop = false, onboarding = null, mountFactory = null } = {}) {
   const view = { ...S.rider };
   const draft = { ...S.rider };
   const groups = shop ? RIDER_CATALOG.filter((g) => g.options.some((opt) => opt.price)) : RIDER_CATALOG;
@@ -2364,7 +2364,7 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
   buy.hidden = true;
   node.append(cv, turn, label, items, status);
   if (shop) node.append(buy);
-  const draw = () => renderPreview(cv, onboarding?.st.coat || S.coat, onboarding?.look ?? S.look, view, group.key, {angle});
+  const draw = () => renderPreview(cv, onboarding?.st.coat || S.coat, onboarding?.look ?? S.look, view, group.key, {angle,mountFactory});
 
   const updateSelection = () => {
     for (const btn of items.children) {
@@ -2442,7 +2442,7 @@ function riderPanel({ shop = false, onboarding = null } = {}) {
 }
 
 function riderMenu(onboarding = null) {
-  const ed = riderPanel({ onboarding });
+  const ed = riderPanel({ onboarding, mountFactory:ownMount });
   const back = () => onboarding ? startMenu(onboarding) : openMainMenu();
   openMenu(() => ({
     title: 'Oma ratsastaja',
@@ -2457,7 +2457,7 @@ function riderMenu(onboarding = null) {
 }
 
 function riderShop(title='Kauppakeskus Saari', snacks=true) {
-  const ed = riderPanel({ shop: true });
+  const ed = riderPanel({ shop: true, mountFactory:ownMount });
   openMenu(() => ({
     title: '🛍️ '+title,
     sub: 'Sovita vaatteita, varusteita ja hiustyylejä. Maksa pelissä ansaituilla kolikoilla.',
