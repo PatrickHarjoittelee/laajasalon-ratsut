@@ -1,3 +1,5 @@
+import { paintSports, sportsAreaAt, sportsSurfaceAt, sportsFences, sportsHallStyle } from './sports-sites.mjs';
+import { buildSports, addTennisHallSign } from './sports-render.js';
 import { paintTrailGolf, buildTrailGolf } from './trail-golf.js';
 import { markTrailRoads, TRAIL_WOODS, GOLF_ROCK, golfRockHeight } from './forest-trails.mjs';
 // Rakentaa 3D-maailman OpenStreetMap-datasta: maa, meri, tiet, rakennukset, puut, törmäyskartta ja minikartta.
@@ -198,7 +200,7 @@ function roofGeo(pts, h, color, chimney, o = {}) {
   const tagged = !!o.shape;
   if (pts.length > 12) return null;
   const a = Math.abs(area(pts));
-  if (a < 5 || a > (tagged ? 1800 : 1100) || h > (tagged ? 30 : 16)) return null;
+  if (a < 5 || a > (o.sports ? 4500 : tagged ? 1800 : 1100) || h > (tagged ? 30 : 16)) return null;
   let best = 0, th = 0;
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i], q = pts[(i + 1) % pts.length];
@@ -348,6 +350,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     if (c) { tx.fillStyle = c; tx.fillRect(i, j, k - i, 1); }
     i = k;
   }
+  if(!data.demo)paintSports(tpoly);
   const pix = tx.getImageData(0, 0, tw, th).data;
   const maskPixel = (i, j) => {
     if (data.elev?.westLand && landCells && i<1300) return !landCells[j * GRID.w + i];
@@ -495,7 +498,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   const built = data.built, grids = built ? { drive: decodeLegacyGrid(built.surfaces.drive), foot: decodeLegacyGrid(built.surfaces.foot) } : null;
   const beaches = data.green.filter(g => g.kind === 'beach');
   const fieldAt = (x, n) => (fields ? HOOF_SOUND[SURFACES[fields[Math.floor(TY(n)) * GRID.w + Math.floor(TX(x))]]] : null);
-  const hoofGround = makeHoofGround((x, n) => fieldAt(x, n) || (beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass'));
+  const hoofGround = makeHoofGround((x, n) => (!data.demo&&sportsSurfaceAt(x,n)) || fieldAt(x, n) || (beaches.some(g => pip(x, n, g.pts)) ? 'dirt' : 'grass'));
   // LC - Tallin alueelta jätetään tiet ja polut pois (talli ja kentät ovat niiden päällä)
   const decks = bridgeDecks(data.roads, heightAt, (x, n) => x > W.minX && x < W.maxX && n > W.minN && n < W.maxN && isWaterPx(x, n));
   const crossing = nearIndex(junctions(data.roads.filter((r) => r.kind !== 'path')));
@@ -655,15 +658,17 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const profile = foundationProfile(pts, heightAt, {minX:W.minX,minN:W.minN,step:T}, drawnHeightAt);
       // Towers have fixed surveyed top elevations, while standard buildings
       // retain their storeys above the split-level foundation.
-      const style = pisaraStyle(b, westStyle(b, houseStyle(b, known.get(b), ar), profile.high + .05));
-      const wallC = new THREE.Color((style.west ? style.color : b.wc || style.color)).multiplyScalar(0.94 + 0.12 * hashId(b.id));
+      const baseStyle = pisaraStyle(b, westStyle(b, houseStyle(b, known.get(b), ar), profile.high + .05));
+      const style = data.demo ? baseStyle : sportsHallStyle(b,baseStyle);
+      const wallC = new THREE.Color(((style.west||style.sports) ? style.color : b.wc || style.color)).multiplyScalar(0.94 + 0.12 * hashId(b.id));
       // katto ensin: kattomuoto voi muuttaa seinän korkeutta (OSM:n height = kokonaiskorkeus)
-      const roofColor = style.west ? style.roofColor : b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
-      const rg = b.rs || style.roof !== 'flat' ? roofGeo(b.pts, style.h, roofColor, home && hashId(b.id + 3) > 0.35 && !b.part, { shape: b.rs, guess: style.roof, slope: style.slope, rh: b.rh, across: !!b.ro, total: !!(b.hh && b.rs) }) : null;
+      const roofColor = (style.west||style.sports) ? style.roofColor : b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
+      const rg = b.rs || style.roof !== 'flat' ? roofGeo(b.pts, style.h, roofColor, home && hashId(b.id + 3) > 0.35 && !b.part, { shape: b.rs, guess: style.roof, slope: style.slope, rh: b.rh, across: !!b.ro, total: style.sports || !!(b.hh && b.rs), sports: style.sports }) : null;
       const top = rg ? rg.wallH : style.h;
       const y0 = b.mh && top - b.mh > 2 ? b.mh : 0;
       const floors = Math.max(1, Math.min(style.floors, Math.round((top - y0) / 2.2)));
       const datum = foundationDatum(profile, y0);
+      if(style.sports)addTennisHallSign(scene,b,datum);
       const base = y0 || .25;      // julkisivun alin rivi on maan yläpuolella
       const lengths = pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]); });
       const longest = Math.max(...lengths), doors = lengths.filter((l) => l >= 2.4);
@@ -830,6 +835,9 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     return onLand(x,n) ? Math.max(heightAt(x,n), Number.isFinite(h) ? h : -Infinity) : h;
   };
   const mapFences = buildMapFences(scene, [...(data.fences || []), ...westParkFences(data)], { heightAt: fenceGround, onLand: (x,n) => Number.isFinite(fenceGround(x,n)), inReserve });
+  const sportsFenceLayer = !data.demo ? buildMapFences(scene,sportsFences(),{heightAt:fenceGround,onLand:(x,n)=>Number.isFinite(fenceGround(x,n)),inReserve:insideReserve}) : null;
+  const sportsBlocked=(x,n,r,jump)=>sportsFenceLayer?.blocked(x,n,r,jump)||false;
+  const sports = !data.demo ? buildSports(scene,drawnHeightAt,onLand,colliders) : null;
   // ---- Kulku ja vapaat paikat ----
   const fine = [];                    // [x0, n0, x1, n1, vähin säde]: vähimmäissäde päästää ihmisen, mutta ei hevosta
   const floors = [];                  // rakennusten lattiat: (x, n) → korkeus tai -Infinity
@@ -849,12 +857,12 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     return !colliders.hits(x, n, r) && !namedBridges.blocked(x,n,r);
   };
   // Kuiva maa: paikkojen sijoittelu, kaverit ja jalankulku
-  function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && ((onLand(x, n) && !data.water.some((w) => pip(x, n, w))) || Number.isFinite(hoofGround.heightAt(x,n))); }
+  function walkable(x, n, r = 1.2) { return open(x, n, r) && !mapFences.blocked(x,n,r) && !sportsBlocked(x,n,r) && ((onLand(x, n) && !data.water.some((w) => pip(x, n, w))) || Number.isFinite(hoofGround.heightAt(x,n))); }
   // Jalankulkija ja talutettu hevonen kahlaavat matalikolla
-  function wadeable(x, n, r = .35, limit) { return open(x, n, r) && !mapFences.blocked(x, n, r) && inWater(x, n, limit) && !isPond(x, n) && wadeDepth(x, n, limit) <= SWIM_DEPTH; }
+  function wadeable(x, n, r = .35, limit) { return open(x, n, r) && !mapFences.blocked(x, n, r) && !sportsBlocked(x,n,r) && inWater(x, n, limit) && !isPond(x, n) && wadeDepth(x, n, limit) <= SWIM_DEPTH; }
   // Ratsu pääsee myös veteen
   function rideableTerrain(x,n,r = 1.2) { return open(x,n,r) && !isPond(x,n); }
-  function rideable(x, n, r = 1.2, jump) { return rideableTerrain(x,n,r) && !mapFences.blocked(x,n,r,jump); }
+  function rideable(x, n, r = 1.2, jump) { return rideableTerrain(x,n,r) && !mapFences.blocked(x,n,r,jump) && !sportsBlocked(x,n,r,jump); }
   function findFree(x, n, maxR = 200, clear = 2.5) {
     for (let r = 0; r <= maxR; r += 3) {
       const steps = r === 0 ? 1 : Math.max(8, Math.round((r * 2 * Math.PI) / 4));
@@ -881,6 +889,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   data.green.forEach((g) => poly(g.pts, KIND_COLOR[g.kind] || '#a9d38a'));
   data.wood.forEach((w) => poly(w, '#5f9a5a'));
   data.water.forEach((w) => poly(w, '#3f86b0'));
+  if(!data.demo)paintSports(poly);
   cx.lineCap = 'round'; cx.lineJoin = 'round';
   // Ajotiet päällimmäisinä ja pari pikseliä paksumpina kuin kävelytiet, polut ja hiekkatiet
   const ROAD_PX = { path: 1, minor: 2, road: 3.2, main: 4.4 }, ORDER = ['path', 'minor', 'road', 'main'];
@@ -909,19 +918,19 @@ export function buildWorld(scene, data, { lite = false } = {}) {
     // Vapaa maa: ei talossa, vedessä, tallialueella eikä tiellä (room = väli tien reunaan)
     free: (x, n, room = 0) => {
       const c = cellOf(x, n);
-      if (c < 0 || blocked[c] || !onLand(x, n) || isWaterPx(x, n) || wadeDepth(x, n) > 0 || inReserve(x, n) || onRoad(x, n)) return false;
+      if (c < 0 || blocked[c] || (!data.demo&&sportsAreaAt(x,n)) || !onLand(x, n) || isWaterPx(x, n) || wadeDepth(x, n) > 0 || inReserve(x, n) || onRoad(x, n)) return false;
       return !(room > 0 && (onRoad(x + room, n) || onRoad(x - room, n) || onRoad(x, n + room) || onRoad(x, n - room)));
     },
     // Nurmen väri (0–255) tai null, jos kohdassa ei kasva ruohoa
     grassAt: (x, n) => {
       const i = Math.floor(TX(x)), j = Math.floor(TY(n));
-      if (i < 0 || j < 0 || i >= tw || j >= th) return null;
+      if (i < 0 || j < 0 || i >= tw || j >= th || (!data.demo&&sportsAreaAt(x,n))) return null;
       const k = (j * tw + i) * 4, r = pix[k], g = pix[k + 1], b = pix[k + 2];
       if (!(g > r + 6 && g > b + 25) || insideReserve(x, n) || hoofGround.at(x, n) !== 'grass' || onRoad(x, n) || wadeDepth(x, n) > 0 || floorAt(x, n) > -Infinity || colliders.hits(x, n, 0.2)) return null;
       return [r, g, b];
     },
   };
-  const result = { addDistrict, flora, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, deepWater, wadeDepth, wadeable, groundAt: shallows.heightAt, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const result = { addDistrict, flora, sports, sportsFenceLayer, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, deepWater, wadeDepth, wadeable, groundAt: shallows.heightAt, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
   if(!data.demo)buildTrailGolf(scene,result);
   // The shared collision footprint layer exists even for areas awaiting
   // district detail streaming. Every mall uses the same interior builder.

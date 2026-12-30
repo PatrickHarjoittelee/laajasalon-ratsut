@@ -2,6 +2,8 @@
 const B = 16;
 export function fenceStyle(f) {
   const material = f.material || '';
+  if(f.type==='Tennisaita')return {mode:'mesh',height:2.85,jumpable:false,color:'#667767'};
+  if(f.type==='Tennisverkko')return {mode:'mesh',height:.94,jumpable:false,color:'#4b5952'};
   if (f.type === 'Meluaita') return {mode:'panel',height:2.5,jumpable:false,color:'#8b8276'};
   if (f.type === 'Verkkoaita' || /verkko|kolmilanka/i.test(material)) return {mode:'mesh',height:1.55,jumpable:false,color:'#78877b'};
   if (f.type === 'Kaiteet' || /kaide|suoja|käsijohde|ajojohto|juoksueste/i.test(material)) return {mode:'rail',height:1.05,jumpable:false,color:'#8a9498'};
