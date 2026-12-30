@@ -36,6 +36,7 @@ nav a:hover{color:var(--pink)}a:focus-visible,summary:focus-visible{outline:3px 
 .koh .peli{font-size:16px;color:#ffe3ea;border-top:1px solid #b45a68;padding-top:12px;margin-top:18px}
 .pari{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(min-width:760px){.koh{grid-template-columns:minmax(0,6fr) minmax(0,5fr)}.koh:nth-of-type(even){grid-template-columns:minmax(0,5fr) minmax(0,6fr)}.koh:nth-of-type(even)>:first-child{order:2}}
+.race-photo{margin:20px 0 0}.race-photo img{width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;object-position:center 45%;border-radius:12px}.race-detail h3{margin-top:24px}
 .kaksi{display:grid;gap:8px clamp(28px,5vw,72px)}@media(min-width:820px){.kaksi{grid-template-columns:1fr 1fr}}
 table{width:100%;border-collapse:collapse;margin:18px 0;font-size:16px}th{text-align:left;font-weight:600;color:var(--dim)}
 td,th{padding:11px 16px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{font-weight:600}
@@ -55,7 +56,7 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <div class="actions"><a class="btn" href="../">Avaa peli</a><a class="btn secondary" href="../?tili=1">Luo oma pelitili</a></div><p style="font-size:15px">Pelitili luodaan pelin sisällä. Uusi pelaaja valitsee ensin hevosen, ratsastajan ja aliaksen.</p></div>
 <img src="kuvat/ranta.jpg" alt="Kolme ratsastajaa peräkkäin rantaniityllä auringonlaskun aikaan">
 </div></header>
-<nav aria-label="Sisältö"><a href="#traileri">Traileri</a><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
+<nav aria-label="Sisältö"><a href="#traileri">Traileri</a><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#kisat">Kisaradat</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
 
 <main>
 <section class="band" id="traileri"><div class="in tra">
@@ -118,15 +119,32 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <table class="stack"><thead><tr><th>Osa</th><th>Sisältö</th></tr></thead><tbody>
 <tr><td>Hevonen</td><td>Kahdeksan rotua, joilla on omat nopeudet, ruokavarastot ja kulutukset. Väri, merkit, harja ja nimi ovat valittavissa.</td></tr>
 <tr><td>Ratsastaja</td><td>Hahmon ulkonäkö, hiukset, vaatteet ja varusteet. Ostoksia voi sovittaa 3D-esikatselussa.</td></tr>
-<tr><td>Pelialue</td><td>Seitsemän aluetta: Yliskylä ja Saari, Jollas ja Hevossalmi, Kruunuvuorenranta ja Stansvik, Tullisaari ja Herttoniemenranta, Mustikkamaa ja Kulosaari, Korkeasaari sekä Kalasatama ja Merihaka.</td></tr>
+<tr><td>Pelialue</td><td>Seitsemän aluetta: Yliskylä ja Saari, Jollas, Hevossalmi ja Aittasaari, Kruunuvuorenranta ja Stansvik, Tullisaari ja Herttoniemenranta, Mustikkamaa ja Kulosaari, Korkeasaari sekä Kalasatama ja Merihaka.</td></tr>
 <tr><td>Koti ja talli</td><td>Oma koti, jossa voi laittaa ruokaa, syödä, tehdä läksyt ja istua sohvalla. Vieressä on kotitalli ja karsina. Yhteinen kohtaamispaikka on LC-Talli Stansvikissa.</td></tr>
-<tr><td>Tehtävät</td><td>20 tehtävää (8 löytöä, 8 toimitusta ja 4 aikakisaa) sekä Korkeasaaren apinatehtävä.</td></tr>
+<tr><td>Tehtävät</td><td>23 tehtävää (8 löytöä, 8 toimitusta ja 7 aikakisaa) sekä Korkeasaaren apinatehtävä.</td></tr>
 <tr><td>Kokemus</td><td>Kymmenen tasoa. Kokemusta saa läksyistä, tehtävistä, uusista paikoista, kisoista, hevosen hoidosta, ratsastuksesta ja kaverien tapaamisesta. Jokainen taso avaa näkyvän varusteen, ja kokenut ratsastaja saa enemmän irti hevosesta rodun oman huippunopeuden rajoissa. Tasoa ei voi ostaa.</td></tr>
-<tr><td>Kisat</td><td>Kaksi esterataa sekä noin 2,5 kilometrin maastoradat Tullisaaressa ja Jollaksessa.</td></tr>
-<tr><td>Läksyt</td><td>Matematiikka, maantieto, biologia ja englanti. Joka päivä on tarjolla kolme ainetta, ja kussakin on 20 kysymystä. Kun läksyvuoro on auki, tehtävät, ostokset ja hevosen hoito odottavat yhden aineen valmistumista.</td></tr>
+<tr><td>Kisat</td><td>Seitsemän aikakisaa ja kaksi LC-Tallin harjoitusrataa. <a href="#kisat">Katso kaikki radat.</a></td></tr>
+<tr><td>Läksyt</td><td>Matematiikka, maantieto, biologia ja englanti. Päivässä enintään 60 kysymystä (3 × 20). Väliin jääneet tunnit eivät kerrytä läksyjä, ja tehtävät voi tehdä etukäteen. Kun läksyvuoro on auki, tehtävät, ostokset ja hevosen hoito odottavat yhden aineen valmistumista.</td></tr>
 <tr><td>Kaupat</td><td>Neljä käveltävää kauppakeskusta, kioskit sekä ruokakaupat oikeilla paikoillaan. Pelilliset kaupat ja tarjoukset ovat kuvitteellisia; erillinen oikeiden kauppojen mainosasetus voi olla käytettävissä.</td></tr>
 <tr><td>Lemmikit</td><td>Koirat, kissat ja kapybarat kulkevat mukana satulalaukussa tai hihnassa.</td></tr>
+<tr><td>Liikuntapaikat</td><td>Stansvikin tenniskentät sekä Laajasalon urheilupuiston tennishalli, 8 ulkotenniskenttää, 2 padelkenttää, jalkapallokentät, noin 250 metrin juoksurata ja ulkokuntosali on mallinnettu maisemaan.</td></tr>
 </tbody></table>
+
+<h3 id="kisat">Ratsastuskisat ja harjoittelu</h3>
+<p>Ratsasta omaa ennätystä vastaan tai vertaile aikoja kavereiden kanssa. Radat löytyvät pelikartalta. Maastokisoissa punainen opastusviiva auttaa seuraamaan reittiä ja numeroituja portteja.</p>
+<figure class="race-photo"><img src="kuvat/rantaralli.jpg" width="1280" height="800" loading="lazy" alt="Kolme eriväristä hevosta laukkaa Stansvikin matalassa rantavedessä, kavioista roiskuu vettä"><figcaption>Stansvikin rantarallin rantavesilaukkaa. Pelin omasta 3D-maailmasta sommiteltu kuva.</figcaption></figure>
+<div class="kaksi race-detail">
+<div><h3>Esteet ja maasto</h3>
+<ul><li><b>Poikkilaakson esterata</b> ja <b>Urheilupuiston esterata</b>: hyppää esteet järjestyksessä.</li>
+<li><b>Tullisaaren maastorata</b> ja <b>Jollaksen kartanonpuiston maastorata</b>: noin 2,5 km kumpikin, portteja ja maastoesteitä.</li>
+<li><b>Stansvikin rantaralli</b>: noin 1,6 km hiekkarantoja, matalikkoja ja metsäpolkuja. Maali on venevajan laiturilla, jolle hypätään vedestä.</li>
+<li><b>LC-Talli</b>: ulkokentän ja maneesin harjoitusesteradat.</li></ul></div>
+<div><h3>Pururatakisat</h3>
+<ul><li><b>Laajasalon pururatakisa</b>: urheilupuiston ja Laajarannan tuntumassa noin 1 km oikeaa pururatapolkua.</li>
+<li><b>Aittasaaren pururatakisa</b>: noin 2 km metsäistä reittiä ja puusilta. Saaren golfkenttä ja kallioinen metsäsaareke näkyvät maisemassa.</li></ul>
+<p>Molemmilla pururadoilla kierretään 15 porttia. Tavoiteajassa saa pelirahaa, ja omat ennätykset tallentuvat pelitallennukseen.</p>
+<p>Yhteinen verkkotulostaulu on käytössä Tullisaaren ja Jollaksen maastoradoilla sekä Stansvikin rantarallissa.</p></div></div>
+<p class="peli">Pelin esteradat, maastokisat ja esteet ovat kuvitteellisia. Pururatakisoissa hyödynnetään oikeita karttapolkuja; kyse on pelin reiteistä, ei oikeiden ratsastusreittien opastuksesta.</p>
 
 <div class="kaksi"><div><h3>Käyttöönotto</h3><ol><li>Avaa peli selaimessa puhelimella, tabletilla tai tietokoneella.</li><li>Valitse lähtöalue, hevonen, ratsastaja ja alias.</li><li>Avaa Kaverit ja kerro kaverikoodisi tutulle pelin ulkopuolella, tai jaa kutsulinkki.</li><li>Tarkista kaverin alias ja hyväksy pyyntö.</li><li>Halutessasi suojaa peli yhdessä aikuisen kanssa omalla pelitilillä. Käytä omaa laitetta.</li></ol></div>
 <div><h3>Hinta ja peliraha</h3><p>Peli ei maksa mitään, eikä siinä ole ostoja oikealla rahalla. Pelieuroja ansaitsee ratsastamalla, tehtävistä, läksyistä ja kisoista. Pikamatka maksaa 3 pelieuroa.</p>
@@ -141,7 +159,7 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <tr><td>Ulkonäkö</td><td>Vaatteet, hiukset, varusteet, taso, lemmikki ja istuminen</td><td>Omistukset ja ostokset</td></tr>
 <tr><td>Tapaaminen</td><td>Pikaviestit, kutsu tapaamispaikalle ja pikamatka kaverin luo</td><td>Pikamatkan hinta</td></tr>
 <tr><td>Koti</td><td>Koti ja kotitalli kartalla, jos omistaja sallii</td><td>Kodin sijainti ja lupa näyttää se</td></tr>
-<tr><td>Maastokisat</td><td>Tulostaulu, jossa on kymmenen parasta rataa kohti</td><td>Oma suoritus ja palkinto</td></tr>
+<tr><td>Maastokisat</td><td>Kymmenen parhaan tulostaulu Tullisaaressa, Jollaksessa ja Stansvikin rantarallissa</td><td>Oma suoritus ja palkinto; pururatakisojen omat ennätykset</td></tr>
 <tr><td>Läksyt ja tehtävät</td><td>Voi tehdä samaan aikaan samassa paikassa</td><td>Kysymykset, eteneminen ja palkkiot</td></tr>
 </tbody></table>
 
@@ -156,7 +174,7 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <section class="band tek" id="tekniikka"><div class="in">
 <h2>Tekninen selostus</h2>
 <p>Peli on staattinen verkkosivu, joka pyörii kokonaan pelaajan selaimessa. Erillistä koontivaihetta ei ole. Vain kaveritoiminnot, tulostaulu ja pelitilit tarvitsevat palvelinta.</p>
-<div class="luvut"><div><b>117</b>JavaScript-tiedostoa</div><div><b>17 100</b>koodiriviä (noin)</div><div><b>95</b>testitiedostoa</div><div><b>7</b>pelialuetta ja yhteinen pohja</div><div><b>2,1 Mt</b>karttapaketteja pakattuna</div></div>
+<div class="luvut"><div><b>139</b>JavaScript-tiedostoa</div><div><b>19 400</b>koodiriviä (noin)</div><div><b>107</b>testitiedostoa</div><div><b>7</b>pelialuetta ja yhteinen pohja</div><div><b>2,1 Mt</b>karttapaketteja pakattuna</div></div>
 
 <h3 id="arkkitehtuuri">Arkkitehtuuri</h3>
 <figure><div class="scroll" tabindex="0" role="region" aria-label="Arkkitehtuurikaavio">

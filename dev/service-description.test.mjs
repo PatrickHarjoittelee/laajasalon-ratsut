@@ -37,3 +37,15 @@ const main = readFileSync(new URL('js/main.js', root), 'utf8');
 const settings = main.slice(main.indexOf("title: 'Asetukset'"));
 assert.match(settings.slice(0, 2500), /Palvelukuvaus.*window\.open\('\.\/pk\/', '_blank', 'noopener'\)/);
 console.log('Palvelukuvauksen sivu ja valikon linkki kunnossa');
+
+// Service description stays aligned with all seven reward-bearing races and
+// identifies the two LC-Talli practice fields separately.
+const { QUESTS } = await import('../js/quests.mjs');
+const counts = Object.fromEntries(['find','deliver','race'].map(kind=>[kind,QUESTS.filter(q=>q.kind===kind).length]));
+assert.ok(page.includes(`${QUESTS.length} tehtävää (${counts.find} löytöä, ${counts.deliver} toimitusta ja ${counts.race} aikakisaa)`));
+for(const name of ['Poikkilaakson esterata','Urheilupuiston esterata','Tullisaaren maastorata','Jollaksen kartanonpuiston maastorata','Stansvikin rantaralli','Laajasalon pururatakisa','Aittasaaren pururatakisa','ulkokentän ja maneesin harjoitusesteradat']){
+  assert.ok(page.includes(name),name);
+}
+assert.match(page,/Yhteinen verkkotulostaulu on käytössä Tullisaaren ja Jollaksen maastoradoilla sekä Stansvikin rantarallissa/);
+assert.match(page, /<img src="kuvat\/rantaralli\.jpg"[^>]+alt="[^"]+">/);
+assert.ok(statSync(new URL('pk/kuvat/rantaralli.jpg',root)).size < 400000, 'Rantarallikuva on liian raskas puhelimelle');
