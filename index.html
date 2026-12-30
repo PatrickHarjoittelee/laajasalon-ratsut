@@ -202,6 +202,8 @@
   #touch #tJump { width: var(--jump-size); height: var(--jump-size); --rise: calc(2 * var(--button-row)); --shift: calc((var(--button-step) + var(--button-size) - var(--jump-size)) / 2); background: #17445cd9; border: 3px solid #a9dcf2; }
   #touch .ic { width: calc(var(--button-size) - 10px); height: calc(var(--button-size) - 10px); }
   #touch #tJump .ic { width: calc(var(--jump-size) - 16px); height: calc(var(--jump-size) - 16px); }
+  html[data-ride-vehicle] .ic[data-ride-icon] { background: none; display:grid; place-items:center; }
+  html[data-ride-vehicle] .ic[data-ride-icon]::before { content: attr(data-ride-icon); font: 800 2em/1 system-ui,sans-serif; color: #fff; text-shadow: 0 1px 3px #0009; }
   .ic { display: block; flex: none; width: 52px; height: 52px; background: url(assets/ikonit.webp) calc(var(--i) * 10%) 0 / 1100% 100% no-repeat; pointer-events: none; }
   #mountMenu { position: fixed; left: 50%; bottom: 290px; transform: translateX(-50%); z-index: 8; display: flex; gap: 10px; padding: 10px; }
   #mountMenu[hidden] { display: none; }

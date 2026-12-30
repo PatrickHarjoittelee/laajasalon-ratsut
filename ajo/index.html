@@ -4,42 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#122a32">
-<title>LC Ride · sähköajopeli</title>
+<title>LC Ride · Laajasalon Ratsut</title>
 <link rel="icon" href="../assets/app-icon-192.png">
-<script type="importmap">{"imports":{"three":"../vendor/three.module.js"}}</script>
 <style>
-*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:system-ui,-apple-system,sans-serif;background:#10252d;color:#eef6f5}button,a,input{font:inherit}button,a{touch-action:manipulation}button{cursor:pointer}a{color:inherit}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #ffcc78;outline-offset:3px}button:disabled{opacity:.55;cursor:not-allowed}[hidden]{display:none!important}
-:root{--accent:#65d9c4;--muted:#b6c8c9;--panel:#1a363f} .wrap{max-width:1080px;margin:auto;padding:clamp(16px,4vw,48px)}
-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:clamp(22px,6vw,65px)}.logo{font-size:23px;font-weight:850;letter-spacing:-.7px}.logo b{color:var(--accent)}.link{font-size:14px;color:var(--muted)}
-h1{font-size:clamp(38px,7vw,72px);line-height:.98;letter-spacing:-.055em;margin:0 0 15px;max-width:720px}p{line-height:1.55}.intro{max-width:690px;color:var(--muted);margin:0 0 26px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;color:var(--accent);text-transform:uppercase;margin-bottom:12px}
-.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.choice{position:relative;text-align:left;background:var(--panel);border:2px solid #36535b;border-radius:20px;color:inherit;padding:15px;min-height:200px;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}.choice[aria-pressed=true]{border-color:var(--accent);box-shadow:0 0 0 2px #65d9c42e}.preview{height:115px;width:100%;display:block;position:relative}.choice strong{font-size:21px;letter-spacing:-.03em}.choice small{color:var(--muted);font-size:13px;margin-top:3px;display:block}.setup{margin-top:19px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}.primary{border:0;border-radius:12px;padding:15px 25px;background:var(--accent);font-weight:850;color:#10252d;min-height:48px}.secondary{border:1px solid #55747a;background:#223d45;color:#fff;border-radius:10px;padding:11px 15px;font-weight:650}label{display:flex;gap:8px;align-items:center}.note{font-size:12px;color:var(--muted);max-width:750px}
-#game{position:fixed;inset:0;overflow:hidden;touch-action:none}#world{width:100%;height:100%;display:block}.hud{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;right:12px;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;pointer-events:none}.hud>*{pointer-events:auto}.stats{background:#10252de9;border:1px solid #64868a88;padding:12px 15px;border-radius:14px;min-width:170px}.stats b{font-size:clamp(22px,4vw,36px);line-height:1;letter-spacing:-1px}.stats small{font-size:12px;color:#b9d1cf}.meter{height:7px;background:#41606a;border-radius:8px;overflow:hidden;margin:5px 0}.meter i{height:100%;display:block;background:var(--accent);width:100%}.right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}.pill{font-size:13px;padding:8px 12px;border-radius:12px;color:white;background:#10252de6;border:1px solid #64868a88}.controls{position:absolute;bottom:max(15px,env(safe-area-inset-bottom));left:15px;right:15px;display:flex;justify-content:space-between;align-items:end;gap:14px;pointer-events:none}.drive,.actions{display:grid;gap:7px;pointer-events:auto}.drive{grid-template-columns:repeat(3,56px);grid-template-rows:repeat(2,56px)}.control{background:#10252de8;color:#fff;border:1px solid #93b3b58c;border-radius:15px;min-width:54px;min-height:48px;font-weight:750;touch-action:none;user-select:none;-webkit-user-select:none}.control:active,.control.active{background:#4ca999;color:#09262a}.drive .control{font-size:25px}.actions{grid-template-columns:repeat(2,minmax(57px,auto));text-align:center}.hint{position:absolute;bottom:15px;left:50%;transform:translateX(-50%);background:#10252ddd;color:#eef6f5;border-radius:8px;padding:7px 12px;white-space:nowrap;font-size:12px;pointer-events:none}.modal{position:absolute;inset:0;background:#0b1c22aa;display:grid;place-items:center;padding:15px}.dialog{width:min(420px,100%);background:#1b3942;padding:22px;border-radius:18px;border:1px solid #66858d}.dialog h2{margin:0 0 13px}.dialog button{display:block;width:100%;margin-top:10px}.dialog label{margin:10px 0}.dialog input[type=color]{height:38px;width:60px;border:0;background:transparent}.message{position:absolute;top:125px;left:50%;transform:translateX(-50%);padding:10px 15px;background:#10252dea;border-radius:10px;max-width:85vw;text-align:center;pointer-events:none}
-@media(max-width:620px){header{margin-bottom:25px}.cards{grid-template-columns:1fr;gap:8px}.choice{min-height:94px;display:grid;grid-template-columns:115px 1fr;align-items:center;gap:12px;padding:9px 12px}.preview{height:76px}.choice strong{font-size:20px}.setup{margin-top:13px}.primary{width:100%}.hint{display:none}.drive{grid-template-columns:repeat(3,46px);grid-template-rows:repeat(2,46px)}.control{min-width:46px;min-height:46px}.controls{left:10px;right:10px;gap:8px}.actions{grid-template-columns:repeat(2,minmax(49px,auto))}.stats{min-width:130px;padding:9px 10px}.message{top:112px}.right .secondary{padding:9px 10px}}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:system-ui,-apple-system,sans-serif;background:#10252d;color:#eef6f5}a{color:inherit;text-decoration:none;touch-action:manipulation;outline-offset:4px}a:focus-visible{outline:3px solid #65d9c4}
+.wrap{max-width:1080px;margin:auto;padding:clamp(16px,4vw,48px)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:clamp(24px,6vw,65px)}.logo{font-size:23px;font-weight:850;letter-spacing:-.7px}.logo b{color:#65d9c4}.link{font-size:14px;color:#b6c8c9;text-decoration:underline}
+h1{font-size:clamp(38px,7vw,72px);line-height:.98;letter-spacing:-.055em;margin:0 0 15px;max-width:720px}p{line-height:1.55}.intro{max-width:680px;color:#b6c8c9;margin:0 0 26px}.eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;color:#65d9c4;text-transform:uppercase;margin-bottom:12px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.choice{background:#1a363f;border:2px solid #36535b;border-radius:20px;padding:22px;display:grid;gap:9px;justify-items:start;transition:border-color .15s,background .15s}.choice:hover{border-color:#65d9c4;background:#21444d}.symbol{font-size:56px;line-height:1.2}.choice strong{font-size:23px;letter-spacing:-.03em}.choice small{color:#b6c8c9;font-size:15px}.launch{font-weight:750;color:#65d9c4}.note{font-size:13px;color:#b6c8c9;max-width:750px;margin-top:22px}
+@media(max-width:620px){.cards{grid-template-columns:1fr;gap:9px}.choice{grid-template-columns:68px 1fr;padding:14px;align-items:center}.symbol{grid-row:span 2;font-size:45px}.choice strong{font-size:21px}.choice small{font-size:13px}}
 </style>
 </head>
 <body>
-<main id="start" class="wrap">
-<header><div class="logo">LC <b>RIDE</b></div><a class="link" href="../">Laajasalon Ratsut</a></header>
-<div class="eyebrow">Ajotesti · beta</div>
+<main class="wrap">
+<header><div class="logo">LC <b>RIDE</b></div><a class="link" href="../">Pelaa hevosella</a></header>
+<div class="eyebrow">Laajasalon Ratsut</div>
 <h1>Valitse oma menopelisi.</h1>
-<p class="intro">Kokeile kolmea sähköistä kulkuneuvoa suljetulla 3D-harjoitusradalla. Aja mutkat, hyppää kumpareiden yli ja paranna kierrosaikaasi.</p>
-<div class="cards" id="vehicles" aria-label="Valitse ajoneuvo">
-<button class="choice" data-id="scooter" aria-pressed="false"><canvas class="preview" aria-hidden="true"></canvas><div><strong>Sähköskuutti</strong><small></small></div></button>
-<button class="choice" data-id="bmx" aria-pressed="true"><canvas class="preview" aria-hidden="true"></canvas><div><strong>E-BMX</strong><small></small></div></button>
-<button class="choice" data-id="ebike" aria-pressed="false"><canvas class="preview" aria-hidden="true"></canvas><div><strong>E-bike</strong><small></small></div></button>
-</div>
-<div class="setup"><button class="primary" id="play">Aloita ajotesti</button><label>Väri <input id="color" type="color" value="#dc8c38"></label><label><input id="pads" type="checkbox" checked> Polvi- ja kyynärsuojat</label></div>
-<p class="note">Kypärä aina päässä. Nopeus, akku ja kantama on sovitettu hevospelin pelitasapainoon, eivätkä ne vastaa oikeita ajoneuvoja. Harjoitusrata on kuvitteellinen; testissä ei käytetä varsinaisen pelin tallennuksia tai pelitiliä.</p>
-<p id="error" role="alert" hidden></p>
+<p class="intro">Sama Laajasalon pelikartta, tehtävät, kaverit ja ohjaimet. Valitse vain, millä kulkuneuvolla haluat liikkua.</p>
+<nav class="cards" aria-label="Valitse ajoneuvo">
+<a class="choice" href="../?ajoneuvo=scooter"><span class="symbol" aria-hidden="true">🛴</span><strong>Sähköskuutti</strong><span class="launch">Aloita ajo →</span></a>
+<a class="choice" href="../?ajoneuvo=bmx"><span class="symbol" aria-hidden="true">🚲</span><strong>E-BMX</strong><span class="launch">Aloita ajo →</span></a>
+<a class="choice" href="../?ajoneuvo=ebike"><span class="symbol" aria-hidden="true">🚲</span><strong>E-bike</strong><span class="launch">Aloita ajo →</span></a>
+</nav>
+<p class="note">Ajoneuvon suorituskyky perustuu valitsemasi hevosen nykyiseen peliprofiiliin. Nykyinen pelitallennus ja tili säilyvät. Nopeudet ovat pelillisiä, eivät todellisten ajoneuvojen arvoja.</p>
 </main>
-<section id="game" aria-label="Ajotesti" hidden>
-<canvas id="world"></canvas>
-<div class="hud"><div class="stats"><small id="rideName"></small><br><b id="speed">0</b> <small>km/h</small><br><small>Akku <span id="batteryPct">100 %</span></small><div class="meter"><i id="battery"></i></div><small id="mode">Cruise · 2/4</small><br><small id="distance">0 m</small></div>
-<div class="right"><span class="pill" id="lap">Portti 1/8 · 0:00.0</span><button class="secondary" id="menu">Asetukset</button></div></div>
-<div id="message" class="message" role="status" hidden></div>
-<div class="controls"><div class="drive" aria-label="Ajo-ohjaus"><span></span><button class="control" data-hold="up" aria-label="Kaasu">↑</button><span></span><button class="control" data-hold="left" aria-label="Vasen">←</button><button class="control" data-hold="down" aria-label="Jarru ja peruutus">↓</button><button class="control" data-hold="right" aria-label="Oikea">→</button></div><div class="actions"><button class="control" id="gear">Vauhti</button><button class="control" id="jump">Hyppy</button><button class="control" id="lights" aria-pressed="true">Valot</button><button class="control" id="bell">Räpätin</button></div></div>
-<div class="hint">WASD / nuolet · Shift vauhti · välilyönti hyppy · L valot</div>
-<div class="modal" id="settings" hidden><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="settingTitle"><h2 id="settingTitle">Ajotesti</h2><label>Väri <input id="gameColor" type="color"></label><label><input id="gamePads" type="checkbox"> Polvi- ja kyynärsuojat</label><label><input id="rattle" type="checkbox"> Räpättimen ajoääni</label><button class="secondary" id="charge">Lataa akku ja palauta energia</button><button class="secondary" id="restart">Aloita kierros uudelleen</button><button class="secondary" id="back">Vaihda ajoneuvoa / aloitussivu</button><button class="primary" id="resume">Jatka ajoa</button></div></div>
-</section>
-<script type="module" src="./game.js"></script>
-</body></html>
+</body>
+</html>
