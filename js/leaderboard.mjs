@@ -1,6 +1,6 @@
 // Maastokisojen yhteinen tulostaulu. Palvelin (apps-script/Code.gs) pitää kirjaa: yksi paras aika pelaajaa ja rataa kohti.
 export const RECORD_PRIZE = 200;                         // kolikkoa, kun listan ykkösaika rikotaan
-export const BOARD_COURSES = Object.freeze(['tullisaari', 'jollas']);
+export const BOARD_COURSES = Object.freeze(['tullisaari', 'jollas', 'rantaralli']);
 
 // Lähettämättömät tulokset säilyvät tallennuksessa, kunnes palvelin on ottanut ne vastaan.
 export function normalizeQueue(raw) {
@@ -14,10 +14,18 @@ export function queueResult(queue, course, seconds) {
 }
 
 export function createBoard({ api, identity, queue, onRecord, now = () => Date.now() }) {
-  const boards = {}, retry = {}, sending = new Map();
+  const boards = {}, closed = {}, retry = {}, sending = new Map();
   let outdated = false;                                  // palvelimella on vielä vanha versio
+  // Palvelin voi tuntea vanhat radat mutta ei vielä uutta: tulos odottaa jonossa, kunnes rata avautuu.
   const call = async (action, body) => {
-    try { return await api(action, { ...identity(), ...body }); } catch (e) { if (e.message === 'unknown action') outdated = true; throw e; }
+    try {
+      const res = await api(action, { ...identity(), ...body });
+      delete closed[body.course]; return res;
+    } catch (e) {
+      if (e.message === 'unknown action') outdated = true;
+      if (e.message === 'bad course') closed[body.course] = true;
+      throw e;
+    }
   };
   const send = (course) => {
     const ms = queue[course];
@@ -30,13 +38,13 @@ export function createBoard({ api, identity, queue, onRecord, now = () => Date.n
       return res;
     }, (e) => {
       if (e.message === 'bad time') delete queue[course];   // ei kelpaa koskaan
-      retry[course] = now() + 20000; return null;
+      retry[course] = now() + (closed[course] ? 600000 : 20000); return null;
     }).finally(() => sending.delete(course));
     sending.set(course, job);
     return job;
   };
   return {
-    boards, send,
+    boards, closed, send,
     get outdated() { return outdated; },
     flush: () => Promise.all(BOARD_COURSES.map(send)),
     async load(course) {

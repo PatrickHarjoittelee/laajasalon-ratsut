@@ -648,6 +648,7 @@ function boardNode(c, sent = null) {
     note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit).'
       : board.outdated ? 'Palvelimella on vanha versio, joka ei vielä tunne tulostaulua.'
       : state === 'load' ? 'Haetaan tuloksia…'
+      : board.closed[c.id] ? (S.raceQueue[c.id] ? 'Radan yhteinen lista ei ole vielä auki. Paras aikasi on tallessa ja lähtee listalle, kun se avataan.' : 'Radan yhteinen lista ei ole vielä auki.')
       : S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.'
       : rows?.length ? `Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.` : rows ? `Lista on tyhjä. Ensimmäinen ykkösaika tuo ${RECORD_PRIZE} 🪙.` : 'Tuloksia ei saatu haettua.';
     el.append(note);
