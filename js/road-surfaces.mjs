@@ -33,6 +33,13 @@ const rand = (x, y, seed = 0) => {
   return ((t ^ (t >>> 16)) >>> 0) / 4294967296;
 };
 
+// Pehmeä satunnaiskuvio, jatkuu saumatta kuvan ylä- ja alareunan yli
+const soft = (u, v, nx, ny, seed) => {
+  const x = u * nx, y = v * ny, i = Math.floor(x), j = Math.floor(y), a = smooth(0, 1, x - i), b = smooth(0, 1, y - j);
+  const at = (p, q) => { let t = Math.imul(p + 197, 374761393) ^ Math.imul(q % ny + 491, 668265263) ^ Math.imul(seed, 144665); t = Math.imul(t ^ (t >>> 13), 1274126177); return ((t ^ (t >>> 16)) >>> 0) / 4294967296; };
+  return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b;
+};
+
 export function roadTile(surface, width, height) {
   const bytes = new Uint8ClampedArray(width * height * 4);
   const base = { asphalt: [112, 115, 116], joint: [108, 112, 114], lane: [106, 110, 113], street: [112, 115, 117], walk: [134, 136, 135], red: [158, 92, 76], gravel: [210, 192, 156], dust: [214, 196, 160], dirt: [139, 112, 78], sand: [222, 200, 146], bark: [122, 82, 54], pavers: [160, 152, 140], sett: [132, 130, 128], wood: [158, 124, 84] }[surface];
@@ -82,13 +89,11 @@ export function roadTile(surface, width, height) {
         const worn = Math.sin(v * 4 * Math.PI + u * 9) * 2;
         val = fine * 8 + coarse * 3 + worn + (1 - smooth(0, 0.055, edge)) * 20;
       } else {
-        const track = Math.max(1 - smooth(0.055, 0.137, Math.abs(u - 0.28 + wobble)), 1 - smooth(0.055, 0.137, Math.abs(u - 0.72 + wobble * 0.7)));
-        const shoulder = 1 - smooth(0.005, 0.12 + wobble, edge);
-        const stone = rand(Math.floor(i / 4), Math.floor(j / 5), 71);
-        const pebble = stone > 0.81 ? 14 : stone < 0.14 ? -18 : 0;
-        val = 9 * fine + (7 - track * 4) * coarse + pebble * (1 - track * 0.5);
-        val += track * 18 - shoulder * 15 + Math.sin(v * 2 * Math.PI * 3 + u * 22) * 4;
-        warmth = shoulder * 8;
+        // metsäpolku: pehmeitä kosteampia ja kuivempia laikkuja ilman ajouria, reuna haalistuu ruohoon
+        const shoulder = 1 - smooth(0, 0.13 + wobble + (soft(u, v, 9, 14, 21) - 0.5) * 0.09, edge);
+        const pebble = smooth(0.78, 0.95, soft(u, v, 48, 110, 71)) * 12;
+        val = (soft(u, v, 3, 4, 11) - 0.5) * 15 + (soft(u, v, 8, 11, 37) - 0.5) * 12 + (soft(u, v, 26, 34, 54) - 0.5) * 9 + pebble + fine * 5 + 5 - shoulder * 14;
+        warmth = shoulder * 26;
       }
       const k = (j * width + i) * 4;
       bytes[k] = base[0] + val - warmth * 0.2;
