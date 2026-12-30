@@ -55,7 +55,7 @@ Puhelimella voit vaihtaa Asetukset-rattaasta kosketusohjaussauvan oikealle tai v
 | E | talli / kioski / Saaren ratsastusliike / oman kodin ovi sisään ja ulos |
 | H | aseta koti ja kotitalli tähän |
 | R | selästä alas; maassa ylös, taluta, irrota tai kutsu hevonen |
-| T | valikko (pikamatka, kotiosoite, hevosen nimi/väri) |
+| T | valikko (pikamatka, pelikoti, hevosen nimi/väri) |
 | Q / Valikko > Tehtäväkirja | löydöt, toimitukset, aikakisat ja omat löydöt |
 | M / minikartan painallus | iso kartta: kaikki maamerkit, vedä, zoomaa, napauta paikkaa pikamatkaa varten |
 | L | päivä/oikea valo |
@@ -70,7 +70,7 @@ Ohjaus on vaimennettu (`js/steering.mjs`): kääntyminen kiihtyy ja hidastuu peh
 - **Ruokakaupat:** kaikki kartta-alueen Alepat, S-marketit, Prisma, K-Marketit, K-Supermarketit ja Lidlit ovat OpenStreetMapin mukaisilla paikoillaan (`js/grocery-sites.mjs`, 27.12.2026). Lasiovi, portti ja kyltti ovat oikean rakennuksen kadunpuoleisessa seinässä; kauppakeskusten kaupoilla kyltit ovat pääoven päällä. Kyltit ja karttamerkit on piirretty peliin ketjujen väreillä, eivätkä ketjut liity peliin. Päivitys: `node tools/groceries.mjs osm.json`.
 - **Hoitotallit:** ruoki, juota, harjaa, lepuuta. Kotitalli on ilmainen.
 - **Kioskit:** kaverit saapuvat, voit tarjota jäätelöä tai kahvit, jutella ja kutsua heidät mukaan ratsastamaan.
-- **Koti:** H-näppäimellä paikan päällä tai osoitehaulla (Nominatim). Ovesta pääsee sisään E:llä: keittiö, ruokapöytä sekä sohva ja televisio. Hevonen odottaa pihalla. E:llä voi myös laittaa hellalla ruokaa, syödä sen pöydässä ja istua sohvalle katsomaan televisiota.
+- **Koti:** Valitse kuvitteellinen pelikoti kartalta pelivalikon tai H-näppäimen kautta. Älä valitse oikeaa kotiasi. Ovesta pääsee sisään E:llä: keittiö, ruokapöytä sekä sohva ja televisio. Hevonen odottaa pihalla. E:llä voi myös laittaa hellalla ruokaa, syödä sen pöydässä ja istua sohvalle katsomaan televisiota.
 - **Kotitalli:** sisään voi ratsastaa tai taluttaa. Hevosella on oma karsina nimikyltteineen, ja tallin valikosta sen voi viedä sinne suoraan (`js/homestead.js`).
 - **Rotujen ominaisuudet (1–5, `js/breed-traits.mjs`):** huippunopeus on rodulle ominainen (35–70 km/h; suomenhevonen ja vuonohevonen arvioita), ruokavarasto 10 kWh ja energian kulutus 400 Wh/km pykälältä. Vatsa toimii kuin akku: ruoka kuluu matkan mukaan, ja toimintamatka on varasto jaettuna kulutuksella. Vauhti säätelee kulutusta: kävely 50 %, ravi 70 %, laukka 100 % ja kiitolaukka 150 %. Kulutus vaikuttaa myös Energia-mittariin. Varasto ja kulutus ovat pelitasapainoa, eivät mittaustietoa oikeista roduista.
 - **Energia:** vähäinen energia hidastaa hevosta, mutta ei estä ratsastamista. Seisomalla tai kävelyvauhdissa enintään 3 m/s energia palautuu 10 prosenttiyksikköä minuutissa; uinti ja hypyt eivät palauta energiaa.
@@ -132,7 +132,7 @@ Julkaisun yhteystesti käyttää kahta väliaikaista tunnusta ja poistaa ne lopu
 - Kaveri saa ilmoituksen, kun läpäiset radan ensimmäistä kertaa tai rikot oman, kaveriporukan tai radan ennätyksen. Viimeisin uutinen kulkee vuorokauden ajan samoilla ehdoilla: vain numeroina ja vain, kun sijainnin jako on päällä.
 - Kauppojen plakaateissa ja viesteissä on oletuksena vain pelin omia pelitarjouksia pelikolikoilla. Oikeiden kauppiaiden mainokset ja kupongit näkyvät vasta, kun aikuinen sallii ne. Hallinta, rajapinta ja käyttöönotto: `apps-script/KAUPPIAS.md`.
 - Maastokisojen tulostaulussa (10 parasta rataa kohti) näkyvät kaikille palveluun yhdistäneille vain alias ja aika, ei kaverikoodia, sijaintia eikä tunnistetta. Aika tulee pelaajan omasta selaimesta, joten lista sopii tutun porukan leikkimieliseen kisaan; palvelin hylkää vain mahdottomat ajat.
-- Kotiosoite ei koskaan mene pelipalvelimelle eikä kavereille. Osoitehaku lähettää kirjoitetun osoitteen selaimesta OpenStreetMapin Nominatim-palveluun, ja peliin tallentuvat vain koordinaatit. Haun voi välttää asettamalla kodin paikan päällä (H). Kodin ja kotitallin paikka pelikartalla näkyy kavereille vain, jos pelaaja sallii sen (Kaverit > Koti näkyy kavereille). Osoitehaulla asetettu koti on aina aluksi piilossa.
+- Pelikoti valitaan kartalta ilman osoitehakua; valitse kuvitteellinen paikka, ei oikeaa kotiasi. Kodin ja kotitallin koordinaatit tallentuvat selaimeen. Uuden tai siirretyn kodin jako on pois päältä. Myös aiemmin jaetut kodit piilotetaan päivityksen yhteydessä säilyttäen rakennukset. Hyväksytyille kavereille voi jakaa kuvitteellisen pelikodin erikseen (Kaverit > Koti näkyy kavereille). Jaon peruminen välittyy yhteyden päivittyessä.
 
 Paikallinen testipalvelin: `node dev/mock-api.js` (osoite `http://localhost:8790`).
 

@@ -24,12 +24,12 @@ test('source menu and large-map info button are wired, with back navigation pres
   openSources();const m=model();assert.equal(m.title,'Karttalähteet ja lisenssit');assert.equal(m.node,1);m.items[0].run();assert.equal(back,1);
   assert.match(main,/label:'ⓘ Karttalähteet ja lisenssit',run:\(\)=>openSources\(\)/);
   const event=main.slice(main.indexOf("$('#bmSources').addEventListener"),main.indexOf("$('#mini').addEventListener"));
-  const big={s:2,vx:3,vn:4,open:true};let onClick, drawn=0, opened=0;
+  const big={s:2,vx:3,vn:4,open:true,homeMode:true};let onClick, drawn=0, opened=0;
   new Function('$','big','closeBigMap','openSources','closeMenu','openBigMap','drawBig',event)(
     ()=>({addEventListener:(name,fn)=>{assert.equal(name,'click');onClick=fn;}}),big,
-    ()=>big.open=false,openSources,()=>{},()=>{opened++;Object.assign(big,{s:0,vx:0,vn:0,open:true});},()=>drawn++);
+    ()=>big.open=false,openSources,()=>{},(mode)=>{assert.equal(mode,true);opened++;Object.assign(big,{s:0,vx:0,vn:0,open:true});},()=>drawn++);
   onClick();assert.equal(big.open,false);assert.equal(model().items[0].label,'← Palaa kartalle');model().items[0].run();
-  assert.deepEqual(big,{s:2,vx:3,vn:4,open:true});assert.equal(opened,1);assert.equal(drawn,1);
+  assert.deepEqual(big,{s:2,vx:3,vn:4,open:true,homeMode:true});assert.equal(opened,1);assert.equal(drawn,1);
 });
 test('real loading stage yields two frames before work; startup phases and later region loading are wired',async()=>{
   const source=main.slice(main.indexOf('const nextFrame='),main.indexOf('async function buildOnApproach'));

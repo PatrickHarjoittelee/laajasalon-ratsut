@@ -36,3 +36,12 @@ export function readHomeSignal(v) {
 }
 export const homeSender = (random) => partSender(packHome, random);
 export const homeReceiver = () => partReceiver(PARTS, unpack);
+
+// Vanhassa pelissä koti saatettiin asettaa oikealla osoitteella.
+// Säilytä rakennukset, mutta pyydä uusi tietoinen jakovalinta päivityksen jälkeen.
+export function normalizeHomeSharing(state) {
+  const revoke = state.homePrivacyVersion !== 1 && state.shareHome === true;
+  state.shareHome = !revoke && state.homePrivacyVersion === 1 && state.shareHome === true;
+  state.homePrivacyVersion = 1;
+  return revoke;
+}

@@ -3,7 +3,7 @@ import { createAccounts } from './account-menu.mjs';
 import { accountEntry, withoutAccountEntry } from './intro-entry.mjs';
 import { inviteLink,readInvite,receiveInvite,referralOnSync,approvedInvite } from './invite-links.mjs';
 import * as THREE from 'three';
-import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
+import { loadData, loadElevation, WORLD, project, unproject } from './geo.js';
 import { westLandmarkLabels } from './west-landmarks.mjs';
 import { buildWorld } from './world.js';
 import { createContacts, impactSpeed, carLanding, chargeFine, applyVehicleImpact, retireRecovery } from './traffic-contact.mjs';
@@ -48,7 +48,7 @@ import { createReins } from './horse-reins.mjs';
 import { leadStep, LEAD_BREAK } from './leading.mjs';
 import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
-import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
+import { homeSender, homeReceiver, homeSignal, readHomeSignal, normalizeHomeSharing } from './home-signal.mjs';
 import { UNLOCKS, XP, DAILY_CAP, normalizeXp, addXp, addMetres, levelProgress, levelOf, titleOf, ownGear, speedReach, energyThrift, turnBoost } from './experience.mjs';
 import { recordRows, recordSender, readRecordSignal, noteFriendRecord, keepFriends, normalizeFriendRecords, newsSignal, readNewsSignal, newsOf, newsText, normalizeFeed, receiveNews, pruneFeed, toMs } from './records.mjs';
 import { storeOf, activeFor, posterOf, dealText, today as finDay } from './campaigns.mjs';
@@ -91,6 +91,7 @@ let S = {
   found: [], best: {}, shadows: null, detail: null, autoDetail: null, steeringSide: 'left', autoGallop: false, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
+let homeClearTicks = normalizeHomeSharing(S) ? 32 : 0; // Vanhat osoitteeseen perustuvat jaot suljetaan kerran.
 retireRecovery(S); // Vanhassa tallennuksessa ollut kolari ei enää lukitse hevosta.
 let accounts, staleTab = false;
 addEventListener('storage', e => {
@@ -383,7 +384,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Space') jumpReq = performance.now();
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
   if (e.code === 'KeyG' && !e.repeat && courses?.racing) toggleAuto();
-  if (e.code === 'KeyH') { if (S.home) openSettings(); else setHomeHere(); }
+  if (e.code === 'KeyH') { if (S.home) openSettings(); else chooseHomeMap(); }
   if (e.code === 'KeyT' || e.code === 'Tab') openMainMenu();
   if (e.code === 'KeyQ') questMenu();
   if (e.code === 'KeyF') friendsMenu();
@@ -1096,12 +1097,13 @@ function toOwnStall() {
 function homeSpot(x, n, maxR) {
   for (let r = 0; r <= Math.min(maxR, 40); r += 4) for (let k = 0, m = r ? Math.round(r * 1.6) : 1; k < m; k++) {
     const px = x + Math.cos((k / m) * 6.283) * r, pn = n + Math.sin((k / m) * 6.283) * r;
-    if (!world.onLand(px, pn) || !world.walkable(px, pn, 8)) continue;
+    if (missing(px,pn) || !world.onLand(px, pn) || !world.walkable(px, pn, 8)) continue;
     let hi = -Infinity, lo = Infinity, road = false;
     for (let dx = -6; dx <= 6; dx += 2) for (let dn = -8; dn <= 6; dn += 2) { const y = gh(px + dx, pn + dn); hi = Math.max(hi, y); lo = Math.min(lo, y); road ||= world.roadHeightAt(px + dx, pn + dn) > -Infinity; }
     if (!road && hi - lo < 1.3) return { x: px, n: pn };
   }
-  return world.findFree(x, n, maxR, 8);
+  const free = world.findFree(x, n, maxR, 8);
+  return free && !missing(free.x,free.n) ? free : null;
 }
 function setHomeAt(x, n) {
   homestead?.remove(); homestead = null;           // vanha koti ei ole uuden tiellä
@@ -1116,12 +1118,15 @@ function setHomeAt(x, n) {
   if (zooVisit && (zooVisit.contains(f.x, f.n) || zooVisit.contains(sf.x, sf.n))) {
     placeHome(); toast('Kotia ei voi rakentaa eläintarhan pelialueelle.'); return false;
   }
+  // Jokainen uusi tai siirretty koti on yksityinen ennen tallennusta.
+  if (S.shareHome) homeClearTicks = 32;
+  S.shareHome = false;
   S.home = { x: f.x, n: f.n, sx: sf.x, sn: sf.n };
   placeHome(); stepOutside(player); if (foot) stepOutside(foot); save();
   toast('Koti ja kotitalli asetettu 🏠');
   return true;
 }
-function setHomeHere() { setHomeAt(player.x, player.n); }
+function chooseHomeMap() { closeMenu(); openBigMap(true); }
 
 // ---------- Keräiltävät hevosenkengät ----------
 function placeShoes() {
@@ -1409,6 +1414,8 @@ const nextRecord = recordSender(), nextOutfitPart = outfitSender(), nextHomePart
 let partTurn = 0, seatTurn = 0;
 // Asu ja koti vuorotellen. Koti lähtee vain luvalla; kielto lähettää tyhjän, jolloin koti poistuu kavereilta.
 function detailSignal(onFoot) {
+  // Lähetä tyhjä koti ensin, kun vanha jako peruttiin. Sama verkkomuoto myös vanhoille asiakkaille.
+  if (!S.shareHome && homeClearTicks > 0) { homeClearTicks--; return homeSignal(nextHomePart(null), onFoot); }
   if (!onFoot && S.pair.half && S.pair.week === weekOf() && Math.random() < (nearest?.chain ? .5 : .1)) return pairSignal(S.pair.week);   // kaverikupongin puolikas
   if (!onFoot && S.raceNews) {                            // tuore kisauutinen tiheästi, myöhemmin harvakseltaan vuorokauden ajan
     const v = newsSignal(S.raceNews);
@@ -1437,7 +1444,7 @@ function motionSignal() {
 async function netTick() {
   if (!syncEnabled() || netBusy || !started || document.hidden) return;
   netBusy = true;
-  const sharing = S.share;
+  const sharing = S.share, sharingHome = S.shareHome;
   try {
     const inv = S.invite && Date.now() - S.invite.t < 600000 ? S.invite : null;
     const msg = S.msg && Date.now() - S.msg.t < 60000 ? S.msg : null;
@@ -1463,7 +1470,7 @@ async function netTick() {
   } catch (e) { net.ok = false; net.err = String(e.message || e).slice(0, 60); }
   finally {
     netBusy = false;
-    if (sharing !== S.share) void netTick();
+    if (sharing !== S.share || sharingHome !== S.shareHome) void netTick();
   }
 }
 
@@ -1484,8 +1491,7 @@ function applyRemote(list) {
   }
   if (noted) save();
   const live = new Set();
-  for (const code of friendHomes.keys()) if (!list.some((f) => f.code === code && f.x != null)) dropFriendHome(code);
-  askHomeShare(list);
+  for (const code of friendHomes.keys()) if (!list.some((f) => f.code === code && f.x != null && f.age <= 90000)) dropFriendHome(code);
   for (const f of list) {
     if (f.x == null || f.age > 90000) continue;
     live.add(f.code);
@@ -1604,13 +1610,16 @@ function updateRemote(dt) {
 // Kavereiden kodit: rakennetaan vasta, kun pelaaja on lähellä ja kartta-alue on ladattu.
 const friendHomes = new Map();                            // koodi -> { read, home, name, stead, world, label }
 const friendSteads = () => [...friendHomes.values()].flatMap((h) => h.stead || []);
-let homeAsked = false;
-function askHomeShare(list) {
-  if (homeAsked || !S.home || typeof S.shareHome === 'boolean' || !list.length || menuBuild || big.open || courses?.active || homeworkDue()) return;
-  homeAsked = true;
-  const answer = (on) => { S.shareHome = on; save(); closeMenu(); toast(on ? '🏠 Kotisi ja kotitallisi näkyvät kavereille' : '🏠 Kotisi näkyy vain sinulle'); };
-  openMenu(() => ({ title: '🏠 Näytetäänkö kotisi kavereille?', sub: 'Kaverit näkisivät kotisi ja kotitallisi paikan pelin kartalla ja voisivat tulla kylään. Jos koti on oikean kotiosoitteesi kohdalla, kysy ensin aikuiselta. Voit muuttaa tätä Kaverit-valikossa.',
-    items: [{ label: 'Älä näytä', run: () => answer(false) }, { label: 'Näytä kavereille', run: () => answer(true) }] }));
+function toggleHomeShare() {
+  if (S.shareHome) {
+    S.shareHome = false; homeClearTicks = 32; save(); void netTick();
+    toast('🏠 Pelikotisi näkyy vain sinulle'); return;
+  }
+  openMenu(() => ({ title: '🏠 Jaetaanko kuvitteellinen pelikoti?',
+    sub: 'Varmista, ettei koti ole oikean kotisi kohdalla. Jaettuna hyväksytyt kaverit näkevät pelikodin ja kotitallin kartalla. Voit piilottaa ne milloin tahansa.',
+    items: [{ label: 'Pidä pelikoti yksityisenä', run: friendsMenu },
+      { label: 'Jaa kuvitteellinen pelikoti', run: () => { S.shareHome = true; homeClearTicks = 0; save(); void netTick(); friendsMenu(); } }]
+  }));
 }
 function readFriendHome(f, part) {
   let h = friendHomes.get(f.code);
@@ -1777,7 +1786,7 @@ function friendsMenu() {
       ...(S.pendingJoin&&!S.pendingJoin.approved?[{label:'Avaa saapunut kutsu',run:()=>inviteJoinMenu()}]:[]),
       { label: '➕ Lisää kaveri koodilla', run: () => addFriendMenu() },
       { label: S.share ? '📍 Sijainnin jako: päällä' : '🙈 Sijainnin jako: pois', note: 'Vain molemminpuolin lisätyt kaverit näkevät sinut', run: () => { S.share = !S.share; save(); netTick(); } },
-      ...(S.home ? [{ label: S.shareHome ? '🏠 Koti näkyy kavereille: kyllä' : '🏠 Koti näkyy kavereille: ei', note: 'Kaverit näkevät kotisi ja kotitallisi pelin kartalla', run: () => { S.shareHome = !S.shareHome; save(); netTick(); } }] : []),
+      ...(S.home ? [{ label: S.shareHome ? '🏠 Koti näkyy kavereille: kyllä' : '🏠 Koti näkyy kavereille: ei', note: 'Jaa vain kuvitteellinen pelikoti', run: toggleHomeShare }] : []),
       { label: '✏️ Vaihda alias', note: `Nykyinen: ${S.alias}. Kaverit näkevät muutoksen. Kahdella pelaajalla ei voi olla samaa.`, run: () => aliasMenu() },
       { label: '⚙️ Yhteys', run: () => connectMenu() },
       { label: '← Takaisin', run: () => openMainMenu() },
@@ -2140,29 +2149,6 @@ function travelMenu() {
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
   }));
-}
-
-function addressMenu(back = openMainMenu) {
-  const node = document.createElement('div');
-  node.innerHTML = `<input type="text" id="addr" placeholder="Esim. Laajasalontie 10" autocomplete="off"><p class="note">Osoite haetaan OpenStreetMapin Nominatim-hausta suoraan selaimestasi. Pelin tallennukseen jää vain koordinaatit, ja ne pysyvät tässä selaimessa. Kaverit näkevät kodin vain, jos sallit sen Kaverit-valikossa.</p>`;
-  const go = document.createElement('button');
-  go.className = 'item'; go.textContent = 'Hae ja aseta kodiksi';
-  go.onclick = async () => {
-    const q = node.querySelector('#addr').value.trim();
-    if (!q) return;
-    go.textContent = 'Haetaan…';
-    try {
-      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=fi&viewbox=${BBOX.w},${BBOX.n},${BBOX.e},${BBOX.s}&bounded=1&q=${encodeURIComponent(q + ', Helsinki')}`;
-      const res = await (await fetch(url)).json();
-      if (!res.length) { toast('Osoitetta ei löytynyt Laajasalon alueelta'); go.textContent = 'Hae ja aseta kodiksi'; return; }
-      const p = project(parseFloat(res[0].lat), parseFloat(res[0].lon));
-      if (setHomeAt(p.x, p.n)) { S.shareHome = false; save(); teleport(S.home.x, S.home.n, 'koti', false, 0); }   // kodin asettaminen on ilmainen
-    } catch { toast('Haku epäonnistui — kokeile H-näppäintä paikan päällä'); }
-    go.textContent = 'Hae ja aseta kodiksi';
-  };
-  node.append(go);
-  openMenu(() => ({ title: 'Kotiosoite', sub: 'Rakennetaan koti ja kotitalli sen lähelle', node, items: [{ label: '← Takaisin', run: back }] }));
-  setTimeout(() => node.querySelector('#addr')?.focus(), 50);
 }
 
 // ---------- Hevosen muokkaus: rotu, merkit, värit + esikatselu ----------
@@ -2798,8 +2784,7 @@ function openSettings() {
       { label: '📖 Palvelukuvaus', note: 'Tarina, pelin sisältö, tietosuoja ja tekniikka · avautuu uuteen välilehteen', run: () => { save(); window.open('./pk/', '_blank', 'noopener'); } },
       { label: '📄 Esite vanhemmille', note: 'Peli yhdellä silmäyksellä', run: () => { save(); window.open('./info/', '_blank', 'noopener'); } },
       ...(S.home ? [
-        { label: '🏠 Siirrä koti tähän', note: 'Siirtää kodin ja kotitallin nykyisen sijaintisi lähelle', run: () => setHomeHere() },
-        { label: '📍 Vaihda kotiosoite', run: () => addressMenu(openSettings) },
+        { label: '🏠 Siirrä pelikoti kartalta', note: 'Valitse uusi kuvitteellinen koti ja kotitalli', run: chooseHomeMap },
       ] : []),
       { label: '← Pelivalikko', run: openMainMenu },
     ],
@@ -2832,8 +2817,7 @@ function openMainMenu() {
       { label: '👥 Kaverit (F)', note: syncEnabled() ? 'Löydä oikeat kaverit kartalta' : 'Ota yhteys käyttöön', run: () => friendsMenu() },
       { label: '🧭 Pikamatka', run: () => travelMenu() },
       ...(!S.home ? [
-        { label: '🏠 Aseta koti tähän (H)', note: 'Rakentaa kodin ja oman tallin tähän lähelle', run: setHomeHere },
-        { label: '📍 Hae kotiosoite', run: () => addressMenu() },
+        { label: '🏠 Valitse pelikoti kartalta (H)', note: 'Valitse kuvitteellinen koti ja oma talli, älä oikeaa kotiasi', run: chooseHomeMap },
       ] : []),
       { label: '🐴 Hevonen: nimi, rotu ja merkit', run: () => horseMenu() },
       ...(!foot && !player.swim && !courses?.active && horse ? [
@@ -3381,11 +3365,45 @@ function bigFit() {
   bigFitS = Math.min(innerWidth / ww, innerHeight / wh) * 0.95;
   big.s = localScale(innerWidth,innerHeight); big.vx = player.x; big.vn = player.n;
 }
-function openBigMap() {
+function openBigMap(homeMode = false) {
   if (!started || !world || menuBuild) return;
+  big.homeMode = homeMode === true;
+  $('#bmLegend').hidden = big.homeMode;
+  $('#bmHomeLegend').hidden = !big.homeMode;
+  $('#bmHomeStatus').textContent = '';
   big.open = true; bigEl.hidden = false; bigResize(); bigFit(); drawBig();
 }
-function closeBigMap() { big.open = false; bigEl.hidden = true; }
+function closeBigMap() { big.open = false; big.homeMode = false; bigEl.hidden = true; }
+
+function confirmMapHome(x, n) {
+  const status = $('#bmHomeStatus');
+  if (x < WORLD.minX+6 || x > WORLD.maxX-6 || n < WORLD.minN+6 || n > WORLD.maxN-6 || !world.onLand(x,n)) {
+    status.textContent = 'Valitse paikka kuivalta maalta kartan sisältä.'; return;
+  }
+  status.textContent = '';
+  const pick = () => {
+    closeMenu();
+    if (!big.open || !big.homeMode || loadingArea) return;
+    const finish = () => {
+      if (!big.open || !big.homeMode) return;
+      if (setHomeAt(x,n)) { closeBigMap(); void netTick(); }
+      else status.textContent = 'Kotia ja tallia ei mahdu tähän. Valitse toinen paikka.';
+    };
+    const area = missing(x,n);
+    if (area) {
+      status.textContent = 'Ladataan valittua aluetta…';
+      void loadArea(area, finish).then(() => {
+        if (big.open && big.homeMode && missing(x,n)) status.textContent = 'Aluetta ei saatu ladattua. Yritä uudelleen.';
+      });
+    }
+    else finish();
+  };
+  openMenu(() => ({
+    title: S.home ? 'Siirretäänkö pelikoti?' : 'Rakennetaanko pelikoti?',
+    sub: 'Valitse vain kuvitteellinen paikka, ei oikeaa kotiasi. Koti ja kotitalli rakennetaan valitsemasi paikan lähelle ja pysyvät yksityisinä.',
+    items: [{ label: '🏠 Valitse tämä paikka', run: pick }, { label: '← Valitse toinen paikka', run: closeMenu }]
+  }));
+}
 const toScr = (x, n) => [(x - big.vx) * big.s + innerWidth / 2, (big.vn - n) * big.s + innerHeight / 2];
 const POI_COLOR = { course: '#e8504a', stable: '#d6453d', homestable: '#3d6f8f', kiosk: '#f2b84b', home: '#4aa3df', landmark: '#9bd17a' };
 
@@ -3517,6 +3535,10 @@ function bigZoom(f, cx = innerWidth / 2, cy = innerHeight / 2) {
   bigCv.addEventListener('wheel', (e) => { e.preventDefault(); bigZoom(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
 }
 function bigTap(sx, sy) {
+  if (big.homeMode) {
+    if (!menuBuild && !loadingArea) confirmMapHome((sx-innerWidth/2)/big.s+big.vx, big.vn-(sy-innerHeight/2)/big.s);
+    return;
+  }
   // Kaikki napautuskohdan lähellä olevat kohteet (sormi on isompi kuin merkki); useampi → valintalista
   const hits = [];
   for (const p of pois) { const [x, y] = toScr(p.x, p.n); const d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
@@ -3549,9 +3571,9 @@ $('#bmMinus').addEventListener('click', () => bigZoom(1 / 1.5));
 $('#bmMe').addEventListener('click', () => { big.vx = player.x; big.vn = player.n; big.s=Math.max(big.s,localScale(innerWidth,innerHeight)); drawBig(); });
 $('#bmClose').addEventListener('click', closeBigMap);
 $('#bmSources').addEventListener('click',()=>{
-  const view={s:big.s,vx:big.vx,vn:big.vn};
+  const view={s:big.s,vx:big.vx,vn:big.vn,homeMode:big.homeMode};
   closeBigMap();
-  openSources(()=>{closeMenu();openBigMap();Object.assign(big,view);drawBig();},'← Palaa kartalle');
+  openSources(()=>{closeMenu();openBigMap(view.homeMode);Object.assign(big,view);drawBig();},'← Palaa kartalle');
 });
 $('#mini').addEventListener('click', openBigMap);
 addEventListener('resize', () => { if (big.open) { bigResize(); drawBig(); } });
