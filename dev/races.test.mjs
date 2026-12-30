@@ -95,7 +95,7 @@ for (const [mode, load] of Object.entries(scenes)) {
     const data = load();
     const world = buildWorld(scene, data);
     const races = createCourses(scene, world, data, { makeLabel: () => new THREE.Object3D(), toast: () => {}, onFinish: (r) => { result = r; }, now: () => time });
-    assert.equal(races.list.filter(c=>!c.trail).length, 4);
+    assert.equal(races.list.filter(c=>!c.trail).length, mode === 'map' ? 5 : 4);   // rantaralli vain oikealla kartalla
     for (const c of races.list) {
       const start = c.gate.getObjectByName('LÄHTÖ');
       const finish = c.group.getObjectByName('MAALI');
@@ -135,7 +135,7 @@ for (const [mode, load] of Object.entries(scenes)) {
         const steps = Math.ceil(Math.hypot(p.x - prev.x, p.n - prev.n));
         for (let i = 1; i <= steps && races.active; i++) {
           const point = { x: prev.x + (p.x - prev.x) * i / steps, n: prev.n + (p.n - prev.n) * i / steps };
-          assert.ok(world.walkable(point.x, point.n), `${c.name}: point is not rideable ${JSON.stringify(point)}`);
+          assert.ok(c.shore ? world.rideable(point.x, point.n) : world.walkable(point.x, point.n), `${c.name}: point is not rideable ${JSON.stringify(point)}`);
           time += 140;
           races.update(0.001, point);
         }

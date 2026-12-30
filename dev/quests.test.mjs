@@ -2,14 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { QUESTS, followQuest, normalizeQuests, pickUpQuestItem, deliverQuestItem, questStage, recordQuestRace } from '../js/quests.mjs';
 
-test('22 distinct quests: 8 keepsakes, 8 deliveries and 6 timed races', () => {
-  assert.equal(QUESTS.length, 22);
-  assert.equal(new Set(QUESTS.map(q => q.id)).size, 22);
-  for (const [kind, count] of [['find', 8], ['deliver', 8], ['race', 6]]) {
+test('23 distinct quests: 8 keepsakes, 8 deliveries and 7 timed races', () => {
+  assert.equal(QUESTS.length, 23);
+  assert.equal(new Set(QUESTS.map(q => q.id)).size, 23);
+  for (const [kind, count] of [['find', 8], ['deliver', 8], ['race', 7]]) {
     assert.equal(QUESTS.filter(q => q.kind === kind).length, count);
   }
   assert.ok(QUESTS.every(q => q.reward > 0));
-  assert.equal(new Set(QUESTS.filter(q => q.kind === 'race').map(q => q.course)).size, 6);
+  assert.equal(new Set(QUESTS.filter(q => q.kind === 'race').map(q => q.course)).size, 7);
 });
 
 test('one-time item reward and an equippable keepsake survive reload', () => {

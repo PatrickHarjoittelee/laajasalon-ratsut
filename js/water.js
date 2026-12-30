@@ -44,6 +44,17 @@ export function shoreMaskData(width, height, isWater, metersPerPixel) {
   return pixels;
 }
 
+// Pelialueella pinta on ruudukkona: yksi 40 km:n kolmio pyöristyisi näytönohjaimella niin,
+// että vesi piirtyisi läheltä katsottuna matalien laiturien ja kahlaavan hevosen päälle.
+export function waterPlane(outer = 20000, inner = 4800, step = 160) {
+  const line = [-outer, -10000]; for (let v = -inner; v <= inner; v += step) line.push(v); line.push(10000, outer);
+  const k = line.length, pos = new Float32Array(k * k * 3), normal = new Float32Array(k * k * 3), idx = [];
+  for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const a = j * k + i; pos.set([line[i], line[j], 0], a * 3); normal[a * 3 + 2] = 1; if (i && j) idx.push(a - k - 1, a - k, a - 1, a - k, a, a - 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(normal, 3)); g.setIndex(idx);
+  return g;
+}
+
 export function makeWater({ width, height, isWater, minX, maxN, metersPerPixel, lite = false }) {
   const pixels = shoreMaskData(width, height, isWater, metersPerPixel);
   const mask = new THREE.DataTexture(pixels, width, height, THREE.RGFormat);

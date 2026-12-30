@@ -26,6 +26,7 @@ import { RIDER_CATALOG, ownsRiderOption, normalizeWardrobe, buyRiderOption } fro
 import { createHomestead, DISHES } from './homestead.js';
 import { makeStable, makeKiosk, makeLabel, makeHorseshoe, makeBeacon, makeFlag } from './models.js';
 import { CHAINS, chainOf, drawPlaque, markerWidth } from './groceries.mjs';
+import { PISARA, buildPisara } from './pisara.js';
 import { GROCERY_SITES } from './grocery-sites.mjs';
 import { placeStorefront, placeMallSigns } from './storefronts.js';
 import { planWestServices, parkCareLocations, parkCareSpot } from './west-services.mjs';
@@ -55,6 +56,7 @@ import { traitsOf, gaitSpeeds, gaitAt, topKmh, foodAfter, mealPercent, raceTarge
 import { SWIM_SPEED, WATER_Y, swimY, sinkStep, makeWake } from './swimming.mjs';
 import { createSplashes, hoofSplashes } from './splash.js';
 import { SWIM_DEPTH } from './shallows.mjs';
+import { heldHeight } from './shore-rally.mjs';
 import { bindTouchLayout, normalizeSteeringSide } from './touch-controls.mjs';
 import { fullscreenState, fullscreenControl, toggleFullscreen } from './fullscreen.mjs';
 import { nextSpeed, syncSpeedButton } from './speed-button.mjs';
@@ -456,6 +458,7 @@ function addPoi(type, name, x, n, group, extra = {}) {
 }
 function facing(x, n, tx, tn) { return Math.atan2(tx - x, -(tn - n)); }
 
+let pisara = null;
 let groceries = [];                                       // kaikki ruokakaupat, myös kauppakeskuksissa olevat
 function placePois() {
   const spots = (arr, min) => {
@@ -488,7 +491,7 @@ function placePois() {
 
   // Kioskit, kaupat ja pizzeriat (oikeat OSM-paikat ensin)
   const prio = ['kiosk', 'pizza', 'ice_cream', 'convenience', 'fast_food', 'cafe', 'supermarket', 'restaurant'];
-  const sorted = [...data.kiosks].filter(k => data.demo || !chainOf(k.name)).sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
+  const sorted = [...data.kiosks].filter(k => data.demo || (!chainOf(k.name) && !/pisara stansvik/i.test(k.name || ''))).sort((a, b) => prio.indexOf(a.kind) - prio.indexOf(b.kind));
   const osmKiosks = spots(sorted.map((s) => ({ ...s, name: s.name || (FOOD[s.kind] || FOOD.kiosk)[1], tag: 'kiosk' })), 60).slice(0, 12);
   const kiosks = [...osmKiosks];
   for (const [name, la, lo] of [['Rantakioski', 60.1745, 25.0525], ['Puistokioski', 60.1655, 25.0565], ['Satamakioski', 60.1615, 25.0425]]) {
@@ -499,6 +502,12 @@ function placePois() {
   for (const k of kiosks) {
     const [emoji, , color] = FOOD[k.kind] || FOOD.kiosk;
     addPoi('kiosk', k.name, k.x, k.n, makeKiosk(color), { r: 11, emoji, key: k.key });
+  }
+
+  if (!data.demo) {
+    pisara = buildPisara(scene, world);
+    const p = addPoi('kiosk', PISARA.name, pisara.stop.x, pisara.stop.n, new THREE.Group(), { r: 11, emoji: '🍽️', color: PISARA.color, cat: 'restaurant', key: PISARA.key });
+    p.restaurant = true;
   }
 
   // Ruokakaupat: julkisivu oikeaan seinään, ovi kadulle. Kauppakeskusten kaupoista tulee kyltit pääoven päälle.
@@ -674,6 +683,7 @@ function courseMenu(c) {
   node.innerHTML = `<p>${c.kind === 'show'
     ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
     : c.trail ? `Pururatakisa: ${(c.length / 1000).toFixed(2).replace('.', ',')} km. Seuraa punaista viivaa 15 portin kautta maaliin. Ohitettu portti +10 s. Hevonen laukkaa automaattisesti, vauhti on rajattu mutkaiseen maastoon.`
+    : c.shore ? `Rantaralli: ${(c.length / 1000).toFixed(1).replace('.', ',')} km hiekkarantaa, matalikkoa ja niemen polkuja. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Pysy rannan tuntumassa: syvässä vedessä hevonen ui ja vauhti putoaa. Jarruta niemen kärjen käännöksiin vetämällä taakse. Maali on venevajan laiturilla, hyppää sille vedestä. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
     : c.long ? `Maastokisa: ${(c.length / 1000).toFixed(1).replace('.', ',')} km kiitolaukkaa. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Seuraa punaista viivaa maaliin. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
     <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
@@ -844,7 +854,7 @@ async function loadCity(file) {
 const coursePath = (c) => (c.long ? c.route.filter((_, i) => i % 4 === 0) : [c.start, ...c.items, c.start]).filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
 function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
-  clearings.push(...(lc?.paddocks?.clearings || []));
+  clearings.push(...(lc?.paddocks?.clearings || []), ...(pisara?.clearings || []));
   for(const mall of [...world.malls,...(world.schools||[])])for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
@@ -1127,7 +1137,7 @@ function spawnFriends(poi) {
     friends.push(fr);
   });
   lastFriendSpawn = performance.now() / 1000;
-  toast(`${friends.map((f) => f.name).join(', ')} odottaa kioskilla 👋`);
+  toast(`${friends.map((f) => f.name).join(', ')} odottaa ${poi.restaurant ? 'terassilla' : 'kioskilla'} 👋`);
 }
 function clearFriends() {
   for (const f of friends) { scene.remove(f.horse.group, f.label); f.horse.dispose(); if (lc) lc.setAway(f.name, false); }
@@ -1159,13 +1169,14 @@ function hangoutMenu(poi) {
   openMenu(() => {
     const real = [...remote.values()].filter((r) => Math.hypot(r.x - poi.x, r.n - poi.n) < 40).map((r) => r.name);
     const sub = [
-      isCare ? 'Pelin hoitopaikka aidan ulkopuolella' : poi.chain ? 'Ruokakauppa' : isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
+      isCare ? 'Pelin hoitopaikka aidan ulkopuolella' : poi.chain ? 'Ruokakauppa' : poi.restaurant ? 'Rantaravintola' : isKiosk ? 'Pysähdyspaikka' : 'Maamerkki',
       friends.length ? `Paikalla: ${friends.map((f) => f.name).join(', ')}` : null,
       real.length ? `Oikeat kaverit täällä: ${real.join(', ')}` : null,
     ].filter(Boolean).join(' · ');
     const items = [];
     if (isCare) items.push(...guardCare(parkCareOptions({addStat, toast, save, refreshHud})));
     if (isKiosk) {
+      if (poi.restaurant) items.push({ label: 'Syö lohikeittoa terassilla 🍲', note: 'Hevonen lepää puomilla: mieliala +24', cost: 8, run: () => { if (pay(8)) { addStat('mood', 24); toast('Lohikeittoa ja merituulta! 🍲'); save(); refreshHud(); } } });
       items.push(
         ...snackItems(),
         { label: 'Tarjoa kavereille ☕', note: 'Vahvistaa ystävyyttä', cost: 12, run: () => { if (pay(12)) { friends.forEach((f) => { S.bonds[f.name] = (S.bonds[f.name] || 0) + 1; }); addStat('mood', 18); toast('Kaverit tykkäsivät! 💛'); save(); refreshHud(); } } },
@@ -2996,7 +3007,8 @@ function updatePlayer(dt) {
   const sp = Math.abs(player.v);
   wearStats(dt,sp,player.swim||player.sink>.3,!roofRide&&(player.y>.001||player.vy>0));
 
-  const contactGround = trackedGroundPose(world, player, horse.group.scale.x);
+  const groundBefore = player.gy, contactGround = trackedGroundPose(world, player, horse.group.scale.x);
+  if (player.y > 0) player.y = heldHeight(player.y, groundBefore, contactGround.y, sp * dt);   // laiturin reuna hypyn alla ei nykäise ratsua
   if ((!locked || roofRide) && trafficStep(contactGround.y,impactSpeed(player,previousX,previousN,dt),previousX,previousN)) return;
   player.sink = sinkStep(player.sink, player.swim, dt);
   horse.group.position.set(player.x, swimY(contactGround.y + player.y, horse.bodyCenter, player.sink), -player.n);
