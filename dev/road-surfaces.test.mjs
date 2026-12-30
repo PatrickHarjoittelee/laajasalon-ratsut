@@ -31,3 +31,12 @@ test('gravel ruts are lighter than the shoulders', () => {
   assert.ok(lane(35)>lane(2)+13);
   assert.ok(lane(92)>lane(125)+13);
 });
+
+test('metsäpolulla ei ole ajouria: keskiosa on poikkisuunnassa tasainen ja kuvio jatkuu saumatta', () => {
+  const w=256,h=512,a=roadTile('dirt',w,h),lane=x=>{let t=0;for(let j=0;j<h;j++)t+=a[(j*w+x)*4];return t/h;};
+  const band=c=>{let t=0;for(let x=c-8;x<=c+8;x++)t+=lane(x);return t/17;};
+  const lanes=[52,72,100,128,156,184,204].map(band);
+  assert.ok(Math.max(...lanes)-Math.min(...lanes)<9,lanes.map(v=>v.toFixed(1)).join(' '));
+  const gap=(p,q)=>{let t=0;for(let x=0;x<w;x++)t+=Math.abs(a[(p*w+x)*4]-a[(q*w+x)*4]);return t/w;};
+  assert.ok(gap(0,h-1)<gap(200,201)*1.6+1);
+});

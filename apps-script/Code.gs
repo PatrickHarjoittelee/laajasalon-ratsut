@@ -5,7 +5,7 @@ var ALIAS_ANI = ['Kettu', 'Pöllö', 'Saukko', 'Hylje', 'Joutsen', 'Siili', 'Kä
 var MAX_EDGES = 2000;
 var MAX_FRIENDS = 50;
 // Maastokisojen tulostaulu: lyhin uskottava aika (ms) rataa kohti
-var RACE_MIN_MS = {tullisaari:120000, jollas:120000};
+var RACE_MIN_MS = {tullisaari:120000, jollas:120000, rantaralli:75000};
 var RACE_MAX_MS = 900000;
 var BOARD_SIZE = 10;
 function doPost(e) {

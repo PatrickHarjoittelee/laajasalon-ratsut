@@ -63,6 +63,9 @@ export async function verifyGameServer(url, request = fetch) {
     for (const course of ['jollas', 'tullisaari']) {
       check(Array.isArray((await send(a, 'board', { course })).board), 'tulostaulu');
     }
+    // Uusin rata voi puuttua palvelimelta: siitä vain varoitetaan, peli pitää tulokset jonossa.
+    const rally = await send(a, 'board', { course: 'rantaralli' }).then((r) => Array.isArray(r.board), () => false);
+    console.log(rally ? 'Rantarallin tulostaulu on auki.' : '::warning::Palvelin ei vielä tunne rantarallin tulostaulua.');
     await send(a, 'removeFriend', { code: two.code });
     check(!(await send(b)).friends.length, 'poisto');
   } catch (error) {

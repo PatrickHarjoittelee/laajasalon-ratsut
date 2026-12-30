@@ -34,3 +34,18 @@ test('vanha palvelin tunnistetaan eikä sitä kuormiteta', async () => {
   await t.board.send('jollas'); t.later(1e6); await t.board.send('jollas'); assert.equal(await t.board.load('jollas'), null);
   assert.equal(calls, 1); assert.ok(t.board.outdated); assert.equal(t.queue.jollas, 140000);
 });
+test('rantaralli: tulos odottaa, kunnes palvelin tuntee radan, eikä muiden ratojen lista kärsi', async () => {
+  let open = false;
+  const t = make(async (action, body) => {
+    if (body.course === 'rantaralli' && !open) throw new Error('bad course');
+    return { ok: true, record: action === 'race', board: [{ name: 'A', ms: 95934, me: true }] };
+  });
+  assert.equal(queueResult(t.queue, 'rantaralli', 95.934), true);
+  await t.board.send('rantaralli');
+  assert.equal(await t.board.load('rantaralli'), null);
+  assert.ok(t.board.closed.rantaralli); assert.equal(t.board.outdated, false); assert.equal(t.queue.rantaralli, 95934);
+  assert.equal((await t.board.load('jollas')).length, 1);
+  assert.deepEqual(normalizeQueue(t.queue), { rantaralli: 95934 });   // säilyy pelin sulkemisen yli
+  open = true; t.later(601000); await t.board.send('rantaralli');
+  assert.ok(!t.board.closed.rantaralli); assert.deepEqual(t.queue, {}); assert.deepEqual(t.prizes, [['rantaralli', RECORD_PRIZE]]);
+});

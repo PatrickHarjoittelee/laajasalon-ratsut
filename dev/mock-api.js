@@ -47,7 +47,7 @@ function removeFriend(req) {
   for (let i = friends.length - 1; i >= 0; i--) { const f = friends[i]; if ((f.owner === a.p.code && f.friend === target) || (f.owner === target && f.friend === a.p.code)) friends.splice(i, 1); }
   return { ok: true };
 }
-const RACE_MIN_MS = { tullisaari: 120000, jollas: 120000 }, races = [];
+const RACE_MIN_MS = { tullisaari: 120000, jollas: 120000, rantaralli: 75000 }, races = [];
 const board = (course, id) => races.filter((r) => r.course === course).sort((a, b) => a.ms - b.ms || a.t - b.t).slice(0, 10).map((r) => ({ name: players.get(r.id)?.name || 'Ratsastaja', ms: r.ms, me: r.id === id }));
 function race(req) {
   const a = auth(req); if (!a.p) throw new Error('sync first');
