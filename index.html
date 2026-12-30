@@ -195,11 +195,6 @@
   #touch #tMount, #touch #tAct { --shift: var(--button-step); }
   /* Hyppy: iso painike omalla ylimmällä rivillään, kahden palstan keskellä. */
   #touch #tJump { width: var(--jump-size); height: var(--jump-size); --rise: calc(2 * var(--button-row)); --shift: calc((var(--button-step) + var(--button-size) - var(--jump-size)) / 2); background: #17445cd9; border: 3px solid #a9dcf2; }
-  /* Autolaukka näkyy vain kisassa, ohjaussauvan puolella ja kaukana hypystä. */
-  #touch #tAuto { width: 104px; height: 46px; border-radius: 23px; flex-direction: column; gap: 1px; padding: 0; font: 700 13px/1.1 system-ui; inset-inline-end: auto; inset-inline-start: calc(var(--steer-safe) + var(--steer-edge) + (var(--steer-size) - 104px) / 2); bottom: calc(var(--bottom-safe) + 36px + var(--steer-size) + 14px); }
-  #touch #tAuto[hidden] { display: none; }
-  #touch #tAuto small { font: 600 11px/1.1 system-ui; opacity: .85; }
-  #touch #tAuto[aria-pressed="true"] { background: #2c7a3f; border-color: #b9efc4; }
   #touch .ic { width: calc(var(--button-size) - 10px); height: calc(var(--button-size) - 10px); }
   #touch #tJump .ic { width: calc(var(--jump-size) - 16px); height: calc(var(--jump-size) - 16px); }
   .ic { display: block; flex: none; width: 52px; height: 52px; background: url(assets/ikonit.webp) calc(var(--i) * 10%) 0 / 1100% 100% no-repeat; pointer-events: none; }
@@ -212,7 +207,6 @@
   @media (max-height: 480px) and (min-width: 520px) {
     #touch { --aside: calc(var(--jump-size) + 24px); }
     #touch #tJump { --rise: -18px; --shift: 0px; }
-    #touch #tAuto { inset-inline-start: calc(var(--steer-safe) + var(--steer-edge) + var(--steer-size) + 14px); bottom: calc(var(--bottom-safe) + 26px); }
     #touch #tGallop, #touch #tMenu { --shift: var(--aside); }
     #touch #tMount, #touch #tAct { --shift: calc(var(--aside) + var(--button-step)); }
   }
@@ -296,7 +290,6 @@
 
 <div id="touch" data-steering-side="left">
   <div id="stick"><i></i></div>
-  <button type="button" class="btn" id="tAuto" aria-label="Autolaukka" aria-pressed="false" hidden><b>Autolaukka</b><small>pois</small></button>
   <div class="btn" id="tGallop" role="button" data-speed="trot" aria-label="Vauhti: Ravi"><i class="ic" style="--i:1"></i><span class="speed-name" aria-hidden="true">Ravi</span></div>
   <div class="btn" id="tJump" role="button" aria-label="Hyppy"><i class="ic" style="--i:4"></i></div>
   <div class="btn" id="tAct">E</div>

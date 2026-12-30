@@ -345,16 +345,9 @@ function cycleGait() {
   if (foot) foot.fast = next.fast;
   toast('Vauhti: ' + refreshSpeedButton().label);
 }
-// Autolaukka: kisassa hevonen laukkaa itse. Oletuksena pois; nappi näkyy vain kisan aikana.
-function refreshAutoButton() {
-  const b = $('#tAuto'), on = !!S.autoGallop;
-  b.hidden = !courses?.racing || !!foot;
-  if (b.getAttribute('aria-pressed') === String(on)) return;
-  b.setAttribute('aria-pressed', String(on));
-  b.querySelector('small').textContent = on ? 'päällä' : 'pois';
-}
+// Autolaukka: kisassa hevonen laukkaa itse. Oletuksena pois; valinta asetuksissa ja radan valikossa.
 function toggleAuto(tell = true) {
-  S.autoGallop = !S.autoGallop; refreshAutoButton(); save();
+  S.autoGallop = !S.autoGallop; save();
   if (tell) toast(S.autoGallop ? 'Autolaukka päällä: hevonen laukkaa kisassa itse' : 'Autolaukka pois: ratsasta itse');
 }
 const autoItem = () => ({ label: `🐎 Autolaukka kisoissa: ${S.autoGallop ? 'päällä' : 'pois'}`, note: S.autoGallop ? 'Hevonen laukkaa itse, sinä ohjaat ja hyppäät' : 'Ratsastat itse ja säädät vauhdin', run: () => toggleAuto(false) });
@@ -420,7 +413,6 @@ const touch = { x: 0, y: 0, gallop: false };
 const touchLayout = bindTouchLayout($('#touch'), touch, S.steeringSide);
 {
   $('#tGallop').addEventListener('pointerdown', () => cycleGait());
-  $('#tAuto').addEventListener('pointerdown', () => toggleAuto());
   $('#tJump').addEventListener('pointerdown', () => { jumpReq = performance.now(); });
   $('#tAct').addEventListener('pointerdown', () => interact());
   $('#tMount').addEventListener('pointerdown', () => toggleMount());
@@ -3098,7 +3090,6 @@ function updatePois(dt) {
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
-  refreshAutoButton();
   const school=schoolAction();
   const task = questInteraction(), home = !due&&(zooGateAction() || animals?.action(player) || homeAction()), mall=mallAction();
   if(school&&!menuBuild){el.textContent=(isTouch?'Toimintopainike · ':'E · ')+school.label;el.style.display='block';}
@@ -3121,7 +3112,7 @@ function updatePois(dt) {
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
-  if (courses.racing) el.style.display = 'none';      // kisassa vihje ei peitä näkymää eikä autolaukan nappia
+  if (courses.racing) el.style.display = 'none';      // kisassa vihje ei peitä näkymää
 
   refreshQuestWorld(dt);
   for (const s of shoes) {
