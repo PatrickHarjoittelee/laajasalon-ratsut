@@ -17,3 +17,11 @@ test('hevosen käskypainike on vauhtinapin vieressä entisellä hyppypaikalla', 
 test('toimintovihje väistää painikkeita molemmissa kätisyyksissä', () => {
   assert.match(html, /body:has\(#touch\[data-steering-side="right"\]\) #prompt \{ left: auto; right: 12px; \}/);
 });
+test('vaakaruudussa hyppy on ulkoreunassa ja kaikki muut painikkeet välin päässä siitä', () => {
+  const at = html.indexOf('@media (max-height: 480px) and (min-width: 520px) {\n    #touch {'), block = html.slice(at, html.indexOf('\n  }', at));
+  assert.ok(at > 0);
+  assert.match(block, /--aside: calc\(var\(--jump-size\) \+ 2\dpx\)/);
+  assert.match(block, /#tJump \{[^}]*--shift: 0px/);
+  assert.match(block, /#tGallop, #touch #tMenu \{ --shift: var\(--aside\)/);
+  assert.match(block, /#tMount, #touch #tAct \{ --shift: calc\(var\(--aside\) \+ var\(--button-step\)\)/);
+});

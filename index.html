@@ -203,7 +203,13 @@
   #mountMenu button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 112px; padding: 6px 12px; border-radius: 12px; border: 1px solid #fff5; background: #192b3a; color: var(--txt); font: 700 16px system-ui; cursor: pointer; white-space: nowrap; }
   @media (max-height: 480px) { #mountMenu { bottom: 30px; } }
   @media (pointer: coarse) { #mountMenu kbd { display: none; } }
-  @media (max-height: 480px) and (min-width: 520px) { #touch #tJump { --rise: calc(var(--button-row) + var(--button-size) - var(--jump-size)); --shift: calc(2 * var(--button-step)); } }
+  /* Vaakaruutu: hyppy yksin ulkoreunassa, muut painikkeet selvän välin päässä keskustan puolella. */
+  @media (max-height: 480px) and (min-width: 520px) {
+    #touch { --aside: calc(var(--jump-size) + 24px); }
+    #touch #tJump { --rise: -18px; --shift: 0px; }
+    #touch #tGallop, #touch #tMenu { --shift: var(--aside); }
+    #touch #tMount, #touch #tAct { --shift: calc(var(--aside) + var(--button-step)); }
+  }
   @media (max-height: 480px) and (max-width: 519px) {
     #touch { --steer-size: 100px; --button-size: 48px; --button-row: 60px; }
   }
@@ -221,7 +227,11 @@
     body:has(#touch[data-steering-side="right"]) #prompt { left: auto; right: 12px; }
     #mountMenu { bottom: calc(env(safe-area-inset-bottom, 0px) + 44px + 2 * (clamp(52px, 17vw, 62px) + 22px) + 1.45 * clamp(52px, 17vw, 62px) + 9px); }
   }
-  @media (pointer: coarse) and (max-height: 480px) and (min-width: 520px) { #prompt { bottom: 14px; max-width: calc(100vw - 400px); } #mountMenu { bottom: 68px; } #mountMenu button { min-width: 100px; padding: 6px 7px; gap: 5px; font-size: 15px; } }
+  @media (pointer: coarse) and (max-height: 480px) and (min-width: 520px) {
+    #prompt { bottom: 14px; left: auto; right: calc(env(safe-area-inset-right, 0px) + 164px); transform: none; max-width: calc(100vw - 450px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); }
+    body:has(#touch[data-steering-side="left"]) #prompt { right: auto; left: calc(env(safe-area-inset-left, 0px) + 164px); }
+    #mountMenu { bottom: 198px; }
+  }
   /* Vaakaruutu: asetukset kartan viereen, ei vauhtinapin päälle. Pystyruutu: tehtävävihje tilataulun alle. */
   @media (pointer: coarse) and (max-height: 480px) { #gameSettings { top: 12px; right: calc(154px + env(safe-area-inset-right)); } }
   @media (pointer: coarse) and (max-width: 560px) { #questHud { top: 248px; left: 12px; transform: none; max-width: calc(100vw - 90px); } }
