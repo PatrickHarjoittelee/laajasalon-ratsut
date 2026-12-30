@@ -156,6 +156,8 @@
   #bigmap .tools { position: absolute; right: 12px; top: 12px; display: flex; flex-direction: column; gap: 8px; }
   #bigmap .tools button { width: 46px; height: 46px; border-radius: 12px; border: 0; background: var(--panel); color: #fff; font: 600 20px system-ui; cursor: pointer; }
   #bigmap .legend { position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; font-size: 12px; max-width: calc(100vw - 90px); color: var(--dim); }
+  #bigmap .legend[hidden] { display: none; }
+  #bmHomeStatus { display: block; color: #fff; font-weight: 600; }
   #bigmap .legend b { color: var(--txt); font-weight: 600; }
   /* Kosketuspaneelin loogiset alku-/loppureunat vaihtavat paikkaa,
      mutta itse ikonit, tekstit ja sauvan koordinaatit eivät peilaudu. */
@@ -303,7 +305,8 @@
 <div id="bigmap" hidden>
   <canvas id="bigCanvas"></canvas>
   <div class="tools"><button id="bmClose" title="Sulje">✕</button><button id="bmPlus">+</button><button id="bmMinus">−</button><button id="bmMe" title="Minä">📍</button><button type="button" id="bmSources" title="Karttalähteet ja lisenssit" aria-label="Karttalähteet ja lisenssit">ⓘ</button></div>
-  <div class="legend panel"><b>Kartta</b> · vedä siirtääksesi · nipistä tai rulla zoomaa · napauta paikkaa pikamatkaa varten<br>🐴 tallit · 🍦 kioskit ja kaupat · 🏫 koulut · ⛪ kirkot · 🛍️ kauppakeskus · 🏖️ rannat · ⛵ venesatamat</div>
+  <div id="bmLegend" class="legend panel"><b>Kartta</b> · vedä siirtääksesi · nipistä tai rulla zoomaa · napauta paikkaa pikamatkaa varten<br>🐴 tallit · 🍦 kioskit ja kaupat · 🏫 koulut · ⛪ kirkot · 🛍️ kauppakeskus · 🏖️ rannat · ⛵ venesatamat</div>
+  <div id="bmHomeLegend" class="legend panel" hidden><b>Valitse kuvitteellinen pelikoti</b><br>Vedä tai zoomaa karttaa ja napauta paikkaa. Älä valitse oikeaa kotiasi. Pelikoti on aluksi yksityinen.<span id="bmHomeStatus" role="status"></span></div>
 </div>
 
 <div id="modal"><div id="card" class="panel"></div></div>

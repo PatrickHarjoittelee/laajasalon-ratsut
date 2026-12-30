@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { packHome, homeSignal, readHomeSignal, homeSender, homeReceiver } from '../js/home-signal.mjs';
+import { packHome, homeSignal, readHomeSignal, homeSender, homeReceiver, normalizeHomeSharing } from '../js/home-signal.mjs';
 import { packOutfit, outfitSignal, readOutfitSignal } from '../js/outfit-signal.mjs';
 import { footSignal, seatSignal, readFootSignal } from '../js/foot-signal.mjs';
 
@@ -33,8 +33,34 @@ test('kotipalat eivät sekoitu asuun, istumiseen tai hevosen paikkaan', () => {
   for (const p of packOutfit({ shirt: 'red' }, { pad: 'rose' })) for (const f of [true, false]) assert.equal(readHomeSignal(outfitSignal(p, f)), null);
   for (const v of [-36, -40, 24, 28, 0, 13.9, seatSignal({ y: .6, home: true }), footSignal({ x: 0, n: 0 }, { x: 9, n: 9, h: 1 }), undefined]) assert.equal(readHomeSignal(v), null, String(v));
 });
-test('koti lähtee vain pelaajan luvalla, ja osoitehaun koti on aina aluksi piilossa', () => {
+test('vanhat kodit ja muu pelitallennus säilyvät, mutta aiempi jako perutaan kerran', () => {
+  const home = place(), save = {home, coins:123, shareHome:true, share:true};
+  assert.equal(normalizeHomeSharing(save), true);
+  assert.equal(save.home, home); assert.equal(save.coins,123); assert.equal(save.share,true);
+  assert.equal(save.shareHome,false); assert.equal(save.homePrivacyVersion,1);
+  save.shareHome=true; assert.equal(normalizeHomeSharing(save),false); assert.equal(save.shareHome,true);
+  const fresh = {}; assert.equal(normalizeHomeSharing(fresh), false); assert.equal(fresh.shareHome,false);
+});
+
+test('koti lähtee vain pelaajan luvalla; uuden ja siirretyn kodin jako alkaa pois päältä', () => {
   assert.match(main, /typeof S\.shareHome === 'boolean' && [^\n]*nextHomePart\(S\.shareHome \? S\.home : null\)/);
-  assert.equal(main.match(/nextHomePart\(/g).length, 1);
-  assert.match(main, /if \(setHomeAt\(p\.x, p\.n\)\) \{ S\.shareHome = false; save\(\);/);
+  assert.match(main, /!S\.shareHome && homeClearTicks > 0.*nextHomePart\(null\)/);
+  const assign = main.slice(main.indexOf('function setHomeAt'),main.indexOf('function chooseHomeMap'));
+  assert.ok(assign.indexOf('S.shareHome = false;') < assign.indexOf('S.home = {'));
+  assert.ok(assign.indexOf('S.shareHome = false;') < assign.indexOf('save();'));
+  assert.doesNotMatch(main,/askHomeShare|addressMenu|nominatim/i);
+  assert.match(main,/label: 'Jaa kuvitteellinen pelikoti', run: \(\) => \{ S\.shareHome = true;/);
+});
+
+test('kartalla valinta vaatii vahvistuksen eikä peruuttaminen tai alueen lataus siirrä kotia',()=>{
+  const text=main.slice(main.indexOf('function confirmMapHome('),main.indexOf('const toScr'));
+  const status={}, big={open:true,homeMode:true}, S={home:null}, WORLD={minX:-500,maxX:500,minN:-500,maxN:500};
+  let menu, calls=[], area=null, loading=false, after;
+  const choose=new Function('$','big','WORLD','world','S','openMenu','closeMenu','setHomeAt','closeBigMap','netTick','missing','loadArea','loadingArea',text+';return confirmMapHome;')(
+    ()=>status,big,WORLD,{onLand:(x)=>x>0},S,fn=>menu=fn,()=>{menu=null;},(x,n)=>{calls.push([x,n]);return true;},()=>{big.open=false;},()=>{},()=>area,(_r,cb)=>{after=cb;return Promise.resolve();},loading);
+  choose(-10,10); assert.equal(menu,undefined); assert.match(status.textContent,/kuivalta/);
+  choose(10,10); assert.deepEqual(calls,[]); menu().items[1].run(); assert.deepEqual(calls,[]);
+  choose(20,30); menu().items[0].run(); assert.deepEqual(calls,[[20,30]]);
+  big.open=true; area={id:'a'}; choose(40,50); menu().items[0].run(); assert.deepEqual(calls,[[20,30]]);
+  big.open=false; after(); assert.deepEqual(calls,[[20,30]]);
 });
