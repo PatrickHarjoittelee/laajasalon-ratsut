@@ -63,6 +63,7 @@ jobs:
       - name: Lisää pelipalvelimen osoite koodattuna (repon salaisuus PELIPALVELIN)
         env:
           PELIPALVELIN: ${{ secrets.PELIPALVELIN }}
+          KAUPPIASPALVELIN: ${{ secrets.KAUPPIASPALVELIN }}   # valinnainen, ks. KAUPPIAS.md
         run: node tools/server-address.mjs
       - name: Poista kehitystiedostot julkaisusta
         run: rm -rf dev tools apps-script .github

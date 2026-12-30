@@ -49,6 +49,12 @@ import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
 import { UNLOCKS, XP, DAILY_CAP, normalizeXp, addXp, addMetres, levelProgress, levelOf, titleOf, ownGear, speedReach, energyThrift, turnBoost } from './experience.mjs';
+import { recordRows, recordSender, readRecordSignal, noteFriendRecord, keepFriends, normalizeFriendRecords, newsSignal, readNewsSignal, newsOf, newsText, normalizeFeed, receiveNews, pruneFeed, toMs } from './records.mjs';
+import { storeOf, activeFor, posterOf, dealText, today as finDay } from './campaigns.mjs';
+import { rangeOf, offerOf, offerPoster, giveText, normalizePair, pairChain, pairSignal, readPairSignal, weekOf, PAIR_VALUE } from './shop-range.mjs';
+import { normalizeNews, addNews, noticePlaces } from './town-news.mjs';
+import { createPosters } from './posters.js';
+import { merchantUrl, merchantCall, loadCampaigns, demoCampaigns } from './merchant-api.mjs';
 import { gearSignal, readGearSignal } from './gear-signal.mjs';
 import { stickSteer, walkTurn, rideTurn, turnDamper, DAMPING } from './steering.mjs';
 import { guardPress } from './press-guard.mjs';
@@ -103,6 +109,10 @@ S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
 S.raceQueue = normalizeQueue(S.raceQueue);
+S.friendRecords = normalizeFriendRecords(S.friendRecords);
+S.raceFeed = normalizeFeed(S.raceFeed);
+S.townNews = normalizeNews(S.townNews); S.pair = normalizePair(S.pair);
+S.realAds = S.realAds === true; S.coupons = Array.isArray(S.coupons) ? S.coupons.filter((c) => typeof c?.code === 'string' && c.to >= finDay()).slice(0, 20) : [];
 S.homework = normalizeHomework(S.homework);
 Object.assign(S,normalizeEquipment(S.tack,S.pets));
 S.xp = normalizeXp(S.xp, S);
@@ -634,52 +644,77 @@ function recordPractice(id, total) {
 }
 const board = createBoard({
   api, identity: () => ({ id: S.id, secret: S.secret }), queue: S.raceQueue,
-  onRecord(course, prize) { S.coins += prize; save(); refreshHud(); toast(`🏆 Listan ykkösaika: ${courses.list.find((c) => c.id === course)?.name || ''}! +${prize} 🪙`); },
+  onRecord(course, prize) { S.coins += prize; if (S.quests.best[course]) S.raceNews = { kind: 'course', course, ms: toMs(S.quests.best[course]), t: Date.now() }; save(); refreshHud(); toast(`🏆 Listan ykkösaika: ${courses.list.find((c) => c.id === course)?.name || ''}! +${prize} 🪙`); },
 });
 // Tulostaulu valikkoon; täyttyy, kun palvelin vastaa
-function boardNode(c, sent = null) {
+function boardNode(c, sent = null, tip = true) {
   const el = document.createElement('div');
   const draw = (state) => {
     el.replaceChildren();
     const head = document.createElement('p'), b = document.createElement('b'); b.textContent = '🏆 Tulostaulu'; head.append(b); el.append(head);
-    const rows = board.boards[c.id];
-    if (syncEnabled() && !board.outdated && rows?.length) {
+    const shared = BOARD_COURSES.includes(c.id) && syncEnabled() && !board.outdated ? board.boards[c.id] : null;
+    const rows = recordRows({ course: c.id, alias: S.alias, best: S.quests.best[c.id], friends: S.friendRecords, rows: shared });
+    if (rows.length) {
       const list = document.createElement('ol'); list.className = 'board';
       for (const r of rows) {
         const li = document.createElement('li'), name = document.createElement('span'), t = document.createElement('span');
-        name.textContent = r.me ? `${r.name} (sinä)` : r.name; t.textContent = raceTime(r.ms / 1000); if (r.me) li.className = 'me';
+        li.value = r.place; if (r.me) li.className = 'me';
+        name.textContent = (['🥇 ', '🥈 ', '🥉 '][r.place - 1] || '') + r.name + (r.me ? ' (sinä)' : ''); t.textContent = raceTime((r.ms + .5) / 1000);
         li.append(name, t); list.append(li);
       }
       el.append(list);
     }
     const note = document.createElement('p'); note.className = 'note';
-    note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit).'
-      : board.outdated ? 'Palvelimella on vanha versio, joka ei vielä tunne tulostaulua.'
-      : state === 'load' ? 'Haetaan tuloksia…'
-      : board.closed[c.id] ? (S.raceQueue[c.id] ? 'Radan yhteinen lista ei ole vielä auki. Paras aikasi on tallessa ja lähtee listalle, kun se avataan.' : 'Radan yhteinen lista ei ole vielä auki.')
-      : S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.'
-      : rows?.length ? `Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.` : rows ? `Lista on tyhjä. Ensimmäinen ykkösaika tuo ${RECORD_PRIZE} 🪙.` : 'Tuloksia ei saatu haettua.';
+    note.textContent = !syncEnabled() ? 'Kaverien ajat näkyvät, kun peli on yhdistetty palvelimeen (T > Kaverit).'
+      : shared ? (S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.' : `Kaikkien pelaajien lista. Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.`)
+      : BOARD_COURSES.includes(c.id) && state === 'load' ? 'Haetaan tuloksia…'
+      : (rows.length ? '' : 'Ei vielä aikoja. ') + (tip ? 'Listalla olet sinä ja kaverisi. Kaverin aika tulee näkyviin, kun olette yhtä aikaa ratsain ja sijainnin jako on päällä.' : 'Sinä ja kaverisi.');
     el.append(note);
   };
   draw('load');
-  if (syncEnabled()) Promise.resolve(sent || board.send(c.id)).then((res) => res || board.load(c.id)).then(() => draw('done'));
+  if (syncEnabled() && BOARD_COURSES.includes(c.id)) Promise.resolve(sent || board.send(c.id)).then((res) => res || board.load(c.id)).then(() => draw('done'));
   return el;
+}
+// Kaikkien kisojen ennätykset yhdessä paikassa
+function recordsMenu() {
+  const node = document.createElement('div'), tip = document.createElement('p'); node.className = 'records'; tip.className = 'note';
+  tip.textContent = 'Kaverin ajat tulevat näkyviin, kun olette yhtä aikaa ratsain ja sijainnin jako on päällä.'; node.append(tip);
+  if (S.raceFeed.items.length) {
+    const part = document.createElement('section'), head = document.createElement('h3'); head.textContent = '📣 Kaverien uutiset'; part.append(head);
+    for (const n of S.raceFeed.items) { const p = document.createElement('p'); p.textContent = raceNewsText(n); part.append(p); }
+    node.append(part);
+  }
+  const races = QUESTS.filter((q) => q.kind === 'race').map((q) => courses?.list.find((c) => c.id === q.course)).filter(Boolean);
+  for (const c of races) {
+    const part = document.createElement('section'), head = document.createElement('h3');
+    head.textContent = `${c.emoji} ${c.name}`; part.append(head, boardNode(c, null, false)); node.append(part);
+  }
+  openMenu(() => ({ title: '🏆 Ennätykset', sub: 'Kisojen parhaat ajat', node,
+    items: [{ label: '📒 Aikakisat', run: () => questMenu('race') }, { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje', run: closeMenu }] }));
 }
 function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
   if(!homeworkGuard())return;
   const practice = c.fallback || !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
+  const quest = raceQuest(c.id), before = practice ? null : { previous: S.quests.best[c.id], passedBefore: questStage(S.quests, quest.id) === 'done' };
   const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total, c.target);
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
   if (result.passed && !practice) gainXp(XP.race, 'race');
   if (result.record) gainXp(XP.record, 'race');
+  let news = null;
+  if (!practice) {
+    const others = recordRows({ course: c.id, friends: S.friendRecords, rows: board.boards[c.id] }).filter((r) => !r.me);
+    news = newsOf({ course: c.id, seconds: total, record: result.record, passed: result.passed, ...before, othersBest: others[0]?.ms ?? null });
+    if (news) S.raceNews = { ...news, t: Date.now() };
+  }
   save(); refreshHud();
   const lines = document.createElement('div');
   const cause = c.kind === 'show' ? `Pudotuksia: ${faults}` : `Kolautuksia: ${hits} · ohitettuja: ${faults}`;
   if (BOARD_COURSES.includes(c.id) && c.long && !practice && queueResult(S.raceQueue, c.id, total)) save();
   lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause} (+${penaltySeconds.toFixed(0)} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
-  if (BOARD_COURSES.includes(c.id) && c.long && !practice) lines.append(boardNode(c));
+  if (news && syncEnabled() && S.share && net.friends.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = '📣 Kaverisi saavat tiedon tästä.'; lines.append(p); }
+  if (!practice) lines.append(boardNode(c));
   openMenu(() => ({
     title: practice ? 'Rata ratsastettu! 🎉' : result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
     items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
@@ -697,7 +732,7 @@ function courseMenu(c) {
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
     <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
-  if (BOARD_COURSES.includes(c.id) && c.long && quest) node.append(boardNode(c));
+  if (quest) node.append(boardNode(c));
   openMenu(() => ({
     title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
     items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
@@ -1157,6 +1192,123 @@ function clearFriends() {
 function discoveredCount() { return S.found.length; }
 function discoverTotal() { return pois.filter((p) => p.type === 'kiosk' || p.type === 'landmark').length; }
 
+// ---------- Valikoimat, tarjoukset ja kampanjat ----------
+const merchantDemo = new URLSearchParams(location.search).has('kauppiasdemo');       // esittely: Kauppias-sivun harjoituskampanjat
+let campaigns = [], posters = null, lastOffer = -1e9;
+const offered = new Set(), adSeen = {}, pairSeen = new Set();
+// Usean kampanjan kauppa näyttää niitä vuorotunnein
+const adFor = (store) => { const all = activeFor(campaigns, store); return all[Math.floor(Date.now() / 36e5) % all.length]; };
+const storeFor = (poi) => storeOf(poi.name, poi.key, !poi.chain);
+function mallStore(mall, name) {
+  const probe = storeOf(name, `${mall.id}|${name}`), g = probe.chain && groceries.find((q) => q.mall === mall && storeOf(q.name).chain === probe.chain);
+  return g ? storeFor(g) : probe;
+}
+async function refreshCampaigns() {
+  try { campaigns = merchantDemo ? demoCampaigns() : S.realAds ? await loadCampaigns() : []; } catch { campaigns = []; }
+  posters?.refresh();
+}
+function buildPosters() {
+  posters = createPosters(scene, (store) => { const ad = adFor(store); return ad ? posterOf(ad, store) : offerPoster(store); });
+  for (const p of pois) {
+    if (p.type !== 'kiosk' || p.restaurant) continue;
+    if (p.front) {
+      const at = new THREE.Vector3(-Math.max(1.95, (p.half || 3) - .6), 0, .62).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.front.rotation.y).add(p.front.position);
+      posters.add(storeFor(p), at.x, at.y, at.z, p.front.rotation.y);
+    } else for (const [dx, dn] of [[-3, -1.5], [3, -1.5], [-3, 2], [3, 2]]) {
+      const x = p.x + dx, n = p.n + dn;
+      if (!world.walkable(x, n, .6)) continue;
+      posters.add(storeFor(p), x, gh(x, n), -n, 0); break;
+    }
+  }
+  const beside = new Map();
+  for (const g of groceries) if (g.mall) {
+    const k = beside.get(g.mall) || 0, { point, out } = g.mall.plan.door, u = (k % 2 ? -1 : 1) * (3.1 + (k >> 1) * 1.6); beside.set(g.mall, k + 1);
+    posters.add(storeFor(g), point[0] + out[0] * .5 - out[1] * u, g.mall.floor, -(point[1] + out[1] * .5 + out[0] * u), Math.atan2(out[0], -out[1]));
+  }
+}
+function buyItems(store) {
+  const offer = offerOf(store);
+  const buy = (p, cost) => () => {
+    if (!pay(cost)) return;
+    for (const [k, v] of Object.entries(p.gives)) k === 'food' ? feed(v) : addStat(k, v);
+    toast(`${p.label} ${p.emoji} maistui!`.replace(/(setti|paketti) (\S+) maistui!/, '$1 $2 käytössä: hevonen kiiltää!')); save(); refreshHud();
+  };
+  const rows = rangeOf(store).filter((p) => p !== offer.product).map((p) => ({ label: `${p.label} ${p.emoji}`, note: giveText(p.gives), cost: p.cost, run: buy(p, p.cost) }));
+  return [{ label: `🏷️ −${offer.percent} % ${offer.product.label} ${offer.product.emoji}`, note: `Päivän pelitarjous, ennen ${offer.product.cost} 🪙 · ${giveText(offer.product.gives)}`, cost: offer.price, run: buy(offer.product, offer.price) }, ...rows];
+}
+function pairItems(store) {
+  if (!store.chain) return [];
+  S.pair = normalizePair(S.pair);
+  const home = pairChain(S.pair.week), label = CHAINS[home].label;
+  if (S.pair.used) return [];
+  if (!S.pair.half) return [{ label: '🎟️ Ota puolikas kaverikuponki', note: `Kaveri ottaa toisen puolikkaan. Yhdessä: ${PAIR_VALUE} 🪙 kummallekin (${label})`, run: () => { S.pair.half = true; save(); toast('Puolikas kuponki on tallessa 🎟️'); } }];
+  if (store.chain !== home) return [{ label: '🎟️ Puolikas kaverikuponki', note: `Yhdistetään tällä viikolla kaupassa: ${label}`, run: () => {} }];
+  const mate = [...remote.values()].find((r) => pairSeen.has(r.code) && Math.hypot(r.x - player.x, r.n - player.n) < 40);
+  return [mate ? { label: `🎟️ Yhdistä puolikkaat: ${mate.name}`, note: `Saat ${PAIR_VALUE} 🪙`, run: () => { if (S.pair.used) return; S.pair.used = true; S.coins += PAIR_VALUE; save(); refreshHud(); toast(`Puolikkaat sopivat yhteen! +${PAIR_VALUE} 🪙 🎉`); } }
+    : { label: '🎟️ Puolikas kaverikuponki', note: 'Tarvitset viereesi kaverin, jolla on toinen puolikas. Kaverin pitää käydä ratsain, jotta puolikas näkyy.', run: () => {} }];
+}
+// Oikeat kauppiaat: näkyvät vain aikuisen luvalla tai esittelytilassa
+function adItems(store) {
+  return activeFor(campaigns, store).map((c) => {
+    const own = S.coupons.find((k) => k.id === c.id), deal = dealText(c.deal);
+    return { label: `${c.emoji} ${c.title}${deal ? ' · ' + deal : ''}`, note: `MAINOS · ${c.sponsor}${c.text ? ' · ' + c.text : ''}${c.deal.type === 'tieto' ? '' : own ? ' · kuponki tallessa' : ' · avaa kuponki aikuisen kanssa'}`,
+      run: () => (c.deal.type === 'tieto' ? undefined : own ? couponMenu(own) : claimCoupon(c)) };
+  });
+}
+async function claimCoupon(c) {
+  try {
+    if (!S.adDevice) { S.adDevice = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join(''); save(); }
+    const { code } = merchantDemo ? { code: 'MALLI-KOODI' } : await merchantCall('claim', { campaign: c.id, device: S.adDevice });
+    const coupon = { id: c.id, code, title: c.title, sponsor: c.sponsor, emoji: c.emoji, deal: c.deal, to: c.to };
+    if (!merchantDemo) { S.coupons = [coupon, ...S.coupons].slice(0, 20); save(); }
+    couponMenu(coupon);
+  } catch (e) { toast(String(e.message || e).slice(0, 100)); }
+}
+function couponMenu(k) {
+  const node = document.createElement('div'); node.className = 'coupon' + (k.deal.type === 'puolikas' ? ' half' : '');
+  for (const [tag, text] of [['small', 'MAINOS · ' + k.sponsor], ['strong', `${k.emoji} ${dealText(k.deal)}`], ['span', k.title], ['code', k.code], ['small', `Voimassa ${k.to.slice(8)}.${k.to.slice(5, 7)}. asti · kertakäyttöinen`]]) { const el = document.createElement(tag); el.textContent = text; node.append(el); }
+  openMenu(() => ({ title: k.deal.type === 'puolikas' ? 'Puolikas kaverikuponki' : 'Kuponki', sub: k.deal.type === 'puolikas' ? 'Toinen puolikas on kaverilla. Näyttäkää molemmat koodit kassalla aikuisen kanssa.' : 'Näytä koodi kassalla aikuisen kanssa.', node,
+    items: [{ label: '← Uutiset ja tarjoukset', run: newsMenu }, { label: 'Sulje', run: closeMenu }] }));
+}
+function newsMenu() {
+  S.townNews.unread = 0; save();
+  const node = document.createElement('div'); node.className = 'records';
+  const part = (title, rows) => { const s = document.createElement('section'), h = document.createElement('h3'); h.textContent = title; s.append(h); for (const r of rows) { const p = document.createElement('p'); p.textContent = r; s.append(p); } node.append(s); };
+  part('🆕 Uutta Laajasalossa', S.townNews.items.length ? S.townNews.items.slice(0, 8).map((n) => n.text) : ['Uudet kaupat, kioskit ja radat ilmestyvät tähän.']);
+  const near = [...pois.filter((p) => p.type === 'kiosk' && !p.restaurant), ...groceries.filter((g) => g.mall)].map((p) => ({ p, d: Math.hypot(p.x - player.x, p.n - player.n) })).sort((a, b) => a.d - b.d).slice(0, 5);
+  part('🏷️ Lähimmät pelitarjoukset tänään', near.map(({ p, d }) => { const o = offerOf(storeFor(p)); return `${p.name} (${d < 950 ? Math.round(d / 50) * 50 + ' m' : (d / 1000).toFixed(1).replace('.', ',') + ' km'}): −${o.percent} % ${o.product.label} ${o.product.emoji}, ${o.price} 🪙`; }));
+  if (S.raceFeed.items.length) part('📣 Kaverien uutiset', S.raceFeed.items.map(raceNewsText));
+  openMenu(() => ({ title: '📣 Uutiset ja tarjoukset', sub: 'Pelitarjoukset maksetaan pelikolikoilla', node, items: [
+    ...S.coupons.map((k) => ({ label: `🎟️ ${k.sponsor}: ${k.title}`, note: dealText(k.deal), run: () => couponMenu(k) })),
+    { label: `🔔 Tarjousviestit kaupan lähellä: ${S.townNews.offers ? 'päällä' : 'pois'}`, run: () => { S.townNews.offers = !S.townNews.offers; save(); newsMenu(); } },
+    ...(merchantUrl() ? [{ label: `👪 Oikeiden kauppojen mainokset: ${S.realAds ? 'päällä' : 'pois'}`, note: 'Vain aikuisen valinta', run: () => { if (S.realAds) { S.realAds = false; save(); void refreshCampaigns(); newsMenu(); } else adultMenu(); } }] : []),
+    { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje', run: closeMenu }] }));
+}
+function adultMenu() {
+  const node = document.createElement('div'), p = document.createElement('p'), input = document.createElement('input');
+  p.textContent = 'Kun tämä on päällä, pelin kauppojen plakaateissa näkyy oikeiden kauppojen mainoksia ja kuponkeja. Ne on merkitty sanalla MAINOS. Syntymävuotta ei tallenneta.';
+  input.type = 'text'; input.inputMode = 'numeric'; input.maxLength = 4; input.placeholder = 'Aikuisen syntymävuosi'; input.setAttribute('aria-label', 'Aikuisen syntymävuosi'); node.append(p, input);
+  openMenu(() => ({ title: '👪 Aikuisen valinta', sub: 'Oikeiden kauppojen mainokset', node, items: [
+    { label: 'Salli mainokset', run: () => { const age = new Date().getFullYear() - Number(input.value); if (!(age > 18 && age < 110)) return toast('Tämän valinnan tekee aikuinen.'); S.realAds = true; save(); void refreshCampaigns(); newsMenu(); } },
+    { label: 'Takaisin', run: newsMenu }] }));
+}
+// Yksi viesti kauppaa ja päivää kohti, enintään kahden minuutin välein, ei kisassa eikä läksyjen aikaan
+function offerNear(p, d) {
+  if (d > 70 || p.restaurant || menuBuild || courses?.racing || !S.townNews.offers || $('#toast').classList.contains('show')) return;   // ei peitä toista viestiä
+  const now = performance.now() / 1000, id = p.key + finDay(); if (now - lastOffer < 120 || offered.has(id)) return;
+  offered.add(id); lastOffer = now;
+  const store = storeFor(p), ad = adFor(store), o = offerOf(store);
+  if (ad) adSeen[ad.id] = (adSeen[ad.id] || 0) + 1;
+  toast(ad ? `MAINOS · ${ad.sponsor}: ${ad.emoji} ${ad.title} ${dealText(ad.deal)}` : `🏷️ ${p.name}: tänään −${o.percent} % ${o.product.label} ${o.product.emoji}`);
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden || merchantDemo || !merchantUrl() || !Object.keys(adSeen).length) return;
+  const seen = { ...adSeen }; for (const k in adSeen) delete adSeen[k];
+  void merchantCall('count', { seen }).catch(() => {});
+});
+// Kaupan omat rivit; läksylukko koskee näitäkin
+const shopItems = (store) => guardCare([...adItems(store), ...buyItems(store), ...pairItems(store)]);
+
 function guardCare(items){return items.map(item=>({...item,run:()=>{if(homeworkGuard())item.run();}}));}
 function snackItems() {
   return [
@@ -1188,6 +1340,7 @@ function hangoutMenu(poi) {
     if (isKiosk) {
       if (poi.restaurant) items.push({ label: 'Syö lohikeittoa terassilla 🍲', note: 'Hevonen lepää puomilla: mieliala +24', cost: 8, run: () => { if (pay(8)) { addStat('mood', 24); toast('Lohikeittoa ja merituulta! 🍲'); save(); refreshHud(); } } });
       items.push(
+        ...(poi.restaurant ? [] : shopItems(storeFor(poi))),
         ...snackItems(),
         { label: 'Tarjoa kavereille ☕', note: 'Vahvistaa ystävyyttä', cost: 12, run: () => { if (pay(12)) { friends.forEach((f) => { S.bonds[f.name] = (S.bonds[f.name] || 0) + 1; }); addStat('mood', 18); toast('Kaverit tykkäsivät! 💛'); save(); refreshHud(); } } },
       );
@@ -1246,11 +1399,18 @@ let netBusy = false, aliasWarned = false;
 const seenInv = {}, seenMsg = {};
 let lastMsgSent = 0;
 
-const nextOutfitPart = outfitSender(), nextHomePart = homeSender();
+const nextRecord = recordSender(), nextOutfitPart = outfitSender(), nextHomePart = homeSender();
 let partTurn = 0, seatTurn = 0;
 // Asu ja koti vuorotellen. Koti lähtee vain luvalla; kielto lähettää tyhjän, jolloin koti poistuu kavereilta.
 function detailSignal(onFoot) {
+  if (!onFoot && S.pair.half && S.pair.week === weekOf() && Math.random() < (nearest?.chain ? .5 : .1)) return pairSignal(S.pair.week);   // kaverikupongin puolikas
+  if (!onFoot && S.raceNews) {                            // tuore kisauutinen tiheästi, myöhemmin harvakseltaan vuorokauden ajan
+    const v = newsSignal(S.raceNews);
+    if (v === null) S.raceNews = null;
+    else if (Math.random() < (Date.now() - S.raceNews.t < 90000 ? .5 : .12)) return v;
+  }
   if (Math.random() < .2) return gearSignal(level(), gearOf(), onFoot);   // taso ja kokemusvarusteet
+  if (!onFoot && Math.random() < .2) { const v = nextRecord(S.quests.best); if (v !== null) return v; }   // omat kisaennätykset
   if (typeof S.shareHome === 'boolean' && ++partTurn % 2) return homeSignal(nextHomePart(S.shareHome ? S.home : null), onFoot);
   return outfitSignal(nextOutfitPart(S.rider, S.tack, S.pets), onFoot);
 }
@@ -1301,7 +1461,22 @@ async function netTick() {
   }
 }
 
+const raceNewsText = (n) => newsText(n.kind, n.name, courses?.list.find((c) => c.id === n.course)?.name || 'aikakisa', raceTime((n.ms + .5) / 1000));
+function noteFriendRecordIfBetter(f, { course, ms }) {
+  const old = S.friendRecords[f.code]?.times[course];
+  if (!old || ms < old) noteFriendRecord(S.friendRecords, f, { course, ms });
+}
 function applyRemote(list) {
+  for (const f of list) if (readPairSignal(f.v)) pairSeen.add(f.code);
+  let noted = keepFriends(S.friendRecords, list);
+  for (const f of list) { const r = readRecordSignal(f.v); if (r && noteFriendRecord(S.friendRecords, f, r)) noted = true; }
+  if (pruneFeed(S.raceFeed, list)) noted = true;
+  for (const f of list) {
+    const news = readNewsSignal(f.v), item = news && receiveNews(S.raceFeed, f, news);
+    if (!item) continue;
+    noted = true; noteFriendRecordIfBetter(f, item); toast(raceNewsText(item));
+  }
+  if (noted) save();
   const live = new Set();
   for (const code of friendHomes.keys()) if (!list.some((f) => f.code === code && f.x != null)) dropFriendHome(code);
   askHomeShare(list);
@@ -1875,8 +2050,8 @@ function mallAction() {
     else if (action.type === 'food' && homeworkGuard()) openMenu(() => ({
       title: '🛒 '+action.shop.name+' · '+mall.name,
       sub: 'Herkkuja, porkkanoita ja vettä. Sama pelikassa kuin kioskeilla.',
-      items: [...snackItems(), { label: 'Takaisin käytävälle', run: closeMenu }],
-    }));
+      items: [...shopItems(mallStore(mall, action.shop.name)), ...snackItems(), { label: 'Takaisin käytävälle', run: closeMenu }],
+    }), { live: true });
   }};
 }
 function interact() {
@@ -2642,6 +2817,8 @@ function openMainMenu() {
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
       { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Tee läksyt kotona tai koulussa ennen muita tehtäviä':'3. luokka · päivän kolme ainetta',run:homeworkMenu },
+      { label: `📣 Uutiset ja tarjoukset${S.townNews.unread ? ` · ${S.townNews.unread} uutta` : ''}`, note: 'Uudet kaupat, kioskit ja radat sekä päivän pelitarjoukset', run: newsMenu },
+      { label: '🏆 Ennätykset', note: 'Omat, kaverien ja kaikkien pelaajien parhaat ajat', run: recordsMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       ...accountItems(),
@@ -3087,6 +3264,7 @@ function updatePois(dt) {
       S.found.push(p.key); S.coins += 8; gainXp(XP.place); save();
       toast(`${p.emoji} Löysit paikan: ${p.name} +8 🪙 (${S.found.length}/${discoverTotal()})`);
     }
+    if (!due && p.type === 'kiosk') offerNear(p, d);
     if (d < p.r && d < best) { best = d; nearest = p; }
   }
   const el = $('#prompt');
@@ -3410,7 +3588,7 @@ function loop(now) {
       toast(animals.quest.carrying ? 'Vie apina tarhalle · seuraa keltaista viivaa' :
         'Apinatarhan ovi jäi auki! Seuraa keltaista viivaa ja ota apina selkään (E). Palautus +100 €');
     }
-    updateCamera(dt); updatePois(dt); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); updateFriendHomes(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
+    updateCamera(dt); updatePois(dt); posters?.update(dt, camera.position.x, camera.position.z); updateFriends(dt); updateRemote(dt); if (lc) lc.update(dt, player, eyeOnGround()); updateHome(dt); updateFriendHomes(dt); homestead?.update(dt, player, eyeOnGround(), S.name);
     for(const mall of world.malls){
       const available=!data.regional||!missing(mall.entry.x,mall.entry.n);
       const near=mall.contains(player.x,player.n)||Math.hypot(player.x-mall.entry.x,player.n-mall.entry.n)<detail().fog[1]+250;
@@ -3476,6 +3654,11 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     saariTraffic = createSaariTraffic(scene, world, data, {lite: isTouch, districts:true});
     dogWalkers = createDogWalkers(scene, world, data, {lite: isTouch});
     placePois(); placeShoes(); placeHome();
+    if (!data.demo) {
+      buildPosters(); void refreshCampaigns();
+      const fresh = noticePlaces(S.townNews, [...pois, ...groceries.filter((g) => g.mall)], !!S.started); save();
+      if (fresh.length) setTimeout(() => { if (!menuBuild) toast('🆕 Uutta Laajasalossa: ' + fresh.map((p) => p.name).join(', ')); }, 15000);
+    }
     zooVisit = data.demo ? null : makeZooVisit(world);
     if (zooVisit) animals = createZoo(scene,world,zooVisit,S,makeLabel);
     if (zooVisit) addPoi('zoo-gate', 'Korkeasaaren portti', zooVisit.gate.x, zooVisit.gate.n,

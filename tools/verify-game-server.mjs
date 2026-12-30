@@ -1,6 +1,7 @@
 import { newIdentity } from '../js/sync.js';
 import { footSignal, readFootSignal, seatSignal } from '../js/foot-signal.mjs';
 import { homeSignal, readHomeSignal, packHome } from '../js/home-signal.mjs';
+import { recordSignal, readRecordSignal, newsSignal, readNewsSignal } from '../js/records.mjs';
 import { outfitSignal, readOutfitSignal, packOutfit } from '../js/outfit-signal.mjs';
 
 // Kaksi kertakäyttöistä pelaajaa. Testi ei koskaan lähetä kilpailuaikoja.
@@ -57,6 +58,11 @@ export async function verifyGameServer(url, request = fetch) {
     const homeV = homeSignal(packHome({ x: 100, n: 200, sx: 122, sn: 200 })[3], true);
     await send(b, 'sync', { ...pos, h: 1, v: homeV });
     console.log(readHomeSignal((await send(a)).friends[0]?.v)?.data === readHomeSignal(homeV).data ? 'Kaverin koti välittyy.' : '::warning::Kaverin koti ei välity.');
+    await send(b, 'sync', { ...pos, h: 1, v: recordSignal('rantaralli', 127.61) });
+    console.log(readRecordSignal((await send(a)).friends[0]?.v)?.ms === 127610 ? 'Kaverin ennätys välittyy.' : '::warning::Kaverin ennätys ei välity.');
+    await send(b, 'sync', { ...pos, h: 1, v: newsSignal({ kind: 'friends', course: 'aittasaari', ms: 260510, t: Date.now() }) });
+    const news = readNewsSignal((await send(a)).friends[0]?.v);
+    console.log(news?.kind === 'friends' && news.ms === 260510 ? 'Kaverin kisauutinen välittyy.' : '::warning::Kaverin kisauutinen ei välity.');
     console.log(dressed ? 'Kaverin asu välittyy.' : '::warning::Kaverin asu ei välity.');
     await send(b, 'sync', { ...pos, share: false });
     check((await send(a)).friends[0]?.x === null, 'piilotettu sijainti');
