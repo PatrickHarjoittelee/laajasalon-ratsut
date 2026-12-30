@@ -1,6 +1,6 @@
 import { defaultAddress } from './server-address.mjs';
 
-const fields = 'started name coat look coins stats bonds shoes dist found best alias aliasSet rider riderOwned quests tack pets raceQueue'.split(' ');
+const fields = 'started name coat look horseLook coins stats bonds shoes dist found best alias aliasSet rider riderOwned quests tack pets raceQueue'.split(' ');
 export function snapshot(s) {
   return JSON.parse(JSON.stringify(Object.fromEntries(fields.filter(k => Object.hasOwn(s,k)).map(k => [k,s[k]]))));
 }
