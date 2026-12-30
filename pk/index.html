@@ -22,7 +22,7 @@ p{margin:12px 0;max-width:66ch}img{display:block;width:100%;height:auto}a{color:
 .hero .in{max-width:none;display:grid;grid-template-columns:minmax(0,1fr)}
 .hero .txt{padding:clamp(28px,5vw,72px) max(5vw,16px) 28px}.hero p{font-size:19px;max-width:46ch}
 .hero img{object-fit:cover;height:100%;min-height:300px}
-.btn{display:inline-block;background:#c4005c;color:#fff;font-weight:600;padding:12px 22px;border-radius:8px;text-decoration:none;margin-top:8px}
+.actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:10px}.btn.secondary{background:#24453a}.back-info{display:inline-block;color:inherit;font-weight:600;margin-bottom:14px}.getting-started{padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--field);margin:22px 0}.getting-started h3{margin:0}.getting-started p{margin:8px 0}.btn{display:inline-block;background:#c4005c;color:#fff;font-weight:600;padding:12px 22px;border-radius:8px;text-decoration:none;margin-top:8px}
 @media(min-width:900px){.hero{background:#d9b9ad}.hero .in{grid-template-columns:minmax(0,5fr) minmax(0,7fr);min-height:560px}.hero .txt{align-self:center}}
 nav{background:var(--bg);border-bottom:1px solid var(--line);padding:0 max(5vw,16px);display:flex;gap:26px;overflow-x:auto}
 nav a{flex:none;color:var(--ink);text-decoration:none;font-weight:600;padding:14px 0}
@@ -50,9 +50,9 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 </style></head><body>
 
 <header class="hero"><div class="in">
-<div class="txt"><h1>Laajasalon Ratsut</h1>
+<div class="txt"><a class="back-info" href="../info/">← Esite vanhemmille</a><h1>Laajasalon Ratsut</h1>
 <p>Selaimessa pelattava 3D-ratsastuspeli, jossa kaverukset hoitavat hevosiaan, tekevät läksyt ja ratsastavat yhdessä oikean Laajasalon kartalla. Peli on ilmainen, eikä sitä tarvitse asentaa.</p>
-<a class="btn" href="../">Avaa peli</a></div>
+<div class="actions"><a class="btn" href="../">Avaa peli</a><a class="btn secondary" href="../?tili=1">Luo oma pelitili</a></div><p style="font-size:15px">Pelitili luodaan pelin sisällä. Uusi pelaaja valitsee ensin hevosen, ratsastajan ja aliaksen.</p></div>
 <img src="kuvat/ranta.jpg" alt="Kolme ratsastajaa peräkkäin rantaniityllä auringonlaskun aikaan">
 </div></header>
 <nav aria-label="Sisältö"><a href="#traileri">Traileri</a><a href="#tarina">Tarina</a><a href="#palvelu">Palvelukuvaus</a><a href="#yhteispeli">Yhteispeli</a><a href="#tietosuoja">Tietosuoja</a><a href="#tekniikka">Tekniikka</a><a href="#arkkitehtuuri">Arkkitehtuuri</a><a href="#rajat">Rajoitteet</a></nav>
@@ -111,7 +111,7 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 
 <section class="band" id="palvelu"><div class="in">
 <h2>Palvelukuvaus</h2>
-<div class="kaksi"><div><h3>Tarkoitus</h3><p>Laajasalon Ratsut on alkuperäinen selainpeli, jonka pelimaailma perustuu oikeaan Laajasaloon ja sen lähialueisiin. Se yhdistää hevosen hoidon, tutkimisen, kisat, läksyharjoittelun ja turvallisen yhteispelin tuttujen kavereiden kanssa.</p></div>
+<div class="kaksi"><div><h3>Tarkoitus</h3><p>Laajasalon Ratsut on alkuperäinen selainpeli, jonka pelimaailma perustuu oikeaan Laajasaloon ja sen lähialueisiin. Se yhdistää hevosen hoidon, tutkimisen, kisat, läksyharjoittelun ja yhteispelin tuttujen kavereiden kanssa.</p></div>
 <div><h3>Kenelle</h3><p>Peli on suunniteltu lapsille ja kaveriporukoille. Läksyt ovat 3. luokan harjoittelutasoa. Peli toimii myös yksin ilman yhteyttä kavereihin.</p></div></div>
 
 <h3>Mitä palvelu sisältää</h3>
@@ -124,13 +124,15 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 <tr><td>Kokemus</td><td>Kymmenen tasoa. Kokemusta saa läksyistä, tehtävistä, uusista paikoista, kisoista, hevosen hoidosta, ratsastuksesta ja kaverien tapaamisesta. Jokainen taso avaa näkyvän varusteen, ja kokenut ratsastaja saa enemmän irti hevosesta rodun oman huippunopeuden rajoissa. Tasoa ei voi ostaa.</td></tr>
 <tr><td>Kisat</td><td>Kaksi esterataa sekä noin 2,5 kilometrin maastoradat Tullisaaressa ja Jollaksessa.</td></tr>
 <tr><td>Läksyt</td><td>Matematiikka, maantieto, biologia ja englanti. Joka päivä on tarjolla kolme ainetta, ja kussakin on 20 kysymystä. Kun läksyvuoro on auki, tehtävät, ostokset ja hevosen hoito odottavat yhden aineen valmistumista.</td></tr>
-<tr><td>Kaupat</td><td>Neljä käveltävää kauppakeskusta, kioskit sekä ruokakaupat oikeilla paikoillaan. Ketjut eivät liity peliin.</td></tr>
+<tr><td>Kaupat</td><td>Neljä käveltävää kauppakeskusta, kioskit sekä ruokakaupat oikeilla paikoillaan. Pelilliset kaupat ja tarjoukset ovat kuvitteellisia; erillinen oikeiden kauppojen mainosasetus voi olla käytettävissä.</td></tr>
 <tr><td>Lemmikit</td><td>Koirat, kissat ja kapybarat kulkevat mukana satulalaukussa tai hihnassa.</td></tr>
 </tbody></table>
 
-<div class="kaksi"><div><h3>Käyttöönotto</h3><ol><li>Avaa peli selaimessa puhelimella, tabletilla tai tietokoneella.</li><li>Valitse lähtöalue, hevonen, ratsastaja ja alias.</li><li>Avaa Kaverit ja kerro kaverikoodisi tutulle pelin ulkopuolella, tai jaa kutsulinkki.</li><li>Tarkista kaverin alias ja hyväksy pyyntö.</li><li>Halutessasi suojaa peli omalla pelitilillä, niin pääset siihen myös toiselta laitteelta.</li></ol></div>
+<div class="kaksi"><div><h3>Käyttöönotto</h3><ol><li>Avaa peli selaimessa puhelimella, tabletilla tai tietokoneella.</li><li>Valitse lähtöalue, hevonen, ratsastaja ja alias.</li><li>Avaa Kaverit ja kerro kaverikoodisi tutulle pelin ulkopuolella, tai jaa kutsulinkki.</li><li>Tarkista kaverin alias ja hyväksy pyyntö.</li><li>Halutessasi suojaa peli yhdessä aikuisen kanssa omalla pelitilillä. Käytä omaa laitetta.</li></ol></div>
 <div><h3>Hinta ja peliraha</h3><p>Peli ei maksa mitään, eikä siinä ole ostoja oikealla rahalla. Pelieuroja ansaitsee ratsastamalla, tehtävistä, läksyistä ja kisoista. Pikamatka maksaa 3 pelieuroa.</p>
 <h3>Tarvittavat välineet</h3><p>Ajantasainen selain ja verkkoyhteys. Pelin voi lisätä aloitusnäytölle, mutta se ei toimi ilman verkkoa. Kuvan tarkkuutta voi keventää vanhalla laitteella.</p></div></div>
+
+<section class="getting-started" aria-label="Aloita peli"><h3>Valmiina satulaan?</h3><p>Pelata voi myös ilman suojattua pelitiliä. Tilin luonti alkaa pelissä, kun olet valinnut hevosen ja ratsastajan; sen jälkeen valitse Oma pelitili ja suojaa peli pääsyavaimella tai käytettävissä olevalla kirjautumistavalla. Aiemman tilin voi avata samasta valikosta.</p><div class="actions"><a class="btn" href="../">Avaa peli</a><a class="btn secondary" href="../?tili=1">Luo oma pelitili</a></div></section>
 
 <h3 id="yhteispeli">Mitä kaverukset tekevät yhdessä</h3>
 <p>Yhteispeli perustuu siihen, että kaverit näkevät toisensa samassa maailmassa. Edistyminen, raha ja tehtävät ovat jokaisen omia.</p>
@@ -144,11 +146,11 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 </tbody></table>
 
 <h3 id="tietosuoja">Lasten turvallisuus ja tietosuoja</h3>
-<div class="kaksi"><ul><li>Muut näkevät vain aliaksen, joka on adjektiivi ja eläin. Oikeaa nimeä ei kysytä.</li><li>Kaveruus vaatii molempien hyväksynnän. Pelaajia ei voi hakea eikä selata.</li><li>Pikaviesteissä ei ole vapaata tekstiä eikä numeroita.</li><li>Sijainti on hahmon paikka pelissä, ei laitteen GPS-sijainti. Jaon voi kytkeä pois.</li></ul>
-<ul><li>Koti on kavereilta piilossa, kunnes pelaaja sallii sen näyttämisen. Peli neuvoo kysymään ensin aikuiselta, jos koti on oikean osoitteen kohdalla.</li><li>Jos kodin asettaa osoitehaulla, kirjoitettu osoite lähetetään OpenStreetMapin Nominatim-hakupalveluun. Pelipalvelimelle osoite ei mene. Haun voi välttää asettamalla kodin kartalla paikan päällä.</li><li>Tulostaulussa näkyvät kaikille yhteyttä käyttäville vain alias ja aika.</li><li>Sähköposti on vapaaehtoinen osa pelitiliä, ja se näkyy vain, jos palvelu on siihen määritetty.</li></ul></div>
+<div class="kaksi"><ul><li>Pelaajan nimenä käytetään aliasta, joka on adjektiivi ja eläin. Oikeaa nimeä ei kysytä.</li><li>Kaveruus vaatii molempien hyväksynnän. Pelaajia ei voi hakea eikä selata.</li><li>Pikaviesteissä ei ole vapaata tekstiä eikä numeroita.</li><li>Sijainti on hahmon paikka pelissä, ei laitteen GPS-sijainti. Jaon voi kytkeä pois.</li></ul>
+<ul><li>Koti on kavereilta piilossa, kunnes pelaaja sallii sen näyttämisen. Suosittelemme valitsemaan kuvitteellisen kodin ja välttämään oikeaa kotiosoitetta.</li><li>Jos kodin asettaa osoitehaulla, kirjoitettu osoite lähetetään OpenStreetMapin Nominatim-hakupalveluun. Pelipalvelimelle osoite ei mene. Haun voi välttää asettamalla kodin kartalla paikan päällä.</li><li>Tulostaulussa näkyvät kaikille yhteyttä käyttäville vain alias ja aika.</li><li>Sähköpostikirjautuminen on valinnainen, jos se on palvelussa käytössä. Kaverit eivät näe sähköpostiosoitetta.</li></ul></div>
 
 <h3>Rajaukset ja vastuut</h3>
-<ul><li>Sisätilat, kauppojen valikoima, eläinten hoitopisteet ja tallitoiminta ovat kuvitteellisia. Kartta ei sovellu navigointiin.</li><li>Palvelulle ei ole määritelty saatavuuslupausta, tukikanavaa eikä vasteaikoja.</li><li>Repossa ei ole nimetty rekisterinpitäjää, tietosuojaselostetta eikä tietojen säilytysaikoja. Ne kannattaa päättää ennen laajempaa jakelua, koska pelaajat ovat lapsia.</li></ul>
+<ul><li>Sisätilat, kauppojen valikoima, eläinten hoitopisteet ja tallitoiminta ovat kuvitteellisia. Kartta ei sovellu navigointiin.</li><li>Palvelulle ei ole määritelty saatavuuslupausta, tukikanavaa eikä vasteaikoja.</li><li>Oikeiden kauppojen mainokset ovat uudessa pelissä oletuksena pois päältä. Jos kauppiaspalvelu on käytössä, asetus löytyy Uutiset ja tarjoukset -valikosta. Mainosvalinnan yhteydessä peli pyytää aikuisen syntymävuotta, mutta se ei ole vahva iän tai huoltajuuden varmennus. Pelin kuvitteelliset tarjoukset ovat eri asia kuin oikeiden kauppojen mainokset.</li><li>Repossa ei ole nimetty rekisterinpitäjää, tietosuojaselostetta eikä tietojen säilytysaikoja. Ne kannattaa päättää ennen laajempaa jakelua, koska pelaajat ovat lapsia.</li></ul>
 </div></section>
 
 <section class="band tek" id="tekniikka"><div class="in">
@@ -212,7 +214,7 @@ footer{background:var(--barn);color:#fff;font-size:15px}footer a{color:#ffd6e4}
 </tbody></table>
 </div></section>
 </main>
-<footer class="band"><div class="in"><p>Kuvaus perustuu repon tilaan 27.12.2026 (muutos <code>02d4865</code>). Tarina on keksitty, ja sen kuvat ovat pelin trailerista.</p>
+<footer class="band"><div class="in"><p>Palvelukuvauksen tekninen runko perustuu repon tilaan 27.12.2026 (muutos <code>02d4865</code>); aloituslinkit ja vanhemmille tarkoitetut tiedot päivitetty 30.12.2026. Tarina on keksitty, ja sen kuvat ovat pelin trailerista.</p>
 <p>Karttadata © <a href="https://www.openstreetmap.org/copyright">OpenStreetMapin tekijät</a> (ODbL). © Helsingin kaupunki ja © HSL, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Fontti Barlow, SIL Open Font License.</p></div></footer>
 <script>{for(const c of document.querySelectorAll('.stack td'))c.dataset.l=c.closest('table').rows[0].cells[c.cellIndex].textContent}</script>
 </body></html>

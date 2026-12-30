@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="fi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#75232c">
+<meta name="description" content="Tutustu LC-Talliin, Laajasalon Ratsut -hevospeliin. Oma hevonen, tuttu Helsinki, seikkailuja kavereiden kanssa ja läksyharjoittelua.">
+<meta property="og:title" content="LC-Talli · Seikkailu alkaa omasta tallista">
+<meta property="og:description" content="Vanhemmille: tutustu Laajasalon Ratsut -peliin yhdellä silmäyksellä.">
+<meta property="og:image" content="https://patrickharjoittelee.github.io/laajasalon-ratsut/pk/kuvat/ranta.jpg">
+<link rel="icon" href="../assets/app-icon-192.png">
+<title>LC-Talli · Vanhemmille</title>
+<style>
+@font-face{font-family:Otsikko;src:url(../pk/fontit/barlow-condensed-latin-700-normal.woff2) format("woff2");font-weight:700;font-display:swap}
+@font-face{font-family:Leipa;src:url(../pk/fontit/barlow-latin-400-normal.woff2) format("woff2");font-weight:400;font-display:swap}
+@font-face{font-family:Leipa;src:url(../pk/fontit/barlow-latin-600-normal.woff2) format("woff2");font-weight:600;font-display:swap}
+:root{color-scheme:light;--paper:#fbf5eb;--ink:#243a32;--muted:#516357;--barn:#75232c;--line:#ded9cc;--gold:#ffdf91}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.35 Leipa,system-ui,sans-serif}
+a{color:inherit}a:focus-visible{outline:3px solid #ca5a1c;outline-offset:3px}
+.wrap{width:min(1120px,100%);margin:auto;padding:16px clamp(16px,3vw,34px) 20px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;line-height:1.04}
+.brand img{width:43px;height:43px;border-radius:12px}
+.brand b{display:block;font:700 29px/.95 Otsikko,system-ui,sans-serif;color:var(--barn);letter-spacing:.02em}
+.brand span{display:block;margin-top:3px;color:var(--muted);font-size:13px}
+.kicker{font-size:12px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--barn)}
+.hero{display:grid;grid-template-columns:1fr 1.12fr;background:#24453a;color:#fff;border-radius:20px;overflow:hidden;min-height:320px}
+.copy{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;padding:clamp(24px,3vw,34px);gap:9px}
+.hero .kicker{color:var(--gold)}
+h1,h2,h3,p{margin:0}
+h1{font:700 clamp(46px,5vw,64px)/.93 Otsikko,system-ui,sans-serif;letter-spacing:-.025em;text-wrap:balance}
+.lead{font-size:clamp(15px,1.55vw,18px);max-width:37ch;color:#f7f4e9}
+.image{position:relative;min-height:100%;margin:0;background:#b8b695}
+.image img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;object-position:50% 38%}
+.image figcaption{position:absolute;right:9px;bottom:9px;padding:4px 8px;background:#1a2e28d9;color:white;font-size:11px;border-radius:6px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:3px}
+.tags span{white-space:nowrap;border:1px solid #c9ded1;color:white;padding:5px 8px;border-radius:99px;font-size:12px;font-weight:600}
+.features{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.feature{background:#fffaf4;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.feature img{width:100%;height:90px;display:block;object-fit:cover;object-position:50% 36%}
+.feature .text{padding:9px 11px 11px}
+.feature h2{font:700 24px/1 Otsikko,system-ui,sans-serif;color:var(--barn);margin-bottom:4px}
+.feature p{font-size:14px;color:var(--muted)}
+.parents{display:grid;grid-template-columns:1fr auto;align-items:center;gap:16px;padding:15px 19px;background:#e8eee6;border-radius:14px}
+.parents h2{font:700 26px/1 Otsikko,system-ui,sans-serif;margin-bottom:5px}
+.parents p{font-size:14px;max-width:69ch;color:#344a3f}
+.action{display:inline-flex;align-items:center;justify-content:center;gap:13px;min-height:48px;border-radius:10px;background:var(--barn);color:white;font-weight:600;text-decoration:none;padding:12px 19px;text-align:center;white-space:nowrap}
+.action:hover{background:#5b1722}.action:active{transform:translateY(1px)}
+footer{display:flex;justify-content:space-between;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
+footer a{text-underline-offset:2px}
+@media(max-width:720px){
+ .wrap{padding:11px 14px 14px}
+ header{padding-bottom:9px}.brand img{width:36px;height:36px}.brand b{font-size:24px}.brand span{font-size:12px}
+ .kicker{font-size:10px}
+ .hero{grid-template-columns:1fr;min-height:0;border-radius:15px}
+ .copy{padding:18px 18px 14px;gap:7px}
+ h1{font-size:clamp(36px,10.7vw,54px);max-width:14ch}
+ .lead{font-size:15px;max-width:48ch}
+ .image{height:clamp(138px,38vw,210px);min-height:0}
+ .image img{object-position:50% 34%}
+ .tags span{font-size:11px;padding:4px 7px}
+ .features{grid-template-columns:repeat(2,1fr);gap:7px;margin:9px 0}
+ .feature{display:flex;align-items:center;border-radius:10px}
+ .feature img{flex:0 0 26%;width:26%;height:100%;min-height:68px;align-self:stretch}
+ .feature .text{padding:7px 7px}
+ .feature h2{font-size:19px;margin-bottom:3px}
+ .feature p{font-size:12px;line-height:1.22}
+ .parents{display:block;padding:11px 12px;border-radius:12px}
+ .parents h2{font-size:23px}
+ .parents p{font-size:13px;line-height:1.32}
+ .action{margin-top:9px;width:100%;min-height:45px;padding:10px;font-size:16px}
+ footer{margin-top:7px;font-size:11px;flex-wrap:wrap;gap:4px}
+}
+@media(max-width:350px){.feature img{display:none}.feature .text{padding:8px}.hero .copy{padding:14px}h1{font-size:37px}.tags{gap:4px}}
+@media print{
+ @page{size:A4 portrait;margin:8mm}
+ body{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .wrap{padding:0;width:100%;max-width:none}.hero{grid-template-columns:1fr;min-height:0;break-inside:avoid}
+ .copy{padding:20px;gap:8px}h1{font-size:48px;max-width:none}.lead{font-size:18px;max-width:none}
+ .image{height:250px;min-height:0}.features{grid-template-columns:repeat(2,1fr)}.feature{display:grid;grid-template-columns:104px 1fr}.feature img{width:104px;height:104px}.feature .text{align-self:center}
+ .parents{display:block;break-inside:avoid}.action{margin-top:8px}.parents p{font-size:15px}
+ footer{font-size:11px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="brand"><img src="../assets/app-icon-192.png" alt=""><div><b>LC-TALLI</b><span>Laajasalon Ratsut</span></div></div>
+  <span class="kicker">Peliesittely vanhemmille</span>
+</header>
+<main>
+<section class="hero" aria-labelledby="headline">
+  <div class="copy">
+    <span class="kicker">Heppamaailma · oma seikkailu</span>
+    <h1 id="headline">Seikkailu alkaa omasta tallista.</h1>
+    <p class="lead">Oma hevonen, tutut Helsingin maisemat ja retkiä kavereiden kanssa. Hoida eläimiä, tee läksyjä ja ansaitse pelirahaa.</p>
+    <div class="tags"><span>Ilmainen · myös yksinpeli</span><span>Puhelin · tabletti · tietokone</span></div>
+  </div>
+  <figure class="image"><img src="../pk/kuvat/ranta.jpg" alt="Kolme ratsastajaa yhdessä rantaniityllä auringonlaskussa" width="960" height="978" fetchpriority="high"><figcaption>Kuva pelin trailerista</figcaption></figure>
+</section>
+<section class="features" aria-label="Mitä pelissä tehdään">
+  <article class="feature"><img src="../pk/kuvat/talli.jpg" width="960" height="889" alt=""><div class="text"><h2>Oma hevonen</h2><p>Hoida, ruoki ja varusta. Harjoittele huolenpitoa.</p></div></article>
+  <article class="feature"><img src="../pk/kuvat/metsa.jpg" width="960" height="889" alt=""><div class="text"><h2>Tutki Helsinkiä</h2><p>Ratsasta oikean kartan maisemissa.</p></div></article>
+  <article class="feature"><img src="../pk/kuvat/laksyt.jpg" width="960" height="889" alt=""><div class="text"><h2>Opi ja oivalla</h2><p>3. luokan läksyjä ja pelirahan käyttöä.</p></div></article>
+  <article class="feature"><img src="../pk/kuvat/maasto.jpg" width="960" height="764" alt=""><div class="text"><h2>Yhdessä hauskaa</h2><p>Kaveriretkiä, kisoja ja lemmikkejä.</p></div></article>
+</section>
+<section class="parents" aria-labelledby="parent-title">
+  <div><h2 id="parent-title">Vanhemmalle tärkeää</h2><p>Ei pelin sisäisiä ostoja oikealla rahalla. Kaveruus vaatii molempien hyväksynnän, viestit ovat valmiita ja pelisijainnin voi piilottaa.</p></div>
+  <a class="action" href="../pk/">Tutustu palvelukuvaukseen <span aria-hidden="true">→</span></a>
+</section>
+</main>
+<footer><span>Kuvat pelin trailerista · Pelin maailmaa kehitetään jatkuvasti.</span><a href="../pk/#tietosuoja">Tietosuoja ja rajaukset</a></footer>
+</div>
+</body>
+</html>

@@ -1,5 +1,6 @@
 // Laajasalon Ratsut — pelin pääsilmukka, hoito, kioskit, kaverit ja käyttöliittymä.
 import { createAccounts } from './account-menu.mjs';
+import { accountEntry, withoutAccountEntry } from './intro-entry.mjs';
 import { inviteLink,readInvite,receiveInvite,referralOnSync,approvedInvite } from './invite-links.mjs';
 import * as THREE from 'three';
 import { loadData, loadElevation, WORLD, project, unproject, BBOX } from './geo.js';
@@ -124,6 +125,11 @@ if (!S.id) Object.assign(S, newIdentity());
 if (!isAlias(S.alias)) S.alias = randomAlias(); // vanhat numeroidut aliakset uusitaan
 if (S.aliasSet === undefined) S.aliasSet = !!S.started; // jo pelanneet pitävät aliaksensa, uudet valitsevat sen
 const firstInvite=readInvite(location.hash);
+let parentAccountEntry=accountEntry(location.search, !!firstInvite);
+function consumeAccountEntry(){
+  parentAccountEntry=false;
+  if(params.has('tili')) history.replaceState(history.state,'',withoutAccountEntry(location.href));
+}
 if(firstInvite){receiveInvite(S,firstInvite);history.replaceState(history.state,'',location.pathname+location.search);}
 save();
 S.sound = soundSettings(S.sound);
@@ -2790,6 +2796,7 @@ function openSettings() {
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
       { label: '📖 Palvelukuvaus', note: 'Tarina, pelin sisältö, tietosuoja ja tekniikka · avautuu uuteen välilehteen', run: () => { save(); window.open('./pk/', '_blank', 'noopener'); } },
+      { label: '📄 Esite vanhemmille', note: 'Peli yhdellä silmäyksellä', run: () => { save(); window.open('./info/', '_blank', 'noopener'); } },
       ...(S.home ? [
         { label: '🏠 Siirrä koti tähän', note: 'Siirtää kodin ja kotitallin nykyisen sijaintisi lähelle', run: () => setHomeHere() },
         { label: '📍 Vaihda kotiosoite', run: () => addressMenu(openSettings) },
@@ -2884,8 +2891,8 @@ function aliasMenu() {
 function startMenu(ed = horseEditor(true)) {
   if (!S.aliasSet && !ed.ap) { ed.ap = aliasPicker(S.alias); ed.node.appendChild(ed.ap.node); }
   openMenu(() => ({
-    title: 'LC - Talli', sub: 'Laajasalon Ratsut · valitse hevosesi rotu ja merkit'+(S.pendingJoin?' · Kaverikutsu '+S.pendingJoin.code+' (suojaa uusi pelitilisi saadaksesi mahdollisen 500 € palkinnon).':''), node: ed.node, closable: false,
-    items: [...accountItems(), ...(S.pendingJoin?[{label:'Aloita ilman kaverikutsua',run:()=>{delete S.pendingJoin;save();startMenu(ed);}}]:[]), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: S.pendingJoin?'Aloita ja lähetä kaveripyyntö':'Aloita ratsastus', run: async () => { if(S.pendingJoin){S.pendingJoin.approved=true;S.share=false;save();} if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); } }],
+    title: 'LC - Talli', sub: (parentAccountEntry && liveServer ? 'Luo oma pelitili · valitse ensin hevonen, ratsastaja ja alias. Tämän jälkeen avataan Oma pelitili.':'Laajasalon Ratsut · valitse hevosesi rotu ja merkit')+(S.pendingJoin?' · Kaverikutsu '+S.pendingJoin.code+' (suojaa uusi pelitilisi saadaksesi mahdollisen 500 € palkinnon).':''), node: ed.node, closable: false,
+    items: [...accountItems(), ...(S.pendingJoin?[{label:'Aloita ilman kaverikutsua',run:()=>{delete S.pendingJoin;save();startMenu(ed);}}]:[]), { label: '👤 Valitse ratsastaja', run: () => riderMenu(ed) }, { label: S.pendingJoin?'Aloita ja lähetä kaveripyyntö':'Aloita ratsastus', run: async () => { if(S.pendingJoin){S.pendingJoin.approved=true;S.share=false;save();} if (ed.ap && !(await claimAlias(ed.ap.get()))) return; S.name = (ed.node.querySelector('#hn').value.trim() || 'Salama').slice(0, 14); S.coat = ed.st.coat; S.look = ed.look; S.started = true; save(); closeMenu(); beginGame(); void gameAudio.unlock(); if(parentAccountEntry){consumeAccountEntry();if(liveServer)accounts.open();} } }],
   }));
 }
 
@@ -3686,9 +3693,11 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     $('#loading').style.display = 'none';
     requestAnimationFrame(loop);
     if (S.started) beginGame(); else startMenu();
-    accounts.initial();
-    if(S.started&&S.pendingJoin&&!S.pendingJoin.approved)inviteJoinMenu();
-    addEventListener('hashchange',()=>{const code=readInvite(location.hash);if(!code)return;receiveInvite(S,code);history.replaceState(history.state,'',location.pathname+location.search);save();if(S.started)inviteJoinMenu();else startMenu();});
+    const accountTicketOpened=accounts.initial();
+    if(accountTicketOpened || firstInvite || (S.pendingJoin&&!S.pendingJoin.approved)) consumeAccountEntry();
+    else if(S.started&&parentAccountEntry){consumeAccountEntry();if(liveServer)accounts.open();}
+    if(!accountTicketOpened&&S.started&&S.pendingJoin&&!S.pendingJoin.approved)inviteJoinMenu();
+    addEventListener('hashchange',()=>{const code=readInvite(location.hash);if(!code)return;consumeAccountEntry();receiveInvite(S,code);history.replaceState(history.state,'',location.pathname+location.search);save();if(S.started)inviteJoinMenu();else startMenu();});
     window.__game = { activeAreas, teleport, animals, get zooVisit() { return zooVisit; }, get saariTraffic() { return saariTraffic; }, get dogWalkers() { return dogWalkers; }, get parkedCars() { return parkedCars; }, get trams() { return trams; }, get flora() { return flora; }, get homestead() { return homestead; }, get kitchen() { return kitchen; }, setHomeAt, interact, toOwnStall, startRace, get grass() { return grass; }, get foot() { return foot; }, get horse() { return horse; }, toggleMount, get leadRope() { return leadRope; }, get courses() { return courses; }, get lc() { return lc; }, player, S, world, pois, shoes, questSpots, remote, net, netTick, get friends() { return friends; }, scene, camera, renderer, keys };
   } catch (e) {
     console.error(e);
