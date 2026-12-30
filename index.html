@@ -168,6 +168,7 @@
     --button-edge: clamp(12px, 5.13vw, 20px);
     --button-step: calc(var(--button-size) + 14px);
     --button-row: calc(var(--button-size) + 22px);
+    --jump-size: calc(var(--button-size) * 1.45);
   }
   #touch[data-steering-side="right"] {
     direction: rtl;
@@ -182,7 +183,7 @@
   }
   #stick { position: absolute; inset-inline-start: calc(var(--steer-safe) + var(--steer-edge)); bottom: calc(var(--bottom-safe) + 36px); width: var(--steer-size); height: var(--steer-size); border-radius: 50%; background: #ffffff18; border: 2px solid #fff4; pointer-events: auto; touch-action: none; }
   #stick i { position: absolute; left: 50%; top: 50%; width: 41%; height: 41%; margin: -20.5%; border-radius: 50%; background: #ffffff66; }
-  #touch #tGallop, #touch #tJump { --rise: var(--button-row); }
+  #touch #tGallop, #touch #tMount { --rise: var(--button-row); }
   /* Vauhti: neljä selkeästi erottuvaa sävyä ja näkyvä nimi. */
   #touch #tGallop { background: #245f92; border-color: #b7d8f6; }
   #touch #tGallop[data-speed="walk"] { background: #1a5d53; border-color: #a4e1ca; }
@@ -191,16 +192,18 @@
   #touch #tGallop[data-speed="gallop"] { background: #9b304b; border-color: #ffb6c4; }
   #touch #tGallop .ic { width: calc(var(--button-size) - 22px); height: calc(var(--button-size) - 22px); transform: translateY(-5px); }
   #touch #tGallop .speed-name { position: absolute; bottom: 3px; inset-inline: 0; text-align: center; direction: ltr; font: 800 10px/1 system-ui; white-space: nowrap; color: #fff; pointer-events: none; }
-  #touch #tJump, #touch #tAct { --shift: var(--button-step); }
-  #touch #tMount { --rise: calc(2 * var(--button-row)); }
+  #touch #tMount, #touch #tAct { --shift: var(--button-step); }
+  /* Hyppy: iso painike omalla ylimmällä rivillään, kahden palstan keskellä. */
+  #touch #tJump { width: var(--jump-size); height: var(--jump-size); --rise: calc(2 * var(--button-row)); --shift: calc((var(--button-step) + var(--button-size) - var(--jump-size)) / 2); background: #17445cd9; border: 3px solid #a9dcf2; }
   #touch .ic { width: calc(var(--button-size) - 10px); height: calc(var(--button-size) - 10px); }
+  #touch #tJump .ic { width: calc(var(--jump-size) - 16px); height: calc(var(--jump-size) - 16px); }
   .ic { display: block; flex: none; width: 52px; height: 52px; background: url(assets/ikonit.webp) calc(var(--i) * 10%) 0 / 1100% 100% no-repeat; pointer-events: none; }
   #mountMenu { position: fixed; left: 50%; bottom: 290px; transform: translateX(-50%); z-index: 8; display: flex; gap: 10px; padding: 10px; }
   #mountMenu[hidden] { display: none; }
   #mountMenu button { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 112px; padding: 6px 12px; border-radius: 12px; border: 1px solid #fff5; background: #192b3a; color: var(--txt); font: 700 16px system-ui; cursor: pointer; white-space: nowrap; }
   @media (max-height: 480px) { #mountMenu { bottom: 30px; } }
   @media (pointer: coarse) { #mountMenu kbd { display: none; } }
-  @media (max-height: 480px) and (min-width: 520px) { #touch #tMount { --rise: var(--button-row); --shift: calc(2 * var(--button-step)); } }
+  @media (max-height: 480px) and (min-width: 520px) { #touch #tJump { --rise: calc(var(--button-row) + var(--button-size) - var(--jump-size)); --shift: calc(2 * var(--button-step)); } }
   @media (max-height: 480px) and (max-width: 519px) {
     #touch { --steer-size: 100px; --button-size: 48px; --button-row: 60px; }
   }
@@ -212,6 +215,13 @@
     #modal { --menu-clear: calc(env(safe-area-inset-bottom, 0px) + 44px + clamp(52px, 17vw, 62px) + 14px); padding-bottom: var(--menu-clear); }
     #card { max-height: calc(100vh - 12px - var(--menu-clear)); max-height: calc(100dvh - 12px - var(--menu-clear)); }
   }
+  /* Pystyruutu: toimintovihje ohjaussauvan yläpuolelle ja nousuvalikko hyppypainikkeen yläpuolelle, ettei kumpikaan peitä painikkeita. */
+  @media (pointer: coarse) and (min-height: 481px) and (max-width: 519px) {
+    #prompt { bottom: calc(env(safe-area-inset-bottom, 0px) + 36px + clamp(100px, 36vw, 130px) + 12px); left: 12px; right: auto; transform: none; width: max-content; max-width: calc(100vw - 50px - 2 * clamp(52px, 17vw, 62px) - clamp(12px, 5.13vw, 20px)); padding: 10px 14px; font-size: 15px; }
+    body:has(#touch[data-steering-side="right"]) #prompt { left: auto; right: 12px; }
+    #mountMenu { bottom: calc(env(safe-area-inset-bottom, 0px) + 44px + 2 * (clamp(52px, 17vw, 62px) + 22px) + 1.45 * clamp(52px, 17vw, 62px) + 9px); }
+  }
+  @media (pointer: coarse) and (max-height: 480px) and (min-width: 520px) { #prompt { bottom: 14px; max-width: calc(100vw - 400px); } #mountMenu { bottom: 68px; } #mountMenu button { min-width: 100px; padding: 6px 7px; gap: 5px; font-size: 15px; } }
   /* Vaakaruutu: asetukset kartan viereen, ei vauhtinapin päälle. Pystyruutu: tehtävävihje tilataulun alle. */
   @media (pointer: coarse) and (max-height: 480px) { #gameSettings { top: 12px; right: calc(154px + env(safe-area-inset-right)); } }
   @media (pointer: coarse) and (max-width: 560px) { #questHud { top: 248px; left: 12px; transform: none; max-width: calc(100vw - 90px); } }
