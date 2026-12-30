@@ -194,5 +194,5 @@ export function createAccounts({s,saveKey,persist,openMenu,back,toast}) {
     if (!syncEnabled())return show();
     return work(async()=>{try{mail=(await request('options')).mail;}catch{} show();})();
   }
-  return {open,initial:()=>{if(link&&liveServer)ticketPage();},leaving:()=>leaving,upload};
+  return {open,initial:()=>{if(link&&liveServer){ticketPage();return true;}return false;},leaving:()=>leaving,upload};
 }

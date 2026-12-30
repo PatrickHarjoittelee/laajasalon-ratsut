@@ -86,7 +86,7 @@ Ohjaus on vaimennettu (`js/steering.mjs`): kääntyminen kiihtyy ja hidastuu peh
 
 ## Palvelukuvaus
 
-Tarina, palvelun sisältö, tietosuoja, tekninen selostus ja arkkitehtuuri ovat sivulla `pk/` (julkaistuna `https://<käyttäjä>.github.io/<repo>/pk`). Sivu avautuu myös pelistä: Asetukset > Palvelukuvaus. Päivitä `pk/index.html`, kun yhteispeli, tietosuoja tai arkkitehtuuri muuttuu. Fontti Barlow (SIL OFL) on kansiossa `pk/fontit/`.
+Vanhemmille jaettava yhden näkymän esite on `info/` (myös tulostettava); se käyttää trailerin olemassa olevia kuvia ja linkittää palvelukuvaukseen. Palvelukuvauksen Avaa peli avaa normaalisti pelin, Luo oma pelitili käyttää `?tili=1`-käyttöliittymäohjausta (ei tunnistetta tai automaattista tilinluontia). Uusi pelaaja luo ensin hahmon, sitten avautuu Oma pelitili; aiemmin aloittanut pääsee suoraan tilivalikkoon. Kaverikutsut ja tililinkit ovat etusijalla. Tarina, palvelun sisältö, tietosuoja, tekninen selostus ja arkkitehtuuri ovat sivulla `pk/` (julkaistuna `https://<käyttäjä>.github.io/<repo>/pk`). Sivu avautuu myös pelistä: Asetukset > Palvelukuvaus. Päivitä `pk/index.html`, kun yhteispeli, tietosuoja tai arkkitehtuuri muuttuu. Fontti Barlow (SIL OFL) on kansiossa `pk/fontit/`.
 
 ## Tehtävät ja kolikot
 

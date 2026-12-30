@@ -1,0 +1,30 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+import { accountEntry,withoutAccountEntry } from '../js/intro-entry.mjs';
+const root=new URL('../',import.meta.url);
+const read=p=>readFileSync(new URL(p,root),'utf8');
+test('parent brochure links only to existing local product pages and assets',()=>{
+  const page=read('info/index.html');
+  assert.match(page,/href="\.\.\/pk\/"/);
+  assert.match(page,/href="\.\.\/pk\/#tietosuoja"/);
+  assert.match(page,/@media print/);
+  assert.doesNotMatch(page,/<script\b|<form\b|<video\b/);
+  for(const m of page.matchAll(/(?:src|href)="([^\"]+)"|url\(([^)]+)\)/g))assert.ok(existsSync(new URL(m[1]||m[2],new URL('info/',root))),m[0]);
+  const pk=read('pk/index.html');
+  assert.match(pk,/href="\.\.\/info\/"/);
+  assert.match(pk,/href="\.\.\/\?tili=1">Luo oma pelitili/);
+  assert.match(pk,/href="\.\.\/">Avaa peli/);
+});
+test('account entry is a one-time view intent with invite precedence',()=>{
+  assert.equal(accountEntry('?tili=1'),true);
+  assert.equal(accountEntry('?tili=1',true),false);
+  for(const q of ['', '?tili=0','?tili=secret','?t=1'])assert.equal(accountEntry(q),false);
+  assert.equal(withoutAccountEntry('https://example.test/game/?tili=1&demo=1#kutsu=ABCD2345'),'/game/?demo=1#kutsu=ABCD2345');
+  assert.equal(withoutAccountEntry('https://example.test/game/?tili=1'),'/game/');
+  const main=read('js/main.js');
+  assert.match(main,/if\(parentAccountEntry\)\{consumeAccountEntry\(\);if\(liveServer\)accounts.open\(\);\}/);
+  assert.match(main,/if\(accountTicketOpened \|\| firstInvite \|\| \(S.pendingJoin&&!S.pendingJoin.approved\)\) consumeAccountEntry\(\);/);
+  assert.match(main,/else if\(S.started&&parentAccountEntry\)\{consumeAccountEntry\(\);if\(liveServer\)accounts.open\(\);\}/);
+  assert.match(read('js/account-menu.mjs'),/if\(link&&liveServer\)\{ticketPage\(\);return true;\}/);
+});
