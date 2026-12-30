@@ -10,6 +10,8 @@ import { XC_ROUTES } from './xc-routes.mjs';
 import { FOREST_TRAILS } from './forest-trails.mjs';
 import { planTrail } from './trail-course.mjs';
 import { planCourse, buildJump, routeDistance, JUMPS, JUMP_WIDTH } from './xc-course.mjs';
+import { planShoreRally, SHORE_RALLY } from './shore-rally.mjs';
+import { WATER_Y } from './swimming.mjs';
 import { RACE_PENALTY, XC_COUNTDOWN, XC_GATE_COUNT, raceElapsed, correctedTime, advanceCrossCountry } from './race-rules.mjs';
 
 // re = nimi OSM:ssä. fb = arvioitu paikka (lat, lon), jos nimeä ei löydy. demoFb = paikka demoalueella (x, n metreinä).
@@ -18,6 +20,7 @@ export const COURSE_DEFS = [
   { id: 'urheilupuisto', kind: 'show', name: 'Urheilupuiston esterata', emoji: '🏇', color: '#4a8de8', re: /urheilupuisto/i, prefer: ['sports_centre', 'park', 'pitch', 'stadium'], fb: [60.1665, 25.0480], demoFb: [-170, 130] },
   { id: 'tullisaari', kind: 'xc', name: 'Tullisaaren maastorata', emoji: '🌲', color: '#3f9d5a', re: /tullisaar/i, prefer: ['park', 'nature_reserve', 'garden', 'wood'], fb: [60.1804, 25.0318], demoFb: [120, -260] },
   { id: 'jollas', kind: 'xc', name: 'Jollaksen kartanonpuiston maastorata', emoji: '🌲', color: '#b8893a', re: /jollas|jollaksen/i, prefer: ['park', 'garden', 'nature_reserve', 'wood'], fb: [60.1560, 25.0850], demoFb: [-200, -240] },
+  { id: 'rantaralli', kind: 'xc', shore: true, name: 'Stansvikin rantaralli', emoji: '🌊', color: '#1f8fa8', re: /stansvik/i, prefer: ['park', 'nature_reserve', 'beach'], fb: [60.1640, 25.0290], demoFb: [0, 0] },
 ];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -207,7 +210,8 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     return c;
   }
 
-  const ground = (x, n) => world.heightAt?.(x, n) ?? 0;
+  // Meressä portit ja esteet seisovat pohjassa tai laiturin kannella
+  const ground = (x, n) => world.isSea?.(x, n) ? Math.max(world.groundAt(x, n), world.roadHeightAt(x, n)) : world.heightAt?.(x, n) ?? 0;
   const along = (p, q, f) => ({ x: p.x + (q.x - p.x) * f, n: p.n + (q.n - p.n) * f });
   const between = (p, q) => Math.hypot(q.x - p.x, q.n - p.n);
   const direction = (p, q) => {
@@ -292,18 +296,19 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
 
   // Pitkä maastorata valmiista reitistä. null, jos reitti ei ole tällä kartalla ratsastettava (esim. demoalue).
   function buildLong(def) {
-    if (data.demo || !XC_ROUTES[def.id]) return null;
-    const wide = (p, w) => [-1, 1].every((s) => world.walkable(p.x - s * p.dn * w, p.n + s * p.dx * w, 0.8));
-    const plan = planCourse(XC_ROUTES[def.id], (p) => wide(p, 3));
-    if (plan.route.some((p, i) => i % 3 === 0 && !world.walkable(p.x, p.n, 1.4)) || plan.items.some((p) => !wide(p, 3))) { console.warn(`[rata] ${def.name}: pitkä reitti ei ole vapaa`); return null; }
+    if (data.demo || !(def.shore || XC_ROUTES[def.id])) return null;
+    const open = def.shore ? world.rideable : world.walkable;      // rantaralli kulkee myös matalikolla
+    const wide = (p, w) => [-1, 1].every((s) => open(p.x - s * p.dn * w, p.n + s * p.dx * w, 0.8));
+    const plan = def.shore ? planShoreRally() : planCourse(XC_ROUTES[def.id], (p) => wide(p, 3));
+    if (plan.route.some((p, i) => i % 3 === 0 && !open(p.x, p.n, 1.4)) || plan.items.some((p) => !wide(p, 3))) { console.warn(`[rata] ${def.name}: pitkä reitti ei ole vapaa`); return null; }
     const c = newCourse(def, { cx: plan.route[plan.route.length >> 1].x, cn: plan.route[plan.route.length >> 1].n, found: true });
     const col = collector();
     Object.assign(c, { long: true, route: plan.route, length: plan.length, start: plan.start });
     const halfWidth = (p) => [4.1, 3.4].find((w) => wide(p, w)) ?? 3;
-    c.finish = { ...plan.finish, halfWidth: halfWidth(plan.finish) };
+    c.finish = { ...plan.finish, halfWidth: def.shore ? SHORE_RALLY.finishHalf : halfWidth(plan.finish) };
     c.items = plan.items.map((p, k) => {
       if (p.type === 'gate') return addGate(c, col, { ...p, halfWidth: halfWidth(p) }, p.idx);
-      const ang = Math.atan2(p.dx, -p.dn), g = ground(p.x, p.n), w = JUMP_WIDTH / 2, ax = Math.cos(ang), an = Math.sin(ang);
+      const ang = Math.atan2(p.dx, -p.dn), g = ground(p.x, p.n), w = (JUMPS[p.kind].width ?? JUMP_WIDTH) / 2, ax = Math.cos(ang), an = Math.sin(ang);
       const tilt = Math.max(-0.2, Math.min(0.2, Math.atan2(ground(p.x + ax * w, p.n + an * w) - ground(p.x - ax * w, p.n - an * w), 2 * w)));   // rinteessä este myötäilee maata
       buildJump(p.kind, (geom, color, x, y, z) => { geom.translate(x, y, z).rotateZ(tilt); col.put(geom, color, p.x, g, p.n, ang); }, k);
       const label = makeLabel(String(p.idx), { accent: '#ffc337' });
@@ -328,7 +333,7 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
 
   function buildXc(def, place) {
     const long = buildLong(def);
-    if (long) return long;
+    if (long || def.shore) return long;
     const track = makeXcTrack(place);
     if (!track) return null;
     const c = newCourse(def, place);
@@ -391,7 +396,8 @@ export function createCourses(scene, world, data, { makeLabel, toast, onFinish, 
     finish.position.set(end.x, ground(end.x, end.n), -end.n);
     finish.rotation.y = angle;
     c.group.add(finish);
-    const surface = (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity);
+    // Vedessä ohjeviiva kelluu pinnalla
+    const surface = (x, n) => Math.max(ground(x, n), world.roadHeightAt?.(x, n) ?? -Infinity, world.isSea?.(x, n) ? WATER_Y : -Infinity);
     c.group.add(finishStrip(end, c.finish ? end.halfWidth : end.w / 2, angle, surface));
     c.line = makeRaceLine(c.long ? c.route.slice(0, c.length + 2) : c.route, surface);
     c.line.visible = false;                              // ohjeviiva vasta, kun kisa on käynnissä

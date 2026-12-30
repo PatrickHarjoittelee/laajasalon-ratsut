@@ -6,13 +6,15 @@ export const WADE_WIDTH = 7.5;         // m rantaviivasta, tällä matkalla vesi
 export const WADE_DEPTH = 0.5;       // syvyys matalikon ulkoreunalla (m)
 export const SWIM_DEPTH = 0.56;      // tätä syvemmällä hevonen ui
 const DEEPEST = 1.6;
+// Hiekkasärkkä venevajan laiturin molemmin puolin: hevonen pääsee laukassa laiturille. r = tasainen osa, edge = reunan luiska.
+export const SHOALS = Object.freeze([{ x: -1061, n: -668, r: 13, edge: 14, depth: 0.34 }]);
 
 // Syvyys (m), kun rantaviivaan on d metriä
 export const depthFromShore = (d) => d <= 0 ? 0 : d <= WADE_WIDTH ? WADE_DEPTH * d / WADE_WIDTH : Math.min(DEEPEST, WADE_DEPTH + (d - WADE_WIDTH) * 0.36);
 
 // pixels: vesimaski (R = vesi, G = etäisyys maasta, 255 = 30 m). Maaruudun keskellä pohja on maaston korkeudella,
 // joten ranta laskeutuu veteen ilman pykälää. Sama pinta piirretään ja kannattelee kavioita.
-export function makeShallows({ width, height, pixels, minX, maxN, step, groundAt, waterY = WATER_Y }) {
+export function makeShallows({ width, height, pixels, minX, maxN, step, groundAt, waterY = WATER_Y, shoals = [] }) {
   const px = (i) => minX + (i + 0.5) * step, pn = (j) => maxN - (j + 0.5) * step;
   const wet = (i, j) => i < 0 || j < 0 || i >= width || j >= height || pixels[2 * (j * width + i)] > 127;
   const rough = (i, j) => i < 0 || j < 0 || i >= width || j >= height ? 30 : pixels[2 * (j * width + i) + 1] * 30 / 255 - step / 2;
@@ -31,7 +33,15 @@ export function makeShallows({ width, height, pixels, minX, maxN, step, groundAt
   };
   // Matala ranta jatkuu loivana vesirajan yli, jyrkkä penger laskee veteen omasta korkeudestaan
   const shoreLevel = (i, j) => { const y = groundAt(px(i), pn(j)); return y > waterY + 0.6 ? y : Math.min(y, waterY - 0.067 * Math.min(-0.3, toShore(i, j))); };
-  const bed = (i, j) => wet(i, j) ? waterY - (toShore(i, j) > 0 ? depthFromShore(toShore(i, j)) : 0.067 * toShore(i, j)) : shoreLevel(i, j);
+  // Hiekkasärkät: syvyys jää särkällä annettuun lukemaan ja kasvaa sen reunalla takaisin rannan mukaiseksi
+  const shoaled = (depth, x, n) => {
+    for (const s of shoals) {
+      const k = 1 - Math.max(0, Math.min(1, (Math.hypot(x - s.x, n - s.n) - s.r) / s.edge));
+      if (k > 0 && depth > s.depth) depth += (s.depth - depth) * k * k * (3 - 2 * k);
+    }
+    return depth;
+  };
+  const bed = (i, j) => wet(i, j) ? waterY - (toShore(i, j) > 0 ? shoaled(depthFromShore(toShore(i, j)), px(i), pn(j)) : 0.067 * toShore(i, j)) : shoreLevel(i, j);
   const cell = (x, n) => {
     const fx = (x - minX) / step - 0.5, fy = (maxN - n) / step - 0.5, i = Math.floor(fx), j = Math.floor(fy);
     return [i, j, fx - i, fy - j];
@@ -66,7 +76,7 @@ export function makeShallows({ width, height, pixels, minX, maxN, step, groundAt
     for (let j = 0; j < height - 1; j++) for (let i = 0; i < width - 1; i++) {
       const k = j * width + i;
       if (!(pixels[2 * k] || pixels[2 * k + 2] || pixels[2 * (k + width)] || pixels[2 * (k + width) + 2])) continue;
-      if (Math.min(toShore(i, j), toShore(i + 1, j), toShore(i, j + 1), toShore(i + 1, j + 1)) > WADE_WIDTH + 5) continue;
+      if (Math.min(toShore(i, j), toShore(i + 1, j), toShore(i, j + 1), toShore(i + 1, j + 1)) > WADE_WIDTH + 5 && !shoals.some((s) => Math.hypot(px(i) - s.x, pn(j) - s.n) < s.r + s.edge)) continue;
       const a = vertex(i, j), b = vertex(i + 1, j), d = vertex(i, j + 1), e = vertex(i + 1, j + 1);
       idx.push(a, d, b, b, d, e);
     }

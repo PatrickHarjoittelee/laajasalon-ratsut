@@ -1,5 +1,6 @@
 // Fictional scenery, not positions of actual vessels. Dock slots use mapped
 // pier edges; all hull footprints and cruising routes stay in free sea.
+import { SHOALS } from './shallows.mjs';
 import * as THREE from 'three';
 import { pip, WORLD } from './geo.js';
 import { WATER_Y } from './swimming.mjs';
@@ -162,7 +163,7 @@ function parts(b,underway){
  return arr;
 }
 export function buildBoatScenery(scene,outlines,data,world,hoofGround){
- const free=(x,n)=>within(x,n)&&world.inSea(x,n)&&!Number.isFinite(hoofGround.heightAt(x,n));
+ const free=(x,n)=>within(x,n)&&!SHOALS.some(s=>Math.hypot(x-s.x,n-s.n)<s.r)&&world.inSea(x,n)&&!Number.isFinite(hoofGround.heightAt(x,n));
  const boats=createMoorings(outlines,data,free);
  const routes=(data.piers.length||data.marinas.length)?createSeaRoutes(free,boats):[];
  if(!boats.length&&!routes.length)return {boats,routes,update:()=>{}};

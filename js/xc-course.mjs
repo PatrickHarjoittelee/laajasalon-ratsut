@@ -10,6 +10,8 @@ export const JUMPS = Object.freeze({                     // h = korkeus, joka he
   hedge: { name: 'Pensasaita', h: 0.9 },
   pile: { name: 'Tukkipino', h: 1 },
   car: { name: 'Parkkeerattu auto', h: 1.25 },
+  boat: { name: 'Soutuvene', h: 0.8 },
+  pier: { name: 'Laituri', h: 0.8, width: 10 },            // oikea laituri: vain liput lisätään
 });
 // J = este, G = portti. Vaikein (auto) tulee vasta, kun rytmi on löytynyt.
 const PROGRAM = ['log', 'flowers', 'G', 'log', 'hedge', 'car', 'G', 'flowers', 'pile', 'log', 'G', 'hedge', 'car', 'flowers', 'G', 'pile', 'log', 'hedge', 'G', 'flowers', 'car', 'log', 'G', 'pile'];
@@ -51,7 +53,7 @@ export function routeDistance(route, p) {
 const FLOWERS = ['#f25f7a', '#ffd45c', '#fffaf1', '#b06be0', '#ff914d'];
 // put(geometria, väri, x, y, z): x radan poikki, z radan suuntaan, y maasta. Kaikki osat menevät radan yhteen malliin.
 export function buildJump(kind, put, seed = 0) {
-  const half = JUMP_WIDTH / 2, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
+  const half = (JUMPS[kind].width ?? JUMP_WIDTH) / 2, box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
   const log = (r, y, z, length, color) => {
     put(new THREE.CylinderGeometry(r * 0.94, r, length, 10).rotateZ(Math.PI / 2), color, 0, y, z);
     for (const s of [-1, 1]) { put(new THREE.CylinderGeometry(r * 0.86, r * 0.86, 0.03, 10).rotateZ(Math.PI / 2), '#d9b784', s * (length / 2 + 0.01), y, z); put(new THREE.CylinderGeometry(r * 0.4, r * 0.4, 0.04, 8).rotateZ(Math.PI / 2), '#b98f5a', s * (length / 2 + 0.012), y, z); }
@@ -82,6 +84,12 @@ export function buildJump(kind, put, seed = 0) {
     const [paint, trim] = parkingGeometries('sedan');
     put(paint.rotateY(Math.PI / 2), ['#c43d3f', '#2f6fae', '#e0a52e'][seed % 3], 0, 0, 0); put(trim.rotateY(Math.PI / 2), null, 0, 0, 0);
     for (const s of [-1, 1]) { put(new THREE.CylinderGeometry(0.42, 0.34, 0.5, 10), '#a5673f', s * 2.75, 0.25, 0); bush(s * 2.75, 0.66, 0, 0.42, '#5a9445'); }
+  }
+  else if (kind === 'boat') {                               // kumollaan oleva soutuvene: köli radan poikki
+    const hull = new THREE.SphereGeometry(1, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(half - 0.35, 0.66, 0.74);
+    put(hull, ['#2f6f8f', '#b8483d'][seed % 2], 0, 0.08, 0);
+    put(box(JUMP_WIDTH - 1.5, 0.09, 0.1), '#efe6d2', 0, 0.74, 0);
+    for (const s of [-1, 1]) { put(new THREE.TorusGeometry(1, 0.035, 5, 24).rotateX(Math.PI / 2).scale(half - 0.33, 1, 0.76), '#efe6d2', 0, s < 0 ? 0.1 : 0.2, 0); put(box(0.5, 0.24, 1), '#80603f', s * 1.5, 0.12, 0); }
   }
   // Punainen lippu oikealla, valkoinen vasemmalla kulkusuunnassa
   for (const s of [-1, 1]) {

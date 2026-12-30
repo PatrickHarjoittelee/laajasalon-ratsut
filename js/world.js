@@ -11,7 +11,8 @@ import { saariMallPlan, mallPlan, buildMall } from './saari-mall.js';
 import { MALL_SITES } from './mall-sites.mjs';
 import { westParkFences } from './west-service-data.mjs';
 import { WATER_Y } from './swimming.mjs';
-import { makeShallows, SWIM_DEPTH } from './shallows.mjs';
+import { makeShallows, SHOALS, SWIM_DEPTH } from './shallows.mjs';
+import { pisaraStyle } from './pisara.js';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { WORLD, OLD_WORLD, pip, area } from './geo.js';
@@ -22,7 +23,7 @@ import { GRID, SURFACES, decodeLegacyGrid, surfaceAt, splitBySurface, matchHouse
 import { facadeLayer, facadeMaterial } from './facades.js';
 import { westStyle, westWallCells } from './west-landmarks.mjs';
 import { makeHoofGround } from './hoof-ground.mjs';
-import { makeWater } from './water.js';
+import { makeWater, waterPlane } from './water.js';
 import { detailSaariRoad, makeSaariAggregate, saariCurbs } from './saari-street-pilot.js';
 
 const CELL = 4;
@@ -360,7 +361,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   // Kosteikot ja muut viheralueet voivat jatkua rantaviivan ulkopuolelle. Kaikki maaksi piirretty myös kantaa.
   const onLand = (x, n) => inLandArea(x, n) || !isWaterPx(x, n);
   const water = makeWater({ width: tw, height: th, isWater: maskPixel, minX: W.minX, maxN: W.maxN, metersPerPixel: TS, lite });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(40000, 40000), water.material);
+  const sea = new THREE.Mesh(waterPlane(), water.material);
   sea.name = 'Väreilevä vesi';
   sea.renderOrder = -1;                  // läpikuultavista ensimmäisenä: nimilaput, lasit ja roiskeet piirtyvät veden päälle
   sea.rotation.x = -Math.PI / 2;
@@ -654,7 +655,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       const profile = foundationProfile(pts, heightAt, {minX:W.minX,minN:W.minN,step:T}, drawnHeightAt);
       // Towers have fixed surveyed top elevations, while standard buildings
       // retain their storeys above the split-level foundation.
-      const style = westStyle(b, houseStyle(b, known.get(b), ar), profile.high + .05);
+      const style = pisaraStyle(b, westStyle(b, houseStyle(b, known.get(b), ar), profile.high + .05));
       const wallC = new THREE.Color((style.west ? style.color : b.wc || style.color)).multiplyScalar(0.94 + 0.12 * hashId(b.id));
       // katto ensin: kattomuoto voi muuttaa seinän korkeutta (OSM:n height = kokonaiskorkeus)
       const roofColor = style.west ? style.roofColor : b.rc || style.roofColor, home = style.type === 'omakoti' || style.type === 'rivi';
@@ -818,7 +819,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
   }
 
   // ---- Matalikko: pohja näkyy ja kantaa rantaviivasta uintisyvyyteen ----
-  const shallows = makeShallows({ width: tw, height: th, pixels: water.pixels, minX: W.minX, maxN: W.maxN, step: TS, groundAt: drawnHeightAt });
+  const shallows = makeShallows({ width: tw, height: th, pixels: water.pixels, minX: W.minX, maxN: W.maxN, step: TS, groundAt: drawnHeightAt, shoals: SHOALS });
   const seabed = shallows.build(detail);
   scene.add(seabed);
   const namedBridges = buildNamedBridges(scene, {heightAt}, hoofGround, !data.demo);

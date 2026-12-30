@@ -42,7 +42,7 @@ const round5 = (s) => Math.round(s / 5) * 5;
 export function raceTarget(quest, course, t, reach = 1) {
   if (!quest) return undefined;
   const [, , canter, top] = gaitSpeeds(t);
-  return round5(course.trail ? course.length / Math.min(canter, course.targetPace) * 1.25 + 8 : course.long ? course.length / (top * reach) * 1.15 + 5 : quest.target * Math.max(1, 12.5 / canter));
+  return round5(course.trail ? course.length / Math.min(canter, course.targetPace) * 1.25 + 8 : course.long ? course.length / (top * reach) * (course.shore ? 1.22 : 1.15) + (course.shore ? 8 : 5) : quest.target * Math.max(1, 12.5 / canter));
 }
 
 const scale = (n) => '●'.repeat(n) + '○'.repeat(5 - n);
