@@ -81,7 +81,7 @@ let S = {
   started: false, name: 'Salama', coat: COATS[0], look: DEFAULT_LOOK, coins: 12,
   stats: { food: 80, water: 80, clean: 70, energy: 100, mood: 70 },
   home: null, bonds: {}, shoes: [], dist: 0, alwaysDay: false,
-  found: [], best: {}, shadows: null, detail: null, autoDetail: null, steeringSide: 'left', share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
+  found: [], best: {}, shadows: null, detail: null, autoDetail: null, steeringSide: 'left', autoGallop: false, share: true, meet: {}, invite: null, msg: null, alias: null, id: null, secret: null,
 };
 try { Object.assign(S, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch { /* uusi peli */ }
 retireRecovery(S); // Vanhassa tallennuksessa ollut kolari ei enää lukitse hevosta.
@@ -345,6 +345,12 @@ function cycleGait() {
   if (foot) foot.fast = next.fast;
   toast('Vauhti: ' + refreshSpeedButton().label);
 }
+// Autolaukka: kisassa hevonen laukkaa itse. Oletuksena pois; valinta asetuksissa ja radan valikossa.
+function toggleAuto(tell = true) {
+  S.autoGallop = !S.autoGallop; save();
+  if (tell) toast(S.autoGallop ? 'Autolaukka päällä: hevonen laukkaa kisassa itse' : 'Autolaukka pois: ratsasta itse');
+}
+const autoItem = () => ({ label: `🐎 Autolaukka kisoissa: ${S.autoGallop ? 'päällä' : 'pois'}`, note: S.autoGallop ? 'Hevonen laukkaa itse, sinä ohjaat ja hyppäät' : 'Ratsastat itse ja säädät vauhdin', run: () => toggleAuto(false) });
 let camDrag = false, camOffYaw = 0, camPitch = 0.38, camDist = 9;
 addEventListener('keydown', (e) => {
   if (document.getElementById('videoGuide')?.open) return;
@@ -360,6 +366,7 @@ addEventListener('keydown', (e) => {
   else if (!$('#mountMenu').hidden && e.code === 'Digit2') toggleLead();
   if (e.code === 'Space') jumpReq = performance.now();
   if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !e.repeat) cycleGait();
+  if (e.code === 'KeyG' && !e.repeat && courses?.racing) toggleAuto();
   if (e.code === 'KeyH') { if (S.home) openSettings(); else setHomeHere(); }
   if (e.code === 'KeyT' || e.code === 'Tab') openMainMenu();
   if (e.code === 'KeyQ') questMenu();
@@ -616,6 +623,7 @@ function startRace(c) {
   camOffYaw = 0;
   jumpReq = -1e9;
   courses.start(c);
+  if (courses.racing && !S.autoGallop) toast(`${isTouch ? 'Työnnä sauvaa eteen' : 'Pidä W pohjassa'} ja seuraa punaista viivaa!`);
 }
 
 function recordPractice(id, total) {
@@ -683,9 +691,9 @@ function courseMenu(c) {
   const node = document.createElement('div');
   node.innerHTML = `<p>${c.kind === 'show'
     ? 'Esterata: hyppää numeroidut esteet järjestyksessä. Jokainen pudotettu rima lisää aikaan 2 sekuntia.'
-    : c.trail ? `Pururatakisa: ${(c.length / 1000).toFixed(2).replace('.', ',')} km. Seuraa punaista viivaa 15 portin kautta maaliin. Ohitettu portti +10 s. Hevonen laukkaa automaattisesti, vauhti on rajattu mutkaiseen maastoon.`
-    : c.shore ? `Rantaralli: ${(c.length / 1000).toFixed(1).replace('.', ',')} km hiekkarantaa, matalikkoa ja niemen polkuja. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Pysy rannan tuntumassa: syvässä vedessä hevonen ui ja vauhti putoaa. Jarruta niemen kärjen käännöksiin vetämällä taakse. Maali on venevajan laiturilla, hyppää sille vedestä. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
-    : c.long ? `Maastokisa: ${(c.length / 1000).toFixed(1).replace('.', ',')} km kiitolaukkaa. Hevonen laukkaa itse, sinä ohjaat ja hyppäät (${isTouch ? 'Hyppy-nappi' : 'välilyönti'}). Seuraa punaista viivaa maaliin. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
+    : c.trail ? `Pururatakisa: ${(c.length / 1000).toFixed(2).replace('.', ',')} km. Seuraa punaista viivaa 15 portin kautta maaliin. Ohitettu portti +10 s. ${S.autoGallop ? 'Autolaukka on päällä: hevonen laukkaa itse, sinä ohjaat' : `Ratsasta itse: ${isTouch ? 'työnnä sauvaa eteen' : 'pidä W pohjassa'} ja säädä vauhtia ${isTouch ? 'vauhtinapilla' : 'Shiftillä'}`}.`
+    : c.shore ? `Rantaralli: ${(c.length / 1000).toFixed(1).replace('.', ',')} km hiekkarantaa, matalikkoa ja niemen polkuja. ${S.autoGallop ? 'Autolaukka on päällä: hevonen laukkaa itse, sinä ohjaat' : `Ratsasta itse: ${isTouch ? 'työnnä sauvaa eteen' : 'pidä W pohjassa'} ja säädä vauhtia ${isTouch ? 'vauhtinapilla' : 'Shiftillä'}`}. Hyppää ${isTouch ? 'Hyppy-napilla' : 'välilyönnillä'}. Pysy rannan tuntumassa: syvässä vedessä hevonen ui ja vauhti putoaa. Jarruta niemen kärjen käännöksiin vetämällä taakse. Maali on venevajan laiturilla, hyppää sille vedestä. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
+    : c.long ? `Maastokisa: ${(c.length / 1000).toFixed(1).replace('.', ',')} km kiitolaukkaa. ${S.autoGallop ? 'Autolaukka on päällä: hevonen laukkaa itse, sinä ohjaat' : `Ratsasta itse: ${isTouch ? 'työnnä sauvaa eteen' : 'pidä W pohjassa'} ja säädä vauhtia ${isTouch ? 'vauhtinapilla' : 'Shiftillä'}`}. Hyppää ${isTouch ? 'Hyppy-napilla' : 'välilyönnillä'}. Seuraa punaista viivaa maaliin. Kolautettu este lisää 3 sekuntia ja ohitettu este tai portti 10 sekuntia.`
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
     <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
@@ -693,6 +701,7 @@ function courseMenu(c) {
   openMenu(() => ({
     title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
     items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
+      ...(c.kind === 'xc' ? [autoItem()] : []),
       ...(courses.active === c ? [{ label: 'Keskeytä nykyinen yritys', run: () => { closeMenu(); courses.cancel('Rata keskeytetty'); } }] : []),
       { label: 'Sulje', run: closeMenu }],
   }));
@@ -2601,6 +2610,7 @@ function openSettings() {
       { label: `🎮 Kosketusohjaus: sauva ${S.steeringSide === 'right' ? 'oikealla' : 'vasemmalla'}`,
         note: 'Vaihda ohjaussauvan ja toimintopainikkeiden puolia',
         run: () => { S.steeringSide = touchLayout.setSide(S.steeringSide === 'right' ? 'left' : 'right'); save(); } },
+      autoItem(),
       { label: `🌳 Kuvan tarkkuus: ${S.detail ? detail().title.toLowerCase() : `automaattinen (${detail().title.toLowerCase()})`}`, note: 'Puut, pensaat, ruoho ja näkyvyys', run: openDetailMenu },
       { label: S.shadows ? '🌗 Varjot: päällä' : '🌗 Varjot: pois', note: 'Pois päältä, jos peli nykii', run: () => { S.shadows = !S.shadows; applyShadows(); save(); } },
       { label: S.alwaysDay ? '🌙 Käytä oikeaa valoa' : '☀️ Aina päivä', run: () => { S.alwaysDay = !S.alwaysDay; updateLighting(); save(); } },
@@ -2952,8 +2962,8 @@ function updatePlayer(dt) {
   let fwd = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0) || (touch.y < -0.2 ? -touch.y : touch.y > 0.2 ? -touch.y * 0.4 : 0);
   let steer = locked ? 0 : (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0) || -stickSteer(touch.x, touch.y);
   if (foot) return updateOnFoot(dt, fwd, steer);
-  const racing = !!courses?.racing, trailRace = racing && courses.active?.trail, gait = racing && !trailRace ? 3 : gaitSel;
-  if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : 1;      // maastokisassa hevonen laukkaa itse, taakse jarruttaa
+  const racing = !!courses?.racing, gait = gaitSel;
+  if (racing && !locked) fwd = courses.waiting ? 0 : fwd < 0 ? fwd : fwd > 0 || S.autoGallop ? 1 : 0;   // vinoon työnnetty sauva ei hidasta kisassa; autolaukassa hevonen laukkaa itse, taakse jarruttaa
   if (racing && courses.waiting) { steer = 0; jumpReq = -1e9; }
   const tired = racing ? 1 : 0.55 + 0.45 * (S.stats.energy / 100);          // kisassa vain rotu ratkaisee vauhdin
   // Vauhti valitaan yhdellä napilla (Shift / Vauhti-nappi): kävely, ravi, laukka, kiitolaukka
@@ -3102,6 +3112,7 @@ function updatePois(dt) {
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
+  if (courses.racing) el.style.display = 'none';      // kisassa vihje ei peitä näkymää
 
   refreshQuestWorld(dt);
   for (const s of shoes) {

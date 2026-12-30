@@ -25,3 +25,8 @@ test('vaakaruudussa hyppy on ulkoreunassa ja kaikki muut painikkeet välin pää
   assert.match(block, /#tGallop, #touch #tMenu \{ --shift: var\(--aside\)/);
   assert.match(block, /#tMount, #touch #tAct \{ --shift: calc\(var\(--aside\) \+ var\(--button-step\)\)/);
 });
+test('autolaukka valitaan asetuksista eikä vie tilaa pelinäkymästä', () => {
+  const js = readFileSync(new URL('../js/main.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(html, /tAuto/);
+  assert.match(js.slice(js.indexOf('function openSettings()'), js.indexOf("$('#gameSettings')")), /autoItem\(\)/);
+});

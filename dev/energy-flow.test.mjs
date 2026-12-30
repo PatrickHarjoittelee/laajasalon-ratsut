@@ -99,7 +99,7 @@ test('both pururata races allow full gallop and adjust gait without reducing the
     const app=harness(state(40));
     // The same mounted frame loop that drives the actual speed indicator.
     app.setRace({id,trail:true,targetPace:8.5});
-    app.setGait(3);
+    app.setGait(3);app.keys.KeyW=true;
     for(let i=0;i<200;i++)app.updatePlayer(.05);
     assert.ok(app.player.v*3.6>49.9,id+' '+app.player.v*3.6);
     app.setGait(2);
@@ -110,4 +110,17 @@ test('both pururata races allow full gallop and adjust gait without reducing the
     assert.ok(app.player.v*3.6>49.9,id+' resumed gallop');
   }
   assert.match(main,/if \(c.kind === 'xc'\) \{ gaitSel = 3;/);
+});
+
+test('autolaukka on oletuksena pois: kisassa hevonen seisoo, kunnes pelaaja ratsastaa; päällä se laukkaa itse',()=>{
+  const S=state(60),app=harness(S);
+  app.setRace({id:'rantaralli',long:true});app.setGait(3);
+  const ride=n=>{for(let i=0;i<n;i++)app.updatePlayer(.05);return app.player.v*3.6;};
+  assert.equal(ride(60),0);
+  app.keys.KeyW=true;assert.ok(ride(200)>49.9);
+  app.setGait(1);const trot=ride(200);assert.ok(trot<25&&trot>5,'vauhtinappi toimii kisassa '+trot);
+  app.keys.KeyW=false;assert.ok(ride(100)<.5,'pysähtyy, kun ohjaus päästetään');
+  S.autoGallop=true;app.setGait(3);assert.ok(ride(200)>49.9,'autolaukka');
+  app.keys.KeyS=true;assert.ok(ride(100)<0,'taakse jarruttaa myös autolaukassa');
+  assert.match(main,/autoGallop: false/);
 });
