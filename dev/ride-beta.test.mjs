@@ -31,16 +31,12 @@ test('jump rises and lands; blocked movement cannot earn distance', () => {
   assert.equal(s.distance,d); assert.equal(s.x,x); assert.equal(s.z,z);
 });
 test('gate and timing helpers',()=>{const s=newRide();assert.equal(gateReached(s,[s.x,s.z]),true);assert.equal(gateReached(s,[s.x+15,s.z]),false);assert.equal(formatTime(65.25),'1:05.2');});
-test('the public landing links to both games and the beta has its own entry', async () => {
+test('the public landing routes all vehicles to the original game, not the legacy prototype', async () => {
   const { readFileSync }=await import('node:fs');
-  const { execFileSync }=await import('node:child_process');
-  const { fileURLToPath }=await import('node:url');
   const info=readFileSync(new URL('../info/index.html',import.meta.url),'utf8');
   const ride=readFileSync(new URL('../ajo/index.html',import.meta.url),'utf8');
-  assert.match(info,/href="\.\.\/">Aloita ratsastus/);
-  assert.match(info,/href="\.\.\/ajo\/">Sähköajotesti/);
-  assert.match(ride,/id="play"/);
-  for (const id of Object.keys(VEHICLES)) assert.match(ride,new RegExp('data-id="'+id+'"'));
-  assert.doesNotMatch(readFileSync(new URL('../ajo/game.js',import.meta.url),'utf8'),/localStorage|sync\.js|account-menu/);
-  execFileSync(process.execPath,['--check',fileURLToPath(new URL('../ajo/game.js',import.meta.url))]);
+  assert.ok(info.includes('href="../">Aloita ratsastus'));
+  assert.ok(info.includes('href="../ajo/">Sähköajotesti'));
+  for (const id of Object.keys(VEHICLES)) assert.ok(ride.includes('href="../?ajoneuvo='+id+'"'));
+  assert.ok(!ride.includes('./game.js'));
 });
