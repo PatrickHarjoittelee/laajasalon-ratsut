@@ -184,6 +184,8 @@ Osoite on muotoa `https://<käyttäjä>.github.io/<repo>/`.
 - **Kalliot:** OSM `natural=bare_rock`, `cliff`, `stone` + satunnaisia lohkareita metsissä.
 - **Talot:** OSM-tunnisteet `roof:shape`, `roof:height`, `building:colour`, `roof:colour`, `building:material`, `min_height`, `building:part` ohjaavat muotoa ja väriä.
 
+- **Urheilukentät:** Stansvikin kaksi tenniskenttää sekä Laajasalon hallit, neljä yksityistä ulkotenniskenttää, neljä kaupungin tenniskenttää, kaksi padelkenttää, jalkapallokentät, noin 250 m juoksurata ja ulkokuntosali mallinnetaan OSM:n, Helsingin palvelukartan ja 2025–2026 ortoilmakuvien perusteella. Ääriviivat ja sijainnit kartasta, merkinnät, aidat, maalit ja liikuntavälineet pelillisiä arvioita. Lähteet: dev/sports-sites-sources.md.
+
 ## Alias (ratsastajan nimi)
 
 Alias = adjektiivi + eläin (ei numeroita), jonka pelaaja valitsee itse ensimmäisellä käynnistyksellä ja jonka voi vaihtaa Kaverit-valikosta. Pelipalvelin varmistaa, ettei kahdella pelaajalla ole samaa aliasta (`aliasTaken`). Vaihtoehtoisen Apps Script -palvelun lähdekoodi on `apps-script/Code.gs`.
