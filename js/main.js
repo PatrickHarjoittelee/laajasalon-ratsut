@@ -49,6 +49,7 @@ import { footSignal, readFootSignal, seatSignal } from './foot-signal.mjs';
 import { outfitSender, outfitReceiver, outfitSignal, readOutfitSignal } from './outfit-signal.mjs';
 import { homeSender, homeReceiver, homeSignal, readHomeSignal } from './home-signal.mjs';
 import { UNLOCKS, XP, DAILY_CAP, normalizeXp, addXp, addMetres, levelProgress, levelOf, titleOf, ownGear, speedReach, energyThrift, turnBoost } from './experience.mjs';
+import { recordRows, recordSender, readRecordSignal, noteFriendRecord, keepFriends, normalizeFriendRecords, newsSignal, readNewsSignal, newsOf, newsText, normalizeFeed, receiveNews, pruneFeed, toMs } from './records.mjs';
 import { gearSignal, readGearSignal } from './gear-signal.mjs';
 import { stickSteer, walkTurn, rideTurn, turnDamper, DAMPING } from './steering.mjs';
 import { guardPress } from './press-guard.mjs';
@@ -103,6 +104,8 @@ S.rider = wardrobe.look;
 S.riderOwned = wardrobe.owned;
 S.quests = normalizeQuests(S.quests);
 S.raceQueue = normalizeQueue(S.raceQueue);
+S.friendRecords = normalizeFriendRecords(S.friendRecords);
+S.raceFeed = normalizeFeed(S.raceFeed);
 S.homework = normalizeHomework(S.homework);
 Object.assign(S,normalizeEquipment(S.tack,S.pets));
 S.xp = normalizeXp(S.xp, S);
@@ -634,52 +637,77 @@ function recordPractice(id, total) {
 }
 const board = createBoard({
   api, identity: () => ({ id: S.id, secret: S.secret }), queue: S.raceQueue,
-  onRecord(course, prize) { S.coins += prize; save(); refreshHud(); toast(`🏆 Listan ykkösaika: ${courses.list.find((c) => c.id === course)?.name || ''}! +${prize} 🪙`); },
+  onRecord(course, prize) { S.coins += prize; if (S.quests.best[course]) S.raceNews = { kind: 'course', course, ms: toMs(S.quests.best[course]), t: Date.now() }; save(); refreshHud(); toast(`🏆 Listan ykkösaika: ${courses.list.find((c) => c.id === course)?.name || ''}! +${prize} 🪙`); },
 });
 // Tulostaulu valikkoon; täyttyy, kun palvelin vastaa
-function boardNode(c, sent = null) {
+function boardNode(c, sent = null, tip = true) {
   const el = document.createElement('div');
   const draw = (state) => {
     el.replaceChildren();
     const head = document.createElement('p'), b = document.createElement('b'); b.textContent = '🏆 Tulostaulu'; head.append(b); el.append(head);
-    const rows = board.boards[c.id];
-    if (syncEnabled() && !board.outdated && rows?.length) {
+    const shared = BOARD_COURSES.includes(c.id) && syncEnabled() && !board.outdated ? board.boards[c.id] : null;
+    const rows = recordRows({ course: c.id, alias: S.alias, best: S.quests.best[c.id], friends: S.friendRecords, rows: shared });
+    if (rows.length) {
       const list = document.createElement('ol'); list.className = 'board';
       for (const r of rows) {
         const li = document.createElement('li'), name = document.createElement('span'), t = document.createElement('span');
-        name.textContent = r.me ? `${r.name} (sinä)` : r.name; t.textContent = raceTime(r.ms / 1000); if (r.me) li.className = 'me';
+        li.value = r.place; if (r.me) li.className = 'me';
+        name.textContent = (['🥇 ', '🥈 ', '🥉 '][r.place - 1] || '') + r.name + (r.me ? ' (sinä)' : ''); t.textContent = raceTime((r.ms + .5) / 1000);
         li.append(name, t); list.append(li);
       }
       el.append(list);
     }
     const note = document.createElement('p'); note.className = 'note';
-    note.textContent = !syncEnabled() ? 'Yhteinen lista näkyy, kun peli on yhdistetty palvelimeen (T > Kaverit).'
-      : board.outdated ? 'Palvelimella on vanha versio, joka ei vielä tunne tulostaulua.'
-      : state === 'load' ? 'Haetaan tuloksia…'
-      : board.closed[c.id] ? (S.raceQueue[c.id] ? 'Radan yhteinen lista ei ole vielä auki. Paras aikasi on tallessa ja lähtee listalle, kun se avataan.' : 'Radan yhteinen lista ei ole vielä auki.')
-      : S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.'
-      : rows?.length ? `Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.` : rows ? `Lista on tyhjä. Ensimmäinen ykkösaika tuo ${RECORD_PRIZE} 🪙.` : 'Tuloksia ei saatu haettua.';
+    note.textContent = !syncEnabled() ? 'Kaverien ajat näkyvät, kun peli on yhdistetty palvelimeen (T > Kaverit).'
+      : shared ? (S.raceQueue[c.id] ? 'Tuloksesi lähetetään, kun yhteys toimii.' : `Kaikkien pelaajien lista. Ykkösajan rikkomisesta saa ${RECORD_PRIZE} 🪙.`)
+      : BOARD_COURSES.includes(c.id) && state === 'load' ? 'Haetaan tuloksia…'
+      : (rows.length ? '' : 'Ei vielä aikoja. ') + (tip ? 'Listalla olet sinä ja kaverisi. Kaverin aika tulee näkyviin, kun olette yhtä aikaa ratsain ja sijainnin jako on päällä.' : 'Sinä ja kaverisi.');
     el.append(note);
   };
   draw('load');
-  if (syncEnabled()) Promise.resolve(sent || board.send(c.id)).then((res) => res || board.load(c.id)).then(() => draw('done'));
+  if (syncEnabled() && BOARD_COURSES.includes(c.id)) Promise.resolve(sent || board.send(c.id)).then((res) => res || board.load(c.id)).then(() => draw('done'));
   return el;
+}
+// Kaikkien kisojen ennätykset yhdessä paikassa
+function recordsMenu() {
+  const node = document.createElement('div'), tip = document.createElement('p'); node.className = 'records'; tip.className = 'note';
+  tip.textContent = 'Kaverin ajat tulevat näkyviin, kun olette yhtä aikaa ratsain ja sijainnin jako on päällä.'; node.append(tip);
+  if (S.raceFeed.items.length) {
+    const part = document.createElement('section'), head = document.createElement('h3'); head.textContent = '📣 Kaverien uutiset'; part.append(head);
+    for (const n of S.raceFeed.items) { const p = document.createElement('p'); p.textContent = raceNewsText(n); part.append(p); }
+    node.append(part);
+  }
+  const races = QUESTS.filter((q) => q.kind === 'race').map((q) => courses?.list.find((c) => c.id === q.course)).filter(Boolean);
+  for (const c of races) {
+    const part = document.createElement('section'), head = document.createElement('h3');
+    head.textContent = `${c.emoji} ${c.name}`; part.append(head, boardNode(c, null, false)); node.append(part);
+  }
+  openMenu(() => ({ title: '🏆 Ennätykset', sub: 'Kisojen parhaat ajat', node,
+    items: [{ label: '📒 Aikakisat', run: () => questMenu('race') }, { label: '← Valikkoon', run: openMainMenu }, { label: 'Sulje', run: closeMenu }] }));
 }
 function courseFinished({ c, time, faults, hits, total, penaltySeconds }) {
   if(!homeworkGuard())return;
   const practice = c.fallback || !raceQuest(c.id);                     // LC - Tallin kentät: ei aikarajaa eikä palkintoa
+  const quest = raceQuest(c.id), before = practice ? null : { previous: S.quests.best[c.id], passedBefore: questStage(S.quests, quest.id) === 'done' };
   const result = practice ? recordPractice(c.id, total) : recordQuestRace(S.quests, c.id, total, c.target);
   if (!result) return;
   S.coins += result.reward;
   if (result.passed) addStat('mood', 15);
   if (result.passed && !practice) gainXp(XP.race, 'race');
   if (result.record) gainXp(XP.record, 'race');
+  let news = null;
+  if (!practice) {
+    const others = recordRows({ course: c.id, friends: S.friendRecords, rows: board.boards[c.id] }).filter((r) => !r.me);
+    news = newsOf({ course: c.id, seconds: total, record: result.record, passed: result.passed, ...before, othersBest: others[0]?.ms ?? null });
+    if (news) S.raceNews = { ...news, t: Date.now() };
+  }
   save(); refreshHud();
   const lines = document.createElement('div');
   const cause = c.kind === 'show' ? `Pudotuksia: ${faults}` : `Kolautuksia: ${hits} · ohitettuja: ${faults}`;
   if (BOARD_COURSES.includes(c.id) && c.long && !practice && queueResult(S.raceQueue, c.id, total)) save();
   lines.innerHTML = `<p>Ratsastusaika: ${raceTime(time)}<br>${cause} (+${penaltySeconds.toFixed(0)} s)<br><b>Loppuaika: ${raceTime(total)}</b>${practice ? '' : ` · aikaraja ${fmtTime(c.target)}`}</p><p>${result.record ? '🏆 Uusi oma ennätys' : 'Oma ennätys: ' + raceTime(result.best)}</p><p>${practice ? 'Harjoitusrata: täältä ei saa kolikoita.' : result.reward ? 'Palkinto: +' + result.reward + ' kolikkoa 🪙' : result.passed ? 'Ensimmäisen läpäisyn palkinto on jo saatu.' : 'Yritä uudestaan. Palkinnon saa, kun loppuaika on enintään aikaraja.'}</p>`;
-  if (BOARD_COURSES.includes(c.id) && c.long && !practice) lines.append(boardNode(c));
+  if (news && syncEnabled() && S.share && net.friends.length) { const p = document.createElement('p'); p.className = 'note'; p.textContent = '📣 Kaverisi saavat tiedon tästä.'; lines.append(p); }
+  if (!practice) lines.append(boardNode(c));
   openMenu(() => ({
     title: practice ? 'Rata ratsastettu! 🎉' : result.passed ? 'Aikakisa läpäisty! 🎉' : 'Aikaraja ylittyi', sub: c.name, node: lines,
     items: [{ label: 'Uusi yritys', run: () => startRace(c) }, { label: '📒 Tehtäväkirja', run: () => questMenu('race') }, { label: 'Sulje', run: closeMenu }],
@@ -697,7 +725,7 @@ function courseMenu(c) {
     : 'Maastorata: ratsasta 15 numeroidun portin läpi nuolen osoittamaan suuntaan ja ylitä maaliviiva. Ohitetusta portista lisätään 10 sekuntia.'}</p>
     <p>${quest ? `Aikaraja <b>${fmtTime(c.target)}</b> · ${quest.repeat ? 'jokaisesta läpäisystä' : 'ensimmäisestä läpäisystä'} saat ${quest.reward} kolikkoa 🪙` : 'Harjoitusrata: ei aikarajaa eikä palkintoa.'}</p>
     <p>${best != null ? '🏆 Oma ennätys ' + raceTime(best) : 'Ei vielä aikaa'}</p>${c.found ? '' : '<p class="note">Rata on sijoitettu pelimaailmassa alueen lähelle.</p>'}`;
-  if (BOARD_COURSES.includes(c.id) && c.long && quest) node.append(boardNode(c));
+  if (quest) node.append(boardNode(c));
   openMenu(() => ({
     title: c.emoji + ' ' + c.name, sub: quest ? 'Aikakisa' : 'Harjoitusrata', node,
     items: [{ label: quest ? 'Aloita aikakisa' : 'Aloita rata', run: () => startRace(c) },
@@ -1246,11 +1274,17 @@ let netBusy = false, aliasWarned = false;
 const seenInv = {}, seenMsg = {};
 let lastMsgSent = 0;
 
-const nextOutfitPart = outfitSender(), nextHomePart = homeSender();
+const nextRecord = recordSender(), nextOutfitPart = outfitSender(), nextHomePart = homeSender();
 let partTurn = 0, seatTurn = 0;
 // Asu ja koti vuorotellen. Koti lähtee vain luvalla; kielto lähettää tyhjän, jolloin koti poistuu kavereilta.
 function detailSignal(onFoot) {
+  if (!onFoot && S.raceNews) {                            // tuore kisauutinen tiheästi, myöhemmin harvakseltaan vuorokauden ajan
+    const v = newsSignal(S.raceNews);
+    if (v === null) S.raceNews = null;
+    else if (Math.random() < (Date.now() - S.raceNews.t < 90000 ? .5 : .12)) return v;
+  }
   if (Math.random() < .2) return gearSignal(level(), gearOf(), onFoot);   // taso ja kokemusvarusteet
+  if (!onFoot && Math.random() < .2) { const v = nextRecord(S.quests.best); if (v !== null) return v; }   // omat kisaennätykset
   if (typeof S.shareHome === 'boolean' && ++partTurn % 2) return homeSignal(nextHomePart(S.shareHome ? S.home : null), onFoot);
   return outfitSignal(nextOutfitPart(S.rider, S.tack, S.pets), onFoot);
 }
@@ -1301,7 +1335,21 @@ async function netTick() {
   }
 }
 
+const raceNewsText = (n) => newsText(n.kind, n.name, courses?.list.find((c) => c.id === n.course)?.name || 'aikakisa', raceTime((n.ms + .5) / 1000));
+function noteFriendRecordIfBetter(f, { course, ms }) {
+  const old = S.friendRecords[f.code]?.times[course];
+  if (!old || ms < old) noteFriendRecord(S.friendRecords, f, { course, ms });
+}
 function applyRemote(list) {
+  let noted = keepFriends(S.friendRecords, list);
+  for (const f of list) { const r = readRecordSignal(f.v); if (r && noteFriendRecord(S.friendRecords, f, r)) noted = true; }
+  if (pruneFeed(S.raceFeed, list)) noted = true;
+  for (const f of list) {
+    const news = readNewsSignal(f.v), item = news && receiveNews(S.raceFeed, f, news);
+    if (!item) continue;
+    noted = true; noteFriendRecordIfBetter(f, item); toast(raceNewsText(item));
+  }
+  if (noted) save();
   const live = new Set();
   for (const code of friendHomes.keys()) if (!list.some((f) => f.code === code && f.x != null)) dropFriendHome(code);
   askHomeShare(list);
@@ -2642,6 +2690,7 @@ function openMainMenu() {
     sub: `${S.name} · 🪙 ${Math.floor(S.coins)} · hevosenkenkiä ${S.shoes.length}/${shoes.length}`,
     items: [
       { label: '📚 Läksyt · '+homeworkProgress(S.homework)+'/3', note:homeworkDue()?'🔒 Tee läksyt kotona tai koulussa ennen muita tehtäviä':'3. luokka · päivän kolme ainetta',run:homeworkMenu },
+      { label: '🏆 Ennätykset', note: 'Omat, kaverien ja kaikkien pelaajien parhaat ajat', run: recordsMenu },
       { label: '📒 Tehtäväkirja (Q)', note: 'Löytöjä, toimituksia ja aikakisoja', run: () => questMenu() },
       { label: '💬 Pikaviestit (C)', run: () => chatMenu() },
       ...accountItems(),
