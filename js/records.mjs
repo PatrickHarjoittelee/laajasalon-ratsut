@@ -4,7 +4,7 @@
 import { QUESTS } from './quests.mjs';
 
 const UNIT = 2 ** 19, SPAN = 2 ** 17;
-// Järjestys on osa verkkomuotoa: uudet radat vain loppuun, enintään 8.
+// Järjestys on osa verkkomuotoa: uudet radat vain loppuun, enintään 7 (kahdeksas paikka on kaverikupongilla, shop-range.mjs).
 export const RECORD_COURSES = Object.freeze(['poikkilaakso', 'urheilupuisto', 'tullisaari', 'jollas', 'rantaralli', 'laajasalo-pururata', 'aittasaari']);
 const MIN = Object.fromEntries(QUESTS.filter((q) => q.kind === 'race').map((q) => [q.course, (q.min || 20) * 1000]));
 const valid = (course, ms) => Number.isInteger(ms) && ms >= MIN[course] && ms <= 900000;

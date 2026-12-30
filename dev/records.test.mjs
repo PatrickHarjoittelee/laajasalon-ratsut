@@ -11,7 +11,7 @@ import { readGearSignal } from '../js/gear-signal.mjs';
 
 test('jokaisella kisalla on ennätyspaikka ja aika kulkee sadasosan tarkkuudella', () => {
   assert.deepEqual([...RECORD_COURSES].sort(), QUESTS.filter((q) => q.kind === 'race').map((q) => q.course).sort());
-  assert.ok(RECORD_COURSES.length <= 8);
+  assert.ok(RECORD_COURSES.length <= 7);
   for (const c of RECORD_COURSES) for (const s of [127.61, 245.999, 899.99]) {
     const v = recordSignal(c, s);
     assert.ok(v >= 30 && v < 32); assert.equal(Math.fround(v), v);

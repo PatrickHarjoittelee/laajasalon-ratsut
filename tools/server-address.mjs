@@ -12,11 +12,20 @@ export const withAddress = (source, url) => {
   return out;
 };
 
+export const withMerchant = (source, url) => {
+  const out = source.replace(/^export const MERCHANT = '[^']*';$/m, `export const MERCHANT = '${encodeAddress(url)}';`);
+  if (out === source) throw new Error('Osoitteen paikkaa ei löytynyt');
+  return out;
+};
+
 async function main() {
   const url = (process.env.PELIPALVELIN || '').trim() || defaultAddress;
   if (url !== defaultAddress && !validAddress(url)) { console.log('::error::Salaisuus PELIPALVELIN ei ole muotoa https://script.google.com/macros/s/…/exec'); process.exitCode = 1; return; }
   const file = new URL('../js/server-address.mjs', import.meta.url);
   writeFileSync(file, withAddress(readFileSync(file, 'utf8'), url));
+  const shop = (process.env.KAUPPIASPALVELIN || '').trim(), shopFile = new URL('../js/merchant-api.mjs', import.meta.url);
+  if (shop && !validAddress(shop)) console.log('::warning::Salaisuus KAUPPIASPALVELIN ei ole muotoa https://script.google.com/macros/s/…/exec');
+  else if (shop) { writeFileSync(shopFile, withMerchant(readFileSync(shopFile, 'utf8'), shop)); console.log('Kauppias-palvelimen osoite lisätty koodattuna.'); }
   console.log('Pelipalvelimen osoite lisätty koodattuna.');
   if (url === defaultAddress) {
     const { verifyGameServer } = await import('./verify-game-server.mjs');
