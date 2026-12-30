@@ -8,11 +8,13 @@ test('parent brochure links only to existing local product pages and assets',()=
   const page=read('info/index.html');
   assert.match(page,/href="\.\.\/pk\/"/);
   assert.match(page,/href="\.\.\/pk\/#tietosuoja"/);
+  assert.match(page,/href="\.\.\/pk\/#traileri"[^>]*>.*Katso video/);
   assert.match(page,/@media print/);
   assert.doesNotMatch(page,/<script\b|<form\b|<video\b/);
   for(const m of page.matchAll(/(?:src|href)="([^\"]+)"|url\(([^)]+)\)/g))assert.ok(existsSync(new URL(m[1]||m[2],new URL('info/',root))),m[0]);
   const pk=read('pk/index.html');
   assert.match(pk,/href="\.\.\/info\/"/);
+  assert.match(pk,/<section[^>]*id="traileri"[\s\S]*?<video controls playsinline preload="none"/);
   assert.match(pk,/href="\.\.\/\?tili=1">Luo oma pelitili/);
   assert.match(pk,/href="\.\.\/">Avaa peli/);
 });
