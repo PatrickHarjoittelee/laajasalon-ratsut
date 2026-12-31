@@ -2,7 +2,7 @@ import { registerHooks } from 'node:module';
 import { existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-registerHooks({resolve(s,c,next){return next(s==='three'?new URL('../vendor/three.module.js',import.meta.url).href:s,c);}});
+registerHooks({resolve(s,c,next){return next(s==='three'?new URL('../vendor/three.module.js',import.meta.url).href:s.startsWith('three/addons/')?new URL('../vendor/addons/'+s.slice(13),import.meta.url).href:s,c);}});
 const THREE=await import('three');
 const {BMX_SITES,planBmxPark,createBmxParks}=await import('../js/bmx-parks.mjs');
 const {makeHoofGround,ridingSupport,trackedGroundPose}=await import('../js/hoof-ground.mjs');
