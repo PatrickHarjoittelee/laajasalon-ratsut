@@ -34,6 +34,7 @@ import { planWestServices, parkCareLocations, parkCareSpot } from './west-servic
 import { makeParkCareStop, makeServiceSign } from './landmark-models.js';
 import { kioskWaterOption, parkCareOptions } from './kiosk-care.mjs';
 import { createCourses, fmtTime } from './courses.js';
+import { createBmxParks } from './bmx-parks.mjs';
 import { stepLimit, trackedGroundPose, ridingSupport } from './hoof-ground.mjs';
 import { TACK_CATALOG, PET_TYPES, PETS, COLLARS, petProduct, normalizeEquipment, ownsTack, ownsCollar, selectTack, buyTack, petCost, buyPet, choosePetAtHome, buyCollar, selectCollar, collarOf, coatOf, selectPetCoat, followPet } from './pet-state.mjs';
 import { createPetModel, petCoatChoices } from './pet-models.mjs';
@@ -479,6 +480,7 @@ const miniZoom = 1;
 let nearest = null;
 let homestead = null;         // oma koti ja kotitalli (homestead.js)
 let courses = null;
+let bmxParks = [];
 let lc = null;                // LC - Talli (botit, kentät, talli)
 let questSpots = new Map(), questPickup = null, questCharm = null;
 
@@ -650,6 +652,14 @@ function placePois() {
     }
     const [emoji,,color] = FOOD[p.kind] || FOOD.kiosk;
     addPoi('kiosk', p.name, p.x, p.n, makeServiceSign(color), { r: 11, emoji, color, cat: 'west_service', key: p.key });
+  }
+  // BMX is free practice, independent of the existing horse races and quests.
+  const raceAvoid = courses.list.flatMap(c => coursePath(c).map(p=>({...p,r:5})));
+  bmxParks = createBmxParks(scene, world, data, [...pois,...raceAvoid]);
+  for (const park of bmxParks) {
+    const poi = addPoi('bmx', park.name, park.entry.x, park.entry.n, new THREE.Group(),
+      { r: 12, emoji: '🚲', color: park.color, key: 'bmx|' + park.id });
+    poi.park = park;
   }
   if (data.demo) toast('Demoalue: oikeaa karttaa ei saatu ladattua');
 }
@@ -935,7 +945,7 @@ async function loadCity(file) {
 const coursePath = (c) => (c.long ? c.route.filter((_, i) => i % 4 === 0) : [c.start, ...c.items, c.start]).filter((o) => Number.isFinite(o?.x) && Number.isFinite(o?.n));
 function clearingsForPlants() {
   const clearings = pois.map((p) => [p.x, p.n, p.type === 'landmark' || p.type === 'stable' ? 14 : 11]);
-  clearings.push(...(lc?.paddocks?.clearings || []), ...(pisara?.clearings || []));
+  clearings.push(...(lc?.paddocks?.clearings || []), ...(pisara?.clearings || []), ...bmxParks.flatMap(p=>p.clearings));
   for(const mall of [...world.malls,...(world.schools||[])])for(const p of [mall.entry,mall.hitch,mall.bar])clearings.push([p.x,p.n,5]);
   for (const s of [...shoes, ...questSpots.values?.() ?? []]) if (Number.isFinite(s?.x) && Number.isFinite(s?.n)) clearings.push([s.x, s.n, 4]);
   for (const c of courses.list) {                        // radat pysyvät avoimina esteeltä esteelle
@@ -1126,13 +1136,13 @@ function toOwnStall() {
 function homeSpot(x, n, maxR) {
   for (let r = 0; r <= Math.min(maxR, 40); r += 4) for (let k = 0, m = r ? Math.round(r * 1.6) : 1; k < m; k++) {
     const px = x + Math.cos((k / m) * 6.283) * r, pn = n + Math.sin((k / m) * 6.283) * r;
-    if (missing(px,pn) || !world.onLand(px, pn) || !world.walkable(px, pn, 8)) continue;
+    if (missing(px,pn) || !world.onLand(px, pn) || !world.walkable(px, pn, 8) || bmxParks.some(p=>p.rows.some(q=>Math.hypot(q.x-px,q.n-pn)<13))) continue;
     let hi = -Infinity, lo = Infinity, road = false;
     for (let dx = -6; dx <= 6; dx += 2) for (let dn = -8; dn <= 6; dn += 2) { const y = gh(px + dx, pn + dn); hi = Math.max(hi, y); lo = Math.min(lo, y); road ||= world.roadHeightAt(px + dx, pn + dn) > -Infinity; }
     if (!road && hi - lo < 1.3) return { x: px, n: pn };
   }
   const free = world.findFree(x, n, maxR, 8);
-  return free && !missing(free.x,free.n) ? free : null;
+  return free && !missing(free.x,free.n) && !bmxParks.some(p=>p.rows.some(q=>Math.hypot(q.x-free.x,q.n-free.n)<13)) ? free : null;
 }
 function setHomeAt(x, n) {
   homestead?.remove(); homestead = null;           // vanha koti ei ole uuden tiellä
@@ -2132,6 +2142,7 @@ function interact() {
   else if (nearest.type === 'kiosk' || nearest.type === 'landmark') hangoutMenu(nearest);
   else if (nearest.type === 'home') openMainMenu();
   else if (nearest.type === 'course') courseMenu(nearest.course);
+  else if (nearest.type === 'bmx') toast('Vapaa harjoittelu · aja radalle ja hyppää tavallisella hyppypainikkeella.');
 }
 
 const TRAVEL_COST = 3;   // kolikkoa / pikamatka
@@ -2174,7 +2185,7 @@ function travelMenu() {
     items: [
       ...(S.home ? [{ label: '🏠 Koti', cost: TRAVEL_COST, run: () => teleport(S.home.x, S.home.n, 'koti') }, { label: '🐴 Kotitalli', cost: TRAVEL_COST, run: () => teleport(S.home.sx, S.home.sn, 'kotitalli') }] : []),
       ...pois.filter((p) => p.type === 'stable').map((p) => ({ label: '🐴 ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
-      ...pois.filter((p) => p.type === 'course').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name) })),
+      ...pois.filter((p) => p.type === 'course' || p.type === 'bmx').map((p) => ({ label: p.emoji + ' ' + p.name, cost: TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.type === 'bmx') })),
       ...pois.filter((p) => ['kiosk', 'landmark', 'zoo-gate'].includes(p.type)).map((p) => ({ label: p.emoji + ' ' + p.name, cost: p.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => teleport(p.x, p.n, p.name, p.shop || !!p.schoolId || p.type === 'zoo-gate') })),
       { label: '← Takaisin', run: () => openMainMenu() },
     ],
@@ -3332,7 +3343,7 @@ function updatePois(dt) {
     el.textContent = 'Myymälät keskikäytävän varrella';
     el.style.display = 'block';
   } else if (nearest && !menuBuild) {
-    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (nearest.mallId ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.chain ? 'osta evästä ja tapaa kaverit' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : 'hoida hevosta';
+    const what = nearest.cat === 'dog_park' ? 'juota ja putsaa hevonen' : nearest.shop ? (nearest.mallId ? 'kiinnitä hevonen ja mene sisään jalan' : 'avaa ratsastusliike') : nearest.chain ? 'osta evästä ja tapaa kaverit' : nearest.type === 'kiosk' || nearest.type === 'landmark' ? 'tapaa kaverit' : nearest.type === 'home' ? 'avaa valikko' : nearest.type === 'course' ? 'aloita rata' : nearest.type === 'bmx' ? 'harjoittele BMX-radalla' : 'hoida hevosta';
     el.innerHTML = `<kbd>E</kbd> ${nearest.name} — ${what}`;
     el.style.display = 'block';
   } else el.style.display = 'none';
@@ -3471,6 +3482,11 @@ function drawBig() {
   c.imageSmoothingEnabled = true;
   if(!mapBase)mapBase=data.regional&&activeAreas.size<regions.length?shadeMap(world.mini,WORLD,activeAreas):world.mini.canvas;
   c.drawImage(mapBase, WORLD.minX, -WORLD.maxN, WORLD.maxX - WORLD.minX, WORLD.maxN - WORLD.minN);
+  for (const park of bmxParks) {
+    if (missing(park.x,park.n)) continue;
+    c.beginPath(); park.rows.forEach((p,i)=>i?c.lineTo(p.x,-p.n):c.moveTo(p.x,-p.n));c.closePath();
+    c.strokeStyle=park.color;c.lineWidth=park.width*2;c.stroke();
+  }
   c.restore();
 
   const showAll = big.s > bigFitS * 1.8;
@@ -3600,12 +3616,12 @@ function bigTap(sx, sy) {
   for (const p of groceries) if (p.mall) { const [x, y] = toScr(p.x, p.n), d = Math.hypot(x - sx, y - sy); if (d < 34) hits.push({ p, d }); }
   if (!hits.length) return;
   hits.sort((u, v) => u.d - v.d);
-  const subOf = (q) => q.chain ? (q.mall ? 'Ruokakauppa · ' + q.mall.name : 'Ruokakauppa') : q.schoolId ? 'Koulu · läksyt' : q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : 'Koti';
+  const subOf = (q) => q.chain ? (q.mall ? 'Ruokakauppa · ' + q.mall.name : 'Ruokakauppa') : q.schoolId ? 'Koulu · läksyt' : q.type === 'zoo-gate' ? 'Pelin lipunmyynti' : q.shop ? 'Ratsastusvaatteet ja varusteet' : q.type === 'landmark' ? 'Maamerkki' : q.type === 'kiosk' ? 'Pysähdyspaikka' : q.type === 'stable' || q.type === 'homestable' ? 'Talli' : q.type === 'course' ? 'Rata' : q.type === 'bmx' ? 'BMX · vapaa harjoittelu' : 'Koti';
   const open = (best) => openMenu(() => ({
     title: `${best.emoji || (best.chain ? '🛒' : '')} ${best.name}`,
     sub: subOf(best)+(missing(best.x,best.n)?' · Alue ladataan ennen matkaa':''),
     items: [
-      { label: '🧭 Pikamatka tänne', cost: best.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => { const to = best.goto || best; if (teleport(to.x, to.n, best.name, best.shop || !!best.chain || !!best.schoolId || best.type === 'zoo-gate')) closeBigMap(); } },
+      { label: '🧭 Pikamatka tänne', cost: best.schoolId&&homeworkDue()?0:TRAVEL_COST, run: () => { const to = best.goto || best; if (teleport(to.x, to.n, best.name, best.shop || !!best.chain || !!best.schoolId || best.type === 'zoo-gate' || best.type === 'bmx')) closeBigMap(); } },
       { label: 'Sulje', run: () => closeMenu() },
     ],
   }));
@@ -3751,7 +3767,7 @@ document.querySelectorAll('.ver').forEach((e) => { e.textContent = VERSION; });
     questPickup = makeQuestPickup(scene, makeLabel);
     await loadingStage(demo?'Luodaan harjoitusmaailman pysäköintiä…':'Sijoitetaan pysäköidyt autot · OpenStreetMap ja Helsingin kaupunki');
     const vegetation = parts ? {trees:parts.flatMap(p=>p.city.trees),beds:parts.flatMap(p=>p.city.beds)} : null;
-    const parkingAvoid = [...pois, ...shoes, ...questSpots.values()];
+    const parkingAvoid = [...pois, ...shoes, ...questSpots.values(), ...bmxParks.flatMap(p=>p.rows.filter((_,i)=>i%6===0))];
     for(const mall of [...world.malls,...(world.schools||[])])parkingAvoid.push(mall.entry,mall.hitch,mall.bar);
     for (const c of courses.list) {
       const path = coursePath(c);

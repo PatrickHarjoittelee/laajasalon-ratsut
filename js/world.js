@@ -930,7 +930,7 @@ export function buildWorld(scene, data, { lite = false } = {}) {
       return [r, g, b];
     },
   };
-  const result = { addDistrict, flora, sports, sportsFenceLayer, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, deepWater, wadeDepth, wadeable, groundAt: shallows.heightAt, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
+  const result = { addDistrict, flora, sports, sportsFenceLayer, walkable, rideable, rideableTerrain, mapFences, namedBridges, marine, inWater, deepWater, wadeDepth, wadeable, groundAt: shallows.heightAt, findFree, onLand, isSea, heightAt, roadHeightAt: hoofGround.heightAt, hoofSurface: hoofGround.at, addHoofZone: hoofGround.addZone, addRideSurface: (positions,indices,surface) => hoofGround.addMesh(positions,indices,surface,100), addBlockers: (rects) => fine.push(...rects), removeBlockers: (rects) => drop(fine, rects), floorAt, addFloor: (f) => floors.push(f), removeFloor: (f) => drop(floors, [f]), updateWater: water.update, mini: { canvas: mc, S: MINI_S } };
   if(!data.demo)buildTrailGolf(scene,result);
   // The shared collision footprint layer exists even for areas awaiting
   // district detail streaming. Every mall uses the same interior builder.
